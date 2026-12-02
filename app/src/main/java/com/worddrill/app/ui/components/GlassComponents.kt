@@ -1,0 +1,234 @@
+package com.worddrill.app.ui.components
+
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.worddrill.app.ui.theme.WordDrillDimens
+import com.worddrill.app.ui.theme.WordDrillThemeTokens
+
+/** 沉浸式背景：冷→暖竖向渐变 + 右上冷蓝、左下琥珀两团光晕。 */
+@Composable
+fun WordDrillBackdrop(
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val p = WordDrillThemeTokens.palette
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(p.windowStart, p.windowCenter, p.windowEnd),
+                ),
+            )
+            .drawBehind {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(p.bloomCool, Color.Transparent),
+                        center = Offset(size.width * 0.92f, size.height * 0.08f),
+                        radius = size.maxDimension * 0.45f,
+                    ),
+                    center = Offset(size.width * 0.92f, size.height * 0.08f),
+                    radius = size.maxDimension * 0.45f,
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(p.bloomWarm, Color.Transparent),
+                        center = Offset(size.width * 0.08f, size.height * 0.88f),
+                        radius = size.maxDimension * 0.42f,
+                    ),
+                    center = Offset(size.width * 0.08f, size.height * 0.88f),
+                    radius = size.maxDimension * 0.42f,
+                )
+            },
+        content = content,
+    )
+}
+
+/** 液态玻璃卡片：半透明表面 + 1dp 半透明高光描边。 */
+@Composable
+fun GlassCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val p = WordDrillThemeTokens.palette
+    val shape = RoundedCornerShape(WordDrillDimens.RadiusCard)
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = shape,
+        color = p.glassCard,
+        border = BorderStroke(1.dp, p.glassStroke),
+        shadowElevation = 0.dp,
+    ) {
+        val columnMod = if (onClick != null) {
+            Modifier.clickable(onClick = onClick)
+        } else {
+            Modifier
+        }
+        Column(modifier = columnMod, content = content)
+    }
+}
+
+@Composable
+fun HeroGradientCard(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val p = WordDrillThemeTokens.palette
+    val shape = RoundedCornerShape(WordDrillDimens.RadiusHero)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(p.heroBg, p.heroBgDeep),
+                ),
+            )
+            .padding(20.dp),
+    ) {
+        Column(content = content)
+    }
+}
+
+@Composable
+fun SectionHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+) {
+    val p = WordDrillThemeTokens.palette
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleMedium.copy(
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Medium,
+            color = p.textPrimary,
+        ),
+        modifier = modifier.padding(bottom = 10.dp),
+    )
+}
+
+@Composable
+fun IconTile(
+    @DrawableRes iconRes: Int,
+    tint: Color,
+    containerColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .size(WordDrillDimens.RowIcon)
+            .clip(RoundedCornerShape(WordDrillDimens.RadiusIcon))
+            .background(containerColor),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+@Composable
+fun SettingRowItem(
+    @DrawableRes iconRes: Int,
+    iconTint: Color,
+    iconBg: Color,
+    title: String,
+    subtitle: String? = null,
+    trailingText: String? = null,
+    onClick: (() -> Unit)? = null,
+    trailingContent: (@Composable () -> Unit)? = null,
+) {
+    val p = WordDrillThemeTokens.palette
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconTile(iconRes = iconRes, tint = iconTint, containerColor = iconBg)
+        Spacer(Modifier.width(14.dp))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = title,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                color = p.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    fontSize = 12.sp,
+                    color = p.textSecondary,
+                    lineHeight = 16.sp,
+                )
+            }
+        }
+        if (trailingText != null) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = trailingText,
+                fontSize = 13.sp,
+                color = p.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (trailingContent != null) {
+            Spacer(Modifier.width(8.dp))
+            trailingContent()
+        }
+    }
+}
+
+@Composable
+fun SettingRowDivider() {
+    val p = WordDrillThemeTokens.palette
+    HorizontalDivider(
+        modifier = Modifier.padding(start = 70.dp, end = 16.dp),
+        thickness = 1.dp,
+        color = p.divider,
+    )
+}
