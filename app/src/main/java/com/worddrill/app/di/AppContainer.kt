@@ -3,8 +3,12 @@ package com.worddrill.app.di
 import android.content.Context
 import com.worddrill.app.data.db.WordDb
 import com.worddrill.app.data.prefs.SettingsStore
+import com.worddrill.app.data.repo.BackupRepository
+import com.worddrill.app.data.repo.ReviewRepository
 import com.worddrill.app.data.repo.StatsRepository
 import com.worddrill.app.data.repo.WordBookRepository
+import com.worddrill.app.util.AutoBackup
+import com.worddrill.app.util.TtsManager
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,9 +23,6 @@ data class AppDispatchers(
     val main: CoroutineDispatcher = Dispatchers.Main,
 )
 
-/**
- * 轻量级手动 DI 容器：零编译期注解生成，构建速度极快。
- */
 class AppContainer(context: Context) {
 
     private val appContext = context.applicationContext
@@ -31,6 +32,22 @@ class AppContainer(context: Context) {
 
     val wordDb: WordDb by lazy { WordDb(appContext) }
     val settingsStore: SettingsStore by lazy { SettingsStore(appContext) }
-    val wordBookRepository: WordBookRepository by lazy { WordBookRepository(wordDb, dispatchers) }
-    val statsRepository: StatsRepository by lazy { StatsRepository(wordDb, dispatchers) }
+    val wordBookRepository: WordBookRepository by lazy {
+        WordBookRepository(appContext, wordDb, dispatchers)
+    }
+    val reviewRepository: ReviewRepository by lazy {
+        ReviewRepository(wordDb, dispatchers)
+    }
+    val statsRepository: StatsRepository by lazy {
+        StatsRepository(wordDb, dispatchers)
+    }
+    val backupRepository: BackupRepository by lazy {
+        BackupRepository(appContext, wordDb, wordBookRepository, reviewRepository, dispatchers)
+    }
+    val autoBackup: AutoBackup by lazy {
+        AutoBackup(appContext, settingsStore, backupRepository, dispatchers)
+    }
+    val ttsManager: TtsManager by lazy {
+        TtsManager(appContext, settingsStore)
+    }
 }

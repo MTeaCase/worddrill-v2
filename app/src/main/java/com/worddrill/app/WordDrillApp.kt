@@ -3,7 +3,6 @@ package com.worddrill.app
 import android.app.Application
 import com.worddrill.app.di.AppContainer
 import com.worddrill.app.util.CrashLogger
-import com.worddrill.app.util.WidgetRefresh
 
 class WordDrillApp : Application() {
 
@@ -14,6 +13,6 @@ class WordDrillApp : Application() {
         super.onCreate()
         container = AppContainer(this)
         CrashLogger.install(this)
-        runCatching { WidgetRefresh.schedule(this) }
+        container.autoBackup.maybeRunAsync(container.appScope)
     }
 }

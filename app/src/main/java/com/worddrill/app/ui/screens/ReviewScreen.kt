@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,7 +34,14 @@ import com.worddrill.app.ui.theme.WordDrillThemeTokens
 @Composable
 fun ReviewScreen(
     state: MainUiState,
-    onActionClick: (String) -> Unit,
+    onStartDueReview: () -> Unit,
+    onOpenMistakes: () -> Unit,
+    onOpenLearned: () -> Unit,
+    onOpenStarred: () -> Unit,
+    onOpenBlocked: () -> Unit,
+    onOpenReport: () -> Unit,
+    onOpenAchievements: () -> Unit,
+    onOpenVocabTest: () -> Unit,
 ) {
     val p = WordDrillThemeTokens.palette
     val m = state.mastery
@@ -81,7 +87,7 @@ fun ReviewScreen(
                             )
                         }
                         Button(
-                            onClick = { onActionClick("即将接入到期复习答题队列（待复习 ${state.summary.dueReview} 词）") },
+                            onClick = onStartDueReview,
                             enabled = state.summary.dueReview > 0,
                             shape = RoundedCornerShape(24.dp),
                         ) {
@@ -89,7 +95,6 @@ fun ReviewScreen(
                         }
                     }
 
-                    // 掌握度堆叠条
                     Text(
                         text = "掌握度分布（${state.selectedBook?.name ?: "当前词库"}）",
                         fontSize = 13.sp,
@@ -151,16 +156,25 @@ fun ReviewScreen(
 
         item {
             Column {
-                SectionHeader(title = "复习工具")
+                SectionHeader(title = "复习与词本")
                 GlassCard {
                     SettingRowItem(
                         iconRes = R.drawable.ic_error_outline,
                         iconTint = p.wrong,
                         iconBg = p.wrongBg,
                         title = "错题本",
-                        subtitle = "连续答对 2 次自动移出",
+                        subtitle = "排序、导出 CSV、重练错题",
                         trailingText = "${state.mistakeCount} 词",
-                        onClick = { onActionClick("错题本当前共有 ${state.mistakeCount} 词") },
+                        onClick = onOpenMistakes,
+                    )
+                    SettingRowDivider()
+                    SettingRowItem(
+                        iconRes = R.drawable.ic_history,
+                        iconTint = p.brand,
+                        iconBg = p.brandContainer,
+                        title = "已学过",
+                        subtitle = "掌握度分层与进度回看",
+                        onClick = onOpenLearned,
                     )
                     SettingRowDivider()
                     SettingRowItem(
@@ -170,17 +184,51 @@ fun ReviewScreen(
                         title = "星标词汇",
                         subtitle = "重点收藏的单词",
                         trailingText = "${state.starredCount} 词",
-                        onClick = { onActionClick("星标词汇当前共有 ${state.starredCount} 词") },
+                        onClick = onOpenStarred,
                     )
                     SettingRowDivider()
+                    SettingRowItem(
+                        iconRes = R.drawable.ic_visibility,
+                        iconTint = p.textSecondary,
+                        iconBg = p.surfaceVariant,
+                        title = "已屏蔽单词",
+                        subtitle = "恢复屏蔽并重排词序",
+                        onClick = onOpenBlocked,
+                    )
+                }
+            }
+        }
+
+        item {
+            Column {
+                SectionHeader(title = "统计与挑战")
+                GlassCard {
                     SettingRowItem(
                         iconRes = R.drawable.ic_assessment,
                         iconTint = p.violet,
                         iconBg = p.violetContainer,
                         title = "学习报告",
-                        subtitle = "近一年打卡与题型正确率",
+                        subtitle = "打卡热力图、7 天曲线与分享图",
                         trailingText = "累计 ${state.summary.totalAnswered} 题",
-                        onClick = { onActionClick("累计答题 ${state.summary.totalAnswered}，答对 ${state.summary.totalCorrect}") },
+                        onClick = onOpenReport,
+                    )
+                    SettingRowDivider()
+                    SettingRowItem(
+                        iconRes = R.drawable.ic_grade,
+                        iconTint = p.accent,
+                        iconBg = p.warmBg,
+                        title = "成就徽章",
+                        subtitle = "连续打卡、掌握词数、秒答解锁",
+                        onClick = onOpenAchievements,
+                    )
+                    SettingRowDivider()
+                    SettingRowItem(
+                        iconRes = R.drawable.ic_check_circle,
+                        iconTint = p.cyan,
+                        iconBg = p.cyanContainer,
+                        title = "词汇量自测",
+                        subtitle = "抽样 30 词快速估算词汇量",
+                        onClick = onOpenVocabTest,
                     )
                 }
             }

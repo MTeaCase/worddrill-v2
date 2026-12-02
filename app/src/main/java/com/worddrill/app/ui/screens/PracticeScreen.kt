@@ -18,25 +18,34 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.worddrill.app.R
 import com.worddrill.app.data.prefs.SettingsSnapshot
 import com.worddrill.app.domain.model.Book
 import com.worddrill.app.domain.model.PracticeMode
+import com.worddrill.app.domain.scheduler.ReviewScheduler
 import com.worddrill.app.ui.MainUiState
 import com.worddrill.app.ui.components.GlassCard
 import com.worddrill.app.ui.components.HeroGradientCard
@@ -44,6 +53,7 @@ import com.worddrill.app.ui.components.IconTile
 import com.worddrill.app.ui.components.SectionHeader
 import com.worddrill.app.ui.theme.WordDrillDimens
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
+import kotlin.math.ceil
 
 @Composable
 fun PracticeScreen(
@@ -52,11 +62,23 @@ fun PracticeScreen(
     onSelectBook: (Book) -> Unit,
     onSelectMode: (PracticeMode) -> Unit,
     onStartDailyPack: () -> Unit,
-    onStartPractice: () -> Unit,
+    onStartPractice: (count: Int, startOrd: Int, endOrd: Int, allowRepeat: Boolean) -> Unit,
 ) {
     val p = WordDrillThemeTokens.palette
     val progress = (state.summary.todayAnswered.toFloat() / state.summary.dailyGoal.coerceAtLeast(1))
         .coerceIn(0f, 1f)
+    val maxOrd = (state.selectedBook?.wordCount ?: 100).coerceAtLeast(1)
+    var countText by remember { mutableStateOf("20") }
+    var startText by remember { mutableStateOf("") }
+    var endText by remember { mutableStateOf("") }
+    var allowRepeat by remember { mutableStateOf(false) }
+
+    val daysLeft = remember(settings.examDate) {
+        if (settings.examDate <= 0L) 0 else {
+            val diff = settings.examDate - System.currentTimeMillis()
+            if (diff <= 0L) 0 else ceil(diff.toDouble() / ReviewScheduler.DAY_MS).toInt()
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -78,7 +100,36 @@ fun PracticeScreen(
             )
         }
 
-        // 今日学习包 Hero 卡片
+        if (daysLeft > 0) {
+            val remaining = (state.mastery.total - state.mastery.mastered).coerceAtLeast(0)
+            val perDay = ceil(remaining.toDouble() / daysLeft).toInt().coerceAtLeast(1)
+            item {
+                GlassCard {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column {
+                            Text(
+                                text = "${settings.examName.ifBlank { "考试倒计时" }} · 还剩 $daysLeft 天",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = p.accent,
+                            )
+                            Text(
+                                text = "未掌握 $remaining 词，建议每日至少推进 $perDay 词",
+                                fontSize = 12.sp,
+                                color = p.textSecondary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             HeroGradientCard {
                 Row(
@@ -150,7 +201,6 @@ fun PracticeScreen(
             }
         }
 
-        // 词库选择
         if (state.books.isNotEmpty()) {
             item {
                 Column {
@@ -178,8 +228,8 @@ fun PracticeScreen(
             }
         }
 
-        // 题型选择
         item {
+            val isBuiltin = state.selectedBook?.builtin != false
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SectionHeader(title = "练习题型")
                 PracticeMode.entries.chunked(2).forEach { pair ->
@@ -191,7 +241,9 @@ fun PracticeScreen(
                     ) {
                         pair.forEach { mode ->
                             val selected = mode == state.selectedMode
-                            val disabled = mode.needsTts && !settings.ttsEnabled
+                            val noTts = mode.needsTts && !settings.ttsEnabled
+                            val noRich = !isBuiltin && (mode == PracticeMode.EX_SPELL || mode == PracticeMode.FORM)
+                            val disabled = noTts || noRich
                             Surface(
                                 modifier = Modifier
                                     .weight(1f)
@@ -223,7 +275,11 @@ fun PracticeScreen(
                                             color = if (disabled) p.textHint else p.textPrimary,
                                         )
                                         Text(
-                                            text = if (disabled) "需开启单词朗读" else mode.subtitle,
+                                            text = when {
+                                                noTts -> "需开启单词朗读"
+                                                noRich -> "自建词库暂不支持"
+                                                else -> mode.subtitle
+                                            },
                                             fontSize = 11.sp,
                                             color = p.textSecondary,
                                             maxLines = 2,
@@ -233,8 +289,59 @@ fun PracticeScreen(
                                 }
                             }
                         }
-                        if (pair.size == 1) {
-                            Spacer(Modifier.weight(1f))
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+
+        item {
+            Column {
+                SectionHeader(title = "题量与范围")
+                GlassCard {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedTextField(
+                                value = countText,
+                                onValueChange = { countText = it.filter(Char::isDigit).take(3) },
+                                label = { Text("每次题量(1-200)") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(WordDrillDimens.RadiusSmall),
+                            )
+                            OutlinedTextField(
+                                value = startText,
+                                onValueChange = { startText = it.filter(Char::isDigit).take(5) },
+                                label = { Text("起始序号") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(WordDrillDimens.RadiusSmall),
+                            )
+                            OutlinedTextField(
+                                value = endText,
+                                onValueChange = { endText = it.filter(Char::isDigit).take(5) },
+                                label = { Text("结束序号") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(WordDrillDimens.RadiusSmall),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("重复抽取练过的单词", fontSize = 14.sp, color = p.textPrimary)
+                                Text("留空序号范围表示整本词库（1–$maxOrd）", fontSize = 11.sp, color = p.textSecondary)
+                            }
+                            Switch(checked = allowRepeat, onCheckedChange = { allowRepeat = it })
                         }
                     }
                 }
@@ -243,7 +350,12 @@ fun PracticeScreen(
 
         item {
             Button(
-                onClick = onStartPractice,
+                onClick = {
+                    val count = (countText.toIntOrNull() ?: 20).coerceIn(1, 200)
+                    val s = (startText.toIntOrNull() ?: 1).coerceIn(1, maxOrd)
+                    val e = (endText.toIntOrNull() ?: maxOrd).coerceIn(s, maxOrd)
+                    onStartPractice(count, s, e, allowRepeat)
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
@@ -254,28 +366,6 @@ fun PracticeScreen(
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
-            }
-        }
-
-        item {
-            GlassCard {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        text = "2.0 重构预览",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = p.brand,
-                    )
-                    Text(
-                        text = "当前已继承您的全部 1.x 本地词库、学习进度与配置；下一步 M1 里程碑将把 8 种题型答题页完整接入本界面。",
-                        fontSize = 12.sp,
-                        color = p.textSecondary,
-                        lineHeight = 18.sp,
-                    )
-                }
             }
         }
     }

@@ -1,6 +1,8 @@
 package com.worddrill.app.ui
 
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -26,10 +29,13 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -45,14 +51,31 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.worddrill.app.R
 import com.worddrill.app.WordDrillApp
+import com.worddrill.app.di.AppContainer
+import com.worddrill.app.domain.model.PracticeMode
 import com.worddrill.app.domain.model.ThemeMode
+import com.worddrill.app.domain.model.WordFilter
+import com.worddrill.app.ui.practice.PracticeLaunch
+import com.worddrill.app.ui.practice.PracticeSessionScreen
+import com.worddrill.app.ui.practice.PracticeSessionViewModel
 import com.worddrill.app.ui.components.WordDrillBackdrop
+import com.worddrill.app.ui.screens.AchievementsScreen
+import com.worddrill.app.ui.screens.ImportScreen
+import com.worddrill.app.ui.screens.LearnedScreen
 import com.worddrill.app.ui.screens.LibraryScreen
 import com.worddrill.app.ui.screens.MineScreen
+import com.worddrill.app.ui.screens.MistakesScreen
 import com.worddrill.app.ui.screens.PracticeScreen
+import com.worddrill.app.ui.screens.ReportScreen
 import com.worddrill.app.ui.screens.ReviewScreen
+import com.worddrill.app.ui.screens.UpdateFoundDialog
+import com.worddrill.app.ui.screens.VocabTestScreen
+import com.worddrill.app.ui.screens.WordFilterListScreen
 import com.worddrill.app.ui.theme.WordDrillTheme
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
+import com.worddrill.app.util.ApkInstaller
+import com.worddrill.app.util.TextFiles
+import com.worddrill.app.util.Updater
 
 enum class MainTab(
     val route: String,
@@ -65,17 +88,37 @@ enum class MainTab(
     MINE("mine", "我的", R.drawable.ic_nav_mine),
 }
 
+private object SubRoute {
+    const val SESSION = "session"
+    const val MISTAKES = "mistakes"
+    const val LEARNED = "learned"
+    const val STARRED = "starred"
+    const val BLOCKED = "blocked"
+    const val REPORT = "report"
+    const val ACHIEVEMENTS = "achievements"
+    const val VOCAB_TEST = "vocab_test"
+    const val IMPORT = "import"
+}
+
 class MainActivity : ComponentActivity() {
+
+    private var resumeMessage by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as WordDrillApp
-        val startRoute = resolveStartRoute(intent)
+        val (startRoute, sharedText) = resolveLaunch(intent)
 
         setContent {
             val vm: MainViewModel = viewModel(factory = MainViewModel.Factory(app.container))
             val settings by vm.settings.collectAsStateWithLifecycle()
             val state by vm.uiState.collectAsStateWithLifecycle()
+
+            LaunchedEffect(resumeMessage) {
+                val msg = resumeMessage ?: return@LaunchedEffect
+                vm.showNotice(msg)
+                resumeMessage = null
+            }
 
             val isDark = when (settings.themeMode) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
@@ -94,7 +137,10 @@ class MainActivity : ComponentActivity() {
 
             WordDrillTheme(themeMode = settings.themeMode) {
                 WordDrillShell(
+                    activity = this,
+                    container = app.container,
                     startRoute = startRoute,
+                    initialSharedText = sharedText,
                     vm = vm,
                     state = state,
                     settings = settings,
@@ -103,18 +149,39 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun resolveStartRoute(intent: Intent?): String {
-        if (intent == null) return MainTab.PRACTICE.route
-        if (intent.getBooleanExtra(EXTRA_OPEN_REVIEW, false)) return MainTab.REVIEW.route
+    override fun onResume() {
+        super.onResume()
+        val result = ApkInstaller.onActivityResume(this)
+        if (result is ApkInstaller.InstallResult.Failed) {
+            resumeMessage = result.message
+        }
+    }
+
+    private fun resolveLaunch(intent: Intent?): Pair<String, String?> {
+        if (intent == null) return MainTab.PRACTICE.route to null
+        if (intent.action == Intent.ACTION_SEND) {
+            val shared = intent.getStringExtra(Intent.EXTRA_TEXT)
+            if (!shared.isNullOrBlank()) return SubRoute.IMPORT to shared
+        }
+        if (intent.action == Intent.ACTION_VIEW && intent.data != null) {
+            val uri: Uri? = intent.data
+            if (uri != null) {
+                val text = runCatching { TextFiles.read(this, uri) }.getOrNull()
+                if (!text.isNullOrBlank()) return SubRoute.IMPORT to text
+            }
+        }
+        if (intent.getBooleanExtra(EXTRA_OPEN_REVIEW, false)) return MainTab.REVIEW.route to null
         val explicit = intent.getStringExtra(EXTRA_OPEN_ROUTE)
-        if (explicit != null && MainTab.entries.any { it.route == explicit }) return explicit
+        if (explicit != null && MainTab.entries.any { it.route == explicit }) return explicit to null
 
         val target = intent.component?.className.orEmpty()
-        return when {
+        val route = when {
             target.endsWith("DictionaryActivity") -> MainTab.LIBRARY.route
-            target.endsWith("ReportActivity") -> MainTab.REVIEW.route
+            target.endsWith("ReportActivity") -> SubRoute.REPORT
+            target.endsWith("ImportActivity") -> SubRoute.IMPORT
             else -> MainTab.PRACTICE.route
         }
+        return route to null
     }
 
     companion object {
@@ -125,7 +192,10 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun WordDrillShell(
+    activity: ComponentActivity,
+    container: AppContainer,
     startRoute: String,
+    initialSharedText: String?,
     vm: MainViewModel,
     state: MainUiState,
     settings: com.worddrill.app.data.prefs.SettingsSnapshot,
@@ -135,6 +205,21 @@ private fun WordDrillShell(
     val currentRoute = backStack?.destination?.route ?: startRoute
     val snackbarHostState = remember { SnackbarHostState() }
     val p = WordDrillThemeTokens.palette
+
+    var pendingLaunch by remember { mutableStateOf<PracticeLaunch?>(null) }
+    var updateInfo by remember { mutableStateOf<Updater.UpdateInfo?>(null) }
+    var showInstallPermDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        if (Updater.shouldAutoCheck(activity)) {
+            Updater.check(activity).onSuccess { info ->
+                val current = Updater.appVersionCode(activity)
+                if (info != null && info.versionCode > current && !Updater.isSkipped(activity, info.versionCode)) {
+                    updateInfo = info
+                }
+            }
+        }
+    }
 
     LaunchedEffect(state.noticeMessage) {
         val msg = state.noticeMessage ?: return@LaunchedEffect
@@ -152,6 +237,16 @@ private fun WordDrillShell(
         }
     }
 
+    fun launchPractice(launch: PracticeLaunch) {
+        pendingLaunch = launch
+        navController.navigate(SubRoute.SESSION) {
+            launchSingleTop = true
+        }
+    }
+
+    val isMainTab = MainTab.entries.any { it.route == currentRoute }
+    val bookId = state.selectedBook?.id ?: 1L
+
     WordDrillBackdrop {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 600.dp
@@ -160,7 +255,7 @@ private fun WordDrillShell(
                 containerColor = Color.Transparent,
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 bottomBar = {
-                    if (!useRail) {
+                    if (isMainTab && !useRail) {
                         NavigationBar(
                             containerColor = p.glassCard,
                             tonalElevation = 0.dp,
@@ -195,7 +290,7 @@ private fun WordDrillShell(
                         .fillMaxSize()
                         .padding(innerPadding),
                 ) {
-                    if (useRail) {
+                    if (isMainTab && useRail) {
                         NavigationRail(
                             containerColor = p.glassCard,
                             modifier = Modifier.fillMaxHeight(),
@@ -242,35 +337,186 @@ private fun WordDrillShell(
                                     onSelectBook = vm::selectBook,
                                     onSelectMode = vm::selectMode,
                                     onStartDailyPack = {
-                                        vm.showNotice("M1 里程碑将接入今日学习包答题引擎（共 ${state.dailyPack.total} 词）")
+                                        launchPractice(PracticeLaunch.DailyPackLaunch(bookId, state.selectedMode))
                                     },
-                                    onStartPractice = {
-                                        vm.showNotice("M1 里程碑将接入「${state.selectedMode.label}」答题引擎")
+                                    onStartPractice = { count, startOrd, endOrd, allowRepeat ->
+                                        launchPractice(
+                                            PracticeLaunch.Standard(
+                                                bookId = bookId,
+                                                mode = state.selectedMode,
+                                                count = count,
+                                                startOrd = startOrd,
+                                                endOrd = endOrd,
+                                                allowRepeat = allowRepeat,
+                                            ),
+                                        )
                                     },
                                 )
                             }
+
                             composable(MainTab.REVIEW.route) {
                                 ReviewScreen(
                                     state = state,
-                                    onActionClick = vm::showNotice,
+                                    onStartDueReview = {
+                                        launchPractice(
+                                            PracticeLaunch.DueReview(
+                                                bookId = bookId,
+                                                mode = state.selectedMode,
+                                            ),
+                                        )
+                                    },
+                                    onOpenMistakes = { navController.navigate(SubRoute.MISTAKES) },
+                                    onOpenLearned = { navController.navigate(SubRoute.LEARNED) },
+                                    onOpenStarred = { navController.navigate(SubRoute.STARRED) },
+                                    onOpenBlocked = { navController.navigate(SubRoute.BLOCKED) },
+                                    onOpenReport = { navController.navigate(SubRoute.REPORT) },
+                                    onOpenAchievements = { navController.navigate(SubRoute.ACHIEVEMENTS) },
+                                    onOpenVocabTest = { navController.navigate(SubRoute.VOCAB_TEST) },
                                 )
                             }
+
                             composable(MainTab.LIBRARY.route) {
                                 LibraryScreen(
+                                    container = container,
                                     state = state,
                                     settings = settings,
                                     onSelectBook = vm::selectBook,
                                     onSearchChange = vm::updateSearchQuery,
                                     onToggleStar = vm::toggleStar,
+                                    onOpenImport = { navController.navigate(SubRoute.IMPORT) },
+                                    onPracticeWord = { wordId ->
+                                        launchPractice(PracticeLaunch.SpecificWords(longArrayOf(wordId), state.selectedMode))
+                                    },
+                                    onRefreshAll = vm::refreshAll,
+                                    onNotice = vm::showNotice,
                                 )
                             }
+
                             composable(MainTab.MINE.route) {
                                 MineScreen(
+                                    container = container,
                                     state = state,
                                     settings = settings,
                                     onSetAccent = vm::setAccent,
                                     onSetTheme = vm::setThemeMode,
                                     onSetDailyGoal = vm::setDailyGoal,
+                                    onRefreshAll = vm::refreshAll,
+                                    onNotice = vm::showNotice,
+                                    onShowUpdate = { info -> updateInfo = info },
+                                )
+                            }
+
+                            composable(SubRoute.SESSION) {
+                                val sessionVm: PracticeSessionViewModel =
+                                    viewModel(factory = PracticeSessionViewModel.Factory(container))
+                                LaunchedEffect(pendingLaunch) {
+                                    pendingLaunch?.let { sessionVm.start(it) }
+                                }
+                                PracticeSessionScreen(
+                                    vm = sessionVm,
+                                    onBack = {
+                                        vm.refreshAll()
+                                        navController.popBackStack()
+                                    },
+                                    onRetryWrong = { wrongIds ->
+                                        val retry = PracticeLaunch.SpecificWords(wrongIds, state.selectedMode)
+                                        pendingLaunch = retry
+                                        sessionVm.start(retry)
+                                    },
+                                )
+                            }
+
+                            composable(SubRoute.MISTAKES) {
+                                MistakesScreen(
+                                    container = container,
+                                    bookId = bookId,
+                                    onBack = {
+                                        vm.refreshAll()
+                                        navController.popBackStack()
+                                    },
+                                    onPracticeWords = { ids ->
+                                        launchPractice(PracticeLaunch.SpecificWords(ids, PracticeMode.EN_ZH))
+                                    },
+                                    onNotice = vm::showNotice,
+                                )
+                            }
+
+                            composable(SubRoute.LEARNED) {
+                                LearnedScreen(
+                                    container = container,
+                                    bookId = bookId,
+                                    onBack = {
+                                        vm.refreshAll()
+                                        navController.popBackStack()
+                                    },
+                                    onNotice = vm::showNotice,
+                                )
+                            }
+
+                            composable(SubRoute.STARRED) {
+                                WordFilterListScreen(
+                                    title = "星标词汇",
+                                    filter = WordFilter.STARRED,
+                                    container = container,
+                                    bookId = bookId,
+                                    onBack = {
+                                        vm.refreshAll()
+                                        navController.popBackStack()
+                                    },
+                                    onPracticeWords = { ids ->
+                                        launchPractice(PracticeLaunch.SpecificWords(ids, state.selectedMode))
+                                    },
+                                )
+                            }
+
+                            composable(SubRoute.BLOCKED) {
+                                WordFilterListScreen(
+                                    title = "已屏蔽单词",
+                                    filter = WordFilter.BLOCKED,
+                                    container = container,
+                                    bookId = bookId,
+                                    onBack = {
+                                        vm.refreshAll()
+                                        navController.popBackStack()
+                                    },
+                                )
+                            }
+
+                            composable(SubRoute.REPORT) {
+                                ReportScreen(
+                                    container = container,
+                                    bookId = bookId,
+                                    onBack = { navController.popBackStack() },
+                                )
+                            }
+
+                            composable(SubRoute.ACHIEVEMENTS) {
+                                AchievementsScreen(
+                                    container = container,
+                                    onBack = { navController.popBackStack() },
+                                )
+                            }
+
+                            composable(SubRoute.VOCAB_TEST) {
+                                VocabTestScreen(
+                                    container = container,
+                                    bookId = bookId,
+                                    onBack = { navController.popBackStack() },
+                                )
+                            }
+
+                            composable(SubRoute.IMPORT) {
+                                ImportScreen(
+                                    container = container,
+                                    books = state.books,
+                                    initialSharedText = initialSharedText,
+                                    onBack = { navController.popBackStack() },
+                                    onImported = { importedBookId, msg ->
+                                        container.settingsStore.setSelectedBookId(importedBookId)
+                                        vm.refreshAll()
+                                        vm.showNotice(msg)
+                                        navController.popBackStack()
+                                    },
                                     onNotice = vm::showNotice,
                                 )
                             }
@@ -279,5 +525,43 @@ private fun WordDrillShell(
                 }
             }
         }
+    }
+
+    updateInfo?.let { info ->
+        UpdateFoundDialog(
+            info = info,
+            onDismiss = { updateInfo = null },
+            onNeedInstallPermission = { showInstallPermDialog = true },
+            onNotice = vm::showNotice,
+        )
+    }
+
+    if (showInstallPermDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                ApkInstaller.cancelPending()
+                showInstallPermDialog = false
+            },
+            title = { Text("需要「安装未知应用」权限") },
+            text = { Text("Android 8.0 及以上需允许本应用安装应用，才能完成自动更新。授权后返回会自动继续安装。") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showInstallPermDialog = false
+                        if (!ApkInstaller.openUnknownSourcesSettings(activity)) {
+                            vm.showNotice("无法打开系统设置，请手动开启「安装未知应用」")
+                        }
+                    },
+                ) { Text("去设置") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        ApkInstaller.cancelPending()
+                        showInstallPermDialog = false
+                    },
+                ) { Text("取消") }
+            },
+        )
     }
 }

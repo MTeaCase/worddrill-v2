@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.worddrill.app.data.prefs.SettingsSnapshot
 import com.worddrill.app.data.prefs.SettingsStore
+import com.worddrill.app.data.repo.ReviewRepository
 import com.worddrill.app.data.repo.StatsRepository
 import com.worddrill.app.data.repo.WordBookRepository
 import com.worddrill.app.di.AppContainer
@@ -43,6 +44,7 @@ data class MainUiState(
 class MainViewModel(
     private val settingsStore: SettingsStore,
     private val bookRepo: WordBookRepository,
+    private val reviewRepo: ReviewRepository,
     private val statsRepo: StatsRepository,
 ) : ViewModel() {
 
@@ -70,18 +72,22 @@ class MainViewModel(
                 settingsStore.setSelectedBookId(selected.id)
             }
             val bookId = selected?.id ?: -1L
-            val summary = statsRepo.studySummary(7, snap.dailyGoal)
-            val pack = statsRepo.previewDailyPack(
-                bookId = bookId,
-                newQuota = snap.newQuota,
-                reviewQuota = snap.reviewQuota,
-                mistakeQuota = snap.mistakeQuota,
-            )
-            val mastery = statsRepo.masteryStats(bookId)
-            val mistakes = statsRepo.mistakeCount()
-            val starred = statsRepo.starredCount()
+            val summary = statsRepo.studySummary(7, snap.dailyGoal, bookId.takeIf { it > 0 })
+            val pack = if (bookId > 0) {
+                reviewRepo.dailyPack(
+                    bookId = bookId,
+                    newLimit = snap.newQuota,
+                    reviewLimit = snap.reviewQuota,
+                    mistakeLimit = snap.mistakeQuota,
+                )
+            } else {
+                DailyPack()
+            }
+            val mastery = statsRepo.masteryStats(bookId.takeIf { it > 0 })
+            val mistakes = reviewRepo.mistakeCount(bookId.takeIf { it > 0 })
+            val starred = reviewRepo.starredCount(bookId.takeIf { it > 0 })
             val words = if (bookId > 0) {
-                bookRepo.searchWords(bookId, _uiState.value.libraryQuery)
+                bookRepo.searchWords(_uiState.value.libraryQuery, bookId)
             } else {
                 emptyList()
             }
@@ -116,14 +122,14 @@ class MainViewModel(
         val bookId = _uiState.value.selectedBook?.id ?: return
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
-            val words = bookRepo.searchWords(bookId, query)
+            val words = bookRepo.searchWords(query, bookId)
             _uiState.update { it.copy(libraryWords = words) }
         }
     }
 
     fun toggleStar(word: Word) {
         viewModelScope.launch {
-            bookRepo.toggleStar(word.id, !word.starred)
+            bookRepo.setStar(word.id, !word.starred)
             refreshAll()
         }
     }
@@ -155,6 +161,7 @@ class MainViewModel(
             return MainViewModel(
                 settingsStore = container.settingsStore,
                 bookRepo = container.wordBookRepository,
+                reviewRepo = container.reviewRepository,
                 statsRepo = container.statsRepository,
             ) as T
         }

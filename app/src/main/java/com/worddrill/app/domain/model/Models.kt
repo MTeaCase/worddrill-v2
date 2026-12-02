@@ -84,6 +84,42 @@ data class Book(
     val wordCount: Int,
 )
 
+data class MistakeItem(
+    val word: Word,
+    val wrongCount: Int,
+    val mode: String = "",
+    val lastAt: Long = 0L,
+    val streak: Int = 0,
+    val level: Int = 0,
+    val dueAt: Long = 0L,
+    val lapses: Int = 0,
+)
+
+data class WordProgress(
+    val times: Int = 0,
+    val lastAt: Long = 0L,
+    val level: Int = 0,
+    val dueAt: Long = 0L,
+    val lapses: Int = 0,
+    val wrong: Int = 0,
+    val lastMode: String = "",
+    val streak: Int = 0,
+)
+
+data class ModeStat(
+    val mode: String,
+    val total: Int,
+    val correct: Int,
+) {
+    val accuracy: Int
+        get() = if (total <= 0) 0 else correct * 100 / total
+}
+
+data class ReviewForecastDay(
+    val date: String,
+    val count: Int,
+)
+
 data class DailyPack(
     val due: List<Long> = emptyList(),
     val mistakes: List<Long> = emptyList(),
@@ -99,6 +135,21 @@ data class DailyPack(
         get() = total == 0
 }
 
+data class LearnedStats(
+    val learned: Int,
+    val total: Int,
+    val learning: Int,
+    val mastered: Int,
+    val weak: Int,
+)
+
+enum class LearnedScope(val label: String) {
+    ALL("全部"),
+    LEARNING("还没掌握"),
+    MASTERED("已掌握"),
+    WEAK("易忘"),
+}
+
 data class MasteryStats(
     val total: Int,
     val fresh: Int,
@@ -109,7 +160,29 @@ data class MasteryStats(
 ) {
     val masteredPercent: Int
         get() = if (total <= 0) 0 else mastered * 100 / total
+
+    val learningPercent: Int
+        get() = if (total <= 0) 0 else learning * 100 / total
 }
+
+enum class CsvFormat(val label: String) {
+    REVIEW("复习版：英文、词性、释义、复习提示"),
+    PRACTICE_EN("练习版：只保留英文"),
+    PRACTICE_ZH("练习版：只保留中文释义"),
+}
+
+enum class MistakeSort(val label: String) {
+    RECENT("最近错的"),
+    WRONG("错得最多"),
+    DUE("最该复习"),
+    ALPHABET("按字母"),
+}
+
+data class ImportResult(
+    val bookId: Long,
+    val added: Int,
+    val skipped: Int,
+)
 
 enum class PracticeMode(val label: String, val subtitle: String) {
     EN_ZH("英译汉", "看英文，从四个中文释义中选"),

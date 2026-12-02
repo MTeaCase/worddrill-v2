@@ -1,141 +1,415 @@
 package com.worddrill.app.data.repo
 
-import android.database.Cursor
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDoneException
+import android.database.sqlite.SQLiteStatement
+import com.worddrill.app.data.db.WordCursorMappers.WORD_COLUMNS
+import com.worddrill.app.data.db.WordCursorMappers.toWord
+import com.worddrill.app.data.db.WordCursorMappers.toWords
+import com.worddrill.app.data.db.WordCursorMappers.visibleIndex
 import com.worddrill.app.data.db.WordDb
+import com.worddrill.app.data.db.WordlistMigration
 import com.worddrill.app.di.AppDispatchers
 import com.worddrill.app.domain.model.Book
+import com.worddrill.app.domain.model.ImportResult
+import com.worddrill.app.domain.model.MistakeSort
 import com.worddrill.app.domain.model.Word
+import com.worddrill.app.domain.model.WordFilter
+import com.worddrill.app.domain.parser.VocabEntry
+import com.worddrill.app.domain.text.Pos
+import com.worddrill.app.domain.text.TextDistance
 import kotlinx.coroutines.withContext
-import java.util.Calendar
 
 class WordBookRepository(
+    context: Context,
     private val dbHelper: WordDb,
     private val dispatchers: AppDispatchers,
 ) {
+    private val appContext = context.applicationContext
+
+    suspend fun redeployBuiltinBooks(): String = withContext(dispatchers.dbWrite) {
+        WordlistMigration.redeploy(appContext, dbHelper.writableDatabase)
+    }
+
+    fun wordlistVersion(): Int = WordlistMigration.storedVersion(appContext)
 
     suspend fun books(): List<Book> = withContext(dispatchers.io) {
-        val db = dbHelper.readableDatabase
-        db.rawQuery(
-            """
+        booksSync()
+    }
+
+    internal fun booksSync(): List<Book> {
+        val sql = """
             SELECT b._id, b.name, b.builtin, COUNT(w._id) AS cnt
-            FROM books b
-            LEFT JOIN words w ON w.book_id = b._id AND w.blocked = 0
+            FROM books b LEFT JOIN words w ON w.book_id = b._id AND w.blocked = 0
             GROUP BY b._id
             ORDER BY b.builtin DESC, b._id ASC
-            """.trimIndent(),
-            null,
-        ).use { c ->
+        """.trimIndent()
+        return dbHelper.readableDatabase.rawQuery(sql, null).use { c ->
             buildList {
                 while (c.moveToNext()) {
-                    add(
-                        Book(
-                            id = c.getLong(0),
-                            name = c.getString(1) ?: "",
-                            builtin = c.getInt(2) != 0,
-                            wordCount = c.getInt(3),
-                        ),
-                    )
+                    add(Book(c.getLong(0), c.getString(1) ?: "", c.getInt(2) == 1, c.getInt(3)))
                 }
             }
         }
     }
 
-    suspend fun searchWords(bookId: Long, query: String, limit: Int = 80): List<Word> =
-        withContext(dispatchers.io) {
-            val db = dbHelper.readableDatabase
-            val trimmed = query.trim()
-            val sql: String
-            val args: Array<String>
-            if (trimmed.isEmpty()) {
-                sql = """
-                    SELECT _id, book_id, ord, word, pos, meaning, starred, blocked, known,
-                           example, phonetic_us, phonetic_uk, phrases
-                    FROM words
-                    WHERE book_id = ? AND blocked = 0
-                    ORDER BY ord ASC
-                    LIMIT ?
-                """.trimIndent()
-                args = arrayOf(bookId.toString(), limit.toString())
-            } else {
-                val like = "%$trimmed%"
-                sql = """
-                    SELECT _id, book_id, ord, word, pos, meaning, starred, blocked, known,
-                           example, phonetic_us, phonetic_uk, phrases
-                    FROM words
-                    WHERE book_id = ? AND blocked = 0
-                      AND (word LIKE ? OR meaning LIKE ?)
-                    ORDER BY CASE WHEN lower(word) = lower(?) THEN 0 ELSE 1 END, ord ASC
-                    LIMIT ?
-                """.trimIndent()
-                args = arrayOf(bookId.toString(), like, like, trimmed, limit.toString())
-            }
-            db.rawQuery(sql, args).use { c ->
-                buildList {
-                    while (c.moveToNext()) add(c.toWord())
-                }
-            }
-        }
+    suspend fun book(bookId: Long): Book? = books().firstOrNull { it.id == bookId }
 
-    suspend fun wordForDate(bookId: Long): Word? = withContext(dispatchers.io) {
-        val db = dbHelper.readableDatabase
-        val count = db.rawQuery(
+    suspend fun addBook(name: String): Long = withContext(dispatchers.dbWrite) {
+        val cv = ContentValues().apply {
+            put("name", name.trim())
+            put("builtin", 0)
+            put("created_at", System.currentTimeMillis())
+        }
+        dbHelper.writableDatabase.insertOrThrow("books", null, cv)
+    }
+
+    suspend fun deleteBook(bookId: Long) = withContext(dispatchers.dbWrite) {
+        val db = dbHelper.writableDatabase
+        val builtin = db.rawQuery("SELECT builtin FROM books WHERE _id = ?", arrayOf(bookId.toString())).use {
+            it.moveToFirst() && it.getInt(0) == 1
+        }
+        if (!builtin) {
+            db.delete("books", "_id = ?", arrayOf(bookId.toString()))
+        }
+    }
+
+    suspend fun wordCount(bookId: Long): Int = withContext(dispatchers.io) {
+        dbHelper.readableDatabase.rawQuery(
             "SELECT COUNT(*) FROM words WHERE book_id = ? AND blocked = 0",
             arrayOf(bookId.toString()),
         ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
-        if (count <= 0) return@withContext null
+    }
 
-        val cal = Calendar.getInstance()
-        val seed = cal.get(Calendar.YEAR) * 1000 + cal.get(Calendar.DAY_OF_YEAR)
-        val offset = seed % count
-        db.rawQuery(
+    suspend fun freshCount(bookId: Long): Int = withContext(dispatchers.io) {
+        dbHelper.readableDatabase.rawQuery(
             """
-            SELECT _id, book_id, ord, word, pos, meaning, starred, blocked, known,
-                   example, phonetic_us, phonetic_uk, phrases
-            FROM words
-            WHERE book_id = ? AND blocked = 0
-            ORDER BY ord ASC
-            LIMIT 1 OFFSET ?
+            SELECT COUNT(*) FROM words w
+            WHERE w.book_id = ? AND w.blocked = 0 AND w.known = 0
+              AND NOT EXISTS(SELECT 1 FROM practice_log p WHERE p.word_id = w._id)
             """.trimIndent(),
-            arrayOf(bookId.toString(), offset.toString()),
-        ).use { c ->
-            if (c.moveToFirst()) c.toWord() else null
+            arrayOf(bookId.toString()),
+        ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+    }
+
+    suspend fun blockedCount(bookId: Long): Int = withContext(dispatchers.io) {
+        dbHelper.readableDatabase.rawQuery(
+            "SELECT COUNT(*) FROM words WHERE book_id = ? AND blocked = 1",
+            arrayOf(bookId.toString()),
+        ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+    }
+
+    suspend fun practicedWordIds(): Set<Long> = withContext(dispatchers.io) {
+        practicedIdsSync()
+    }
+
+    private fun practicedIdsSync(): Set<Long> =
+        dbHelper.readableDatabase.rawQuery("SELECT word_id FROM practice_log", null).use { c ->
+            buildSet { while (c.moveToNext()) add(c.getLong(0)) }
+        }
+
+    suspend fun words(
+        bookId: Long,
+        filter: WordFilter = WordFilter.ALL,
+        query: String = "",
+        limit: Int = 5000,
+        mistakeSort: MistakeSort = MistakeSort.RECENT,
+    ): List<Word> = withContext(dispatchers.io) {
+        val db = dbHelper.readableDatabase
+        val args = mutableListOf(bookId.toString())
+        val sb = StringBuilder("SELECT $WORD_COLUMNS FROM words w")
+        when (filter) {
+            WordFilter.MISTAKES -> sb.append(" JOIN mistakes m ON m.word_id = w._id")
+            WordFilter.LEARNED -> sb.append(" LEFT JOIN practice_log p ON p.word_id = w._id")
+            else -> Unit
+        }
+        if (filter == WordFilter.MISTAKES || filter == WordFilter.LEARNED) {
+            sb.append(" LEFT JOIN review r ON r.word_id = w._id")
+        }
+        sb.append(" WHERE w.book_id = ?")
+        sb.append(if (filter == WordFilter.BLOCKED) " AND w.blocked = 1" else " AND w.blocked = 0")
+        if (filter == WordFilter.LEARNED) sb.append(" AND (p.word_id IS NOT NULL OR w.known = 1)")
+        if (filter == WordFilter.STARRED) sb.append(" AND w.starred = 1")
+        if (query.isNotBlank()) {
+            sb.append(" AND (w.word LIKE ? OR w.meaning LIKE ?)")
+            val like = "%${query.trim()}%"
+            args.add(like)
+            args.add(like)
+        }
+        sb.append(
+            when (filter) {
+                WordFilter.MISTAKES -> when (mistakeSort) {
+                    MistakeSort.RECENT -> " ORDER BY m.last_at DESC"
+                    MistakeSort.WRONG -> " ORDER BY m.wrong DESC, m.last_at DESC"
+                    MistakeSort.DUE -> " ORDER BY COALESCE(r.due_at, 0) ASC"
+                    MistakeSort.ALPHABET -> " ORDER BY w.word COLLATE NOCASE ASC"
+                }
+
+                WordFilter.LEARNED -> " ORDER BY COALESCE(p.last_at, 0) DESC"
+                else -> " ORDER BY w.ord ASC"
+            },
+        )
+        sb.append(" LIMIT $limit")
+        val rows = db.rawQuery(sb.toString(), args.toTypedArray()).use { it.toWords() }
+        if (filter == WordFilter.BLOCKED) return@withContext rows
+        val index = visibleIndex(db, bookId)
+        rows.map { row ->
+            val ord = index[row.id] ?: row.ord
+            if (ord == row.ord) row else row.copy(ord = ord)
         }
     }
 
-    suspend fun randomWord(): Word? = withContext(dispatchers.io) {
-        dbHelper.readableDatabase.rawQuery(
-            """
-            SELECT _id, book_id, ord, word, pos, meaning, starred, blocked, known,
-                   example, phonetic_us, phonetic_uk, phrases
-            FROM words
-            WHERE blocked = 0
-            ORDER BY RANDOM()
-            LIMIT 1
-            """.trimIndent(),
-            null,
-        ).use { c -> if (c.moveToFirst()) c.toWord() else null }
+    suspend fun wordsByIds(ids: LongArray): List<Word> = withContext(dispatchers.io) {
+        if (ids.isEmpty()) return@withContext emptyList()
+        val placeholders = ids.joinToString(",") { "?" }
+        val sql = "SELECT $WORD_COLUMNS FROM words w WHERE w.blocked = 0 AND w._id IN ($placeholders)"
+        val byId = dbHelper.readableDatabase.rawQuery(sql, ids.map { it.toString() }.toTypedArray()).use { c ->
+            c.toWords().associateBy { it.id }
+        }
+        ids.toList().mapNotNull { byId[it] }
     }
 
-    suspend fun toggleStar(wordId: Long, starred: Boolean) = withContext(dispatchers.dbWrite) {
-        dbHelper.writableDatabase.execSQL(
-            "UPDATE words SET starred = ? WHERE _id = ?",
-            arrayOf(if (starred) 1 else 0, wordId),
+    suspend fun allWords(limit: Int = 12000): List<Word> = withContext(dispatchers.io) {
+        val sql = "SELECT $WORD_COLUMNS FROM words w WHERE w.blocked = 0 LIMIT $limit"
+        dbHelper.readableDatabase.rawQuery(sql, null).use { it.toWords() }
+    }
+
+    suspend fun wordsOfBooks(bookIds: Set<Long>, limit: Int = 12000): List<Word> = withContext(dispatchers.io) {
+        if (bookIds.isEmpty()) return@withContext emptyList()
+        val placeholders = bookIds.joinToString(",") { "?" }
+        val sql = "SELECT $WORD_COLUMNS FROM words w WHERE w.blocked = 0 AND w.book_id IN ($placeholders) LIMIT $limit"
+        dbHelper.readableDatabase.rawQuery(sql, bookIds.map { it.toString() }.toTypedArray()).use { it.toWords() }
+    }
+
+    suspend fun searchWords(query: String, bookId: Long? = null, limit: Int = 200): List<Word> =
+        withContext(dispatchers.io) {
+            val q = query.trim()
+            val db = dbHelper.readableDatabase
+            if (q.isEmpty()) {
+                if (bookId == null) return@withContext emptyList()
+                val rows = db.rawQuery(
+                    "SELECT $WORD_COLUMNS FROM words w WHERE w.book_id = ? AND w.blocked = 0 ORDER BY w.ord ASC LIMIT ?",
+                    arrayOf(bookId.toString(), limit.toString()),
+                ).use { it.toWords() }
+                val index = visibleIndex(db, bookId)
+                return@withContext rows.map { r ->
+                    val ord = index[r.id] ?: r.ord
+                    if (ord == r.ord) r else r.copy(ord = ord)
+                }
+            }
+            val like = "%$q%"
+            val prefix = "$q%"
+            val bookClause = if (bookId != null) " AND w.book_id = ?" else ""
+            val args = buildList {
+                if (bookId != null) add(bookId.toString())
+                add(like)
+                add(like)
+                add(q)
+                add(prefix)
+            }.toTypedArray()
+            val sql = """
+                SELECT $WORD_COLUMNS
+                FROM words w
+                WHERE w.blocked = 0$bookClause AND (w.word LIKE ? OR w.meaning LIKE ?)
+                ORDER BY CASE
+                            WHEN lower(w.word) = lower(?) THEN 0
+                            WHEN lower(w.word) LIKE lower(?) THEN 1
+                            ELSE 2
+                         END,
+                         length(w.word) ASC, w.word COLLATE NOCASE ASC
+                LIMIT $limit
+            """.trimIndent()
+            db.rawQuery(sql, args).use { it.toWords() }
+        }
+
+    suspend fun confusableWords(wordId: Long, limit: Int = 3): List<Word> = withContext(dispatchers.io) {
+        val target = wordsByIds(longArrayOf(wordId)).firstOrNull() ?: return@withContext emptyList()
+        val key = target.text.lowercase()
+        if (key.length < 3) return@withContext emptyList()
+        words(target.bookId, limit = 5000)
+            .asSequence()
+            .filter { it.id != target.id }
+            .filter { TextDistance.similarLength(it.text.lowercase(), key) }
+            .filter { it.text.firstOrNull()?.lowercaseChar() == key.first() }
+            .map { candidate -> candidate to TextDistance.editDistance(candidate.text.lowercase(), key) }
+            .filter { (_, distance) -> distance in 1..2 }
+            .sortedWith(compareBy({ it.second }, { it.first.ord }))
+            .take(limit)
+            .map { it.first }
+            .toList()
+    }
+
+    suspend fun pickWords(
+        bookId: Long,
+        startOrd: Int,
+        endOrd: Int,
+        count: Int,
+        allowRepeat: Boolean,
+        filter: WordFilter = WordFilter.ALL,
+        require: (Word) -> Boolean = { true },
+    ): List<Word> = withContext(dispatchers.io) {
+        if (count <= 0 || filter == WordFilter.BLOCKED) return@withContext emptyList()
+        val db = dbHelper.readableDatabase
+        val args = arrayOf(bookId.toString())
+        val sb = StringBuilder("SELECT $WORD_COLUMNS FROM words w")
+        when (filter) {
+            WordFilter.MISTAKES -> sb.append(" JOIN mistakes m ON m.word_id = w._id")
+            WordFilter.LEARNED -> sb.append(" JOIN practice_log p ON p.word_id = w._id")
+            else -> Unit
+        }
+        sb.append(" WHERE w.book_id = ? AND w.blocked = 0 AND w.known = 0")
+        if (filter == WordFilter.STARRED) sb.append(" AND w.starred = 1")
+        val index = visibleIndex(db, bookId)
+        val candidates = db.rawQuery(sb.toString(), args).use { it.toWords() }
+            .map { row ->
+                val ord = index[row.id] ?: row.ord
+                if (ord == row.ord) row else row.copy(ord = ord)
+            }
+            .filter { it.ord in startOrd..endOrd }
+            .filter(require)
+
+        val pool = if (filter == WordFilter.ALL && !allowRepeat) {
+            val practiced = practicedIdsSync()
+            candidates.filter { it.id !in practiced }
+        } else {
+            candidates
+        }
+        pool.shuffled().take(count)
+    }
+
+    suspend fun setStar(wordId: Long, starred: Boolean) = withContext(dispatchers.dbWrite) {
+        val cv = ContentValues().apply { put("starred", if (starred) 1 else 0) }
+        dbHelper.writableDatabase.update("words", cv, "_id = ?", arrayOf(wordId.toString()))
+    }
+
+    suspend fun setExample(wordId: Long, en: String, zh: String) = withContext(dispatchers.dbWrite) {
+        val value = if (en.isBlank()) "" else "$en${Word.EXAMPLE_SEP}$zh"
+        dbHelper.writableDatabase.update(
+            "words",
+            ContentValues().apply { put("example", value) },
+            "_id = ?",
+            arrayOf(wordId.toString()),
         )
     }
 
-    private fun Cursor.toWord(): Word = Word(
-        id = getLong(0),
-        bookId = getLong(1),
-        ord = getInt(2),
-        text = getString(3) ?: "",
-        pos = getString(4) ?: "",
-        meaning = getString(5) ?: "",
-        starred = getInt(6) != 0,
-        blocked = getInt(7) != 0,
-        known = getInt(8) != 0,
-        example = getString(9) ?: "",
-        phoneticUs = getString(10) ?: "",
-        phoneticUk = getString(11) ?: "",
-        phrases = getString(12) ?: "",
-    )
+    suspend fun setBlocked(wordId: Long, blocked: Boolean) = withContext(dispatchers.dbWrite) {
+        val cv = ContentValues().apply { put("blocked", if (blocked) 1 else 0) }
+        dbHelper.writableDatabase.update("words", cv, "_id = ?", arrayOf(wordId.toString()))
+    }
+
+    suspend fun unblockAll(bookId: Long) = withContext(dispatchers.dbWrite) {
+        dbHelper.writableDatabase.execSQL(
+            "UPDATE words SET blocked = 0 WHERE book_id = ? AND blocked = 1",
+            arrayOf<Any>(bookId),
+        )
+    }
+
+    suspend fun setKnown(wordId: Long, known: Boolean) = withContext(dispatchers.dbWrite) {
+        val db = dbHelper.writableDatabase
+        db.beginTransaction()
+        try {
+            db.execSQL(
+                "UPDATE words SET known = ? WHERE _id = ?",
+                arrayOf<Any>(if (known) 1 else 0, wordId),
+            )
+            if (known) {
+                db.delete("review", "word_id = ?", arrayOf(wordId.toString()))
+                db.delete("mistakes", "word_id = ?", arrayOf(wordId.toString()))
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    suspend fun importEntries(
+        bookId: Long?,
+        newBookName: String?,
+        entries: List<VocabEntry>,
+    ): ImportResult = withContext(dispatchers.dbWrite) {
+        if (entries.isEmpty()) return@withContext ImportResult(bookId ?: -1L, 0, 0)
+        val db = dbHelper.writableDatabase
+        db.beginTransaction()
+        try {
+            val targetId = bookId ?: db.insertOrThrow(
+                "books",
+                null,
+                ContentValues().apply {
+                    put("name", (newBookName ?: "自组词汇库").trim().ifBlank { "自组词汇库" })
+                    put("builtin", 0)
+                    put("created_at", System.currentTimeMillis())
+                },
+            )
+            var ord = db.rawQuery(
+                "SELECT COALESCE(MAX(ord), 0) FROM words WHERE book_id = ?",
+                arrayOf(targetId.toString()),
+            ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+            var added = 0
+            var skipped = 0
+            val exists = db.compileStatement("SELECT 1 FROM words WHERE book_id = ? AND lower(word) = lower(?) LIMIT 1")
+            val insert = db.compileStatement(
+                """
+                INSERT INTO words(book_id, ord, word, pos, meaning, starred, example,
+                                  phonetic_us, phonetic_uk, phrases, created_at)
+                VALUES(?,?,?,?,?,0,?,?,?,?,?)
+                """.trimIndent(),
+            )
+            val enrichment = HashMap<String, Array<String>>()
+            db.rawQuery(
+                """
+                SELECT lower(word), phonetic_us, phonetic_uk, phrases, example FROM words
+                WHERE phonetic_us <> '' OR phonetic_uk <> '' OR example <> ''
+                """.trimIndent(),
+                null,
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val key = c.getString(0) ?: continue
+                    if (enrichment.containsKey(key)) continue
+                    enrichment[key] = arrayOf(
+                        c.getString(1) ?: "",
+                        c.getString(2) ?: "",
+                        c.getString(3) ?: "",
+                        c.getString(4) ?: "",
+                    )
+                }
+            }
+            val now = System.currentTimeMillis()
+            for (entry in entries) {
+                exists.clearBindings()
+                exists.bindLong(1, targetId)
+                exists.bindString(2, entry.word)
+                val dup = exists.simpleQueryForLongOrNull() != null
+                if (dup) {
+                    skipped++
+                    continue
+                }
+                val extra = enrichment[entry.word.trim().lowercase()]
+                ord++
+                insert.clearBindings()
+                insert.bindLong(1, targetId)
+                insert.bindLong(2, ord.toLong())
+                insert.bindString(3, entry.word)
+                insert.bindString(4, Pos.normalize(entry.pos))
+                insert.bindString(5, entry.meaning)
+                insert.bindString(6, extra?.get(3) ?: "")
+                insert.bindString(7, extra?.get(0) ?: "")
+                insert.bindString(8, extra?.get(1) ?: "")
+                insert.bindString(9, extra?.get(2) ?: "")
+                insert.bindLong(10, now)
+                insert.executeInsert()
+                added++
+            }
+            db.setTransactionSuccessful()
+            ImportResult(targetId, added, skipped)
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    private fun SQLiteStatement.simpleQueryForLongOrNull(): Long? = try {
+        simpleQueryForLong()
+    } catch (_: SQLiteDoneException) {
+        null
+    }
 }

@@ -13,6 +13,7 @@ data class SettingsSnapshot(
     val dailyGoal: Int = SettingsStore.DEFAULT_GOAL,
     val ttsEnabled: Boolean = true,
     val offlineTtsEnabled: Boolean = false,
+    val smartParseUrl: String = BuildConfig.SMART_PARSE_URL,
     val reminderEnabled: Boolean = false,
     val reminderHour: Int = SettingsStore.DEFAULT_REMINDER_HOUR,
     val exampleAiEnabled: Boolean = false,
@@ -33,11 +34,6 @@ data class SettingsSnapshot(
     val backupKeepCount: Int = SettingsStore.DEFAULT_BACKUP_KEEP,
 )
 
-/**
- * 强类型 + 响应式偏好存储。
- * 底层严格沿用 1.x 的 SharedPreferences 文件名 `worddrill_settings` 与所有键名，
- * 确保 1.x 覆盖升级后用户所有配置原封不动继承。
- */
 class SettingsStore(context: Context) {
 
     private val prefs: SharedPreferences =
@@ -60,10 +56,13 @@ class SettingsStore(context: Context) {
         update { putBoolean(KEY_OFFLINE_TTS, enabled) }
     }
 
-    fun smartParseUrls(): List<String> {
-        val raw = prefs.getString(KEY_SMART_URL, null)?.takeIf { it.isNotBlank() }
-            ?: BuildConfig.SMART_PARSE_URL
-        return raw.split(',', ';', '\n').map { it.trim() }.filter { it.startsWith("http") }
+    fun smartParseUrls(): List<String> = snapshot().smartParseUrl
+        .split(',', ';', '\n')
+        .map { it.trim() }
+        .filter { it.startsWith("http") }
+
+    fun setSmartParseUrl(url: String) {
+        update { putString(KEY_SMART_URL, url.trim()) }
     }
 
     fun setReminderEnabled(enabled: Boolean) {
@@ -72,6 +71,10 @@ class SettingsStore(context: Context) {
 
     fun setReminderHour(hour: Int) {
         update { putInt(KEY_REMINDER_HOUR, hour.coerceIn(0, 23)) }
+    }
+
+    fun setExampleAiEnabled(enabled: Boolean) {
+        update { putBoolean(KEY_EXAMPLE_AI, enabled) }
     }
 
     fun setSelectedBookId(bookId: Long) {
@@ -87,8 +90,8 @@ class SettingsStore(context: Context) {
         update { putFloat(KEY_SPEECH_RATE, safe) }
     }
 
-    fun setThemeMode(mode: ThemeMode) {
-        update { putString(KEY_THEME, mode.name) }
+    fun setSelfRatingEnabled(enabled: Boolean) {
+        update { putBoolean(KEY_SELF_RATE, enabled) }
     }
 
     fun setQuotas(newQuota: Int, reviewQuota: Int, mistakeQuota: Int) {
@@ -97,6 +100,37 @@ class SettingsStore(context: Context) {
             putInt(KEY_REVIEW_QUOTA, reviewQuota.coerceIn(MIN_QUOTA, MAX_QUOTA))
             putInt(KEY_MISTAKE_QUOTA, mistakeQuota.coerceIn(MIN_QUOTA, MAX_QUOTA))
         }
+    }
+
+    fun setExam(name: String, dateMillis: Long) {
+        update {
+            putString(KEY_EXAM_NAME, name.trim())
+            putLong(KEY_EXAM_DATE, dateMillis)
+        }
+    }
+
+    fun setVaryDistractors(enabled: Boolean) {
+        update { putBoolean(KEY_VARY, enabled) }
+    }
+
+    fun setRevealOptionMeanings(enabled: Boolean) {
+        update { putBoolean(KEY_REVEAL, enabled) }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        update { putString(KEY_THEME, mode.name) }
+    }
+
+    fun setAutoBackupEnabled(enabled: Boolean) {
+        update { putBoolean(KEY_AUTO_BACKUP, enabled) }
+    }
+
+    fun setBackupIntervalHours(hours: Int) {
+        update { putInt(KEY_BACKUP_INTERVAL, hours.coerceIn(0, MAX_BACKUP_INTERVAL)) }
+    }
+
+    fun setBackupKeepCount(count: Int) {
+        update { putInt(KEY_BACKUP_KEEP, count.coerceIn(MIN_BACKUP_KEEP, MAX_BACKUP_KEEP)) }
     }
 
     private fun update(block: SharedPreferences.Editor.() -> Unit) {
@@ -114,11 +148,14 @@ class SettingsStore(context: Context) {
         val theme = prefs.getString(KEY_THEME, null)
             ?.let { raw -> runCatching { ThemeMode.valueOf(raw) }.getOrNull() }
             ?: ThemeMode.SYSTEM
+        val parseUrl = prefs.getString(KEY_SMART_URL, null)?.takeIf { it.isNotBlank() }
+            ?: BuildConfig.SMART_PARSE_URL
 
         return SettingsSnapshot(
             dailyGoal = prefs.getInt(KEY_GOAL, DEFAULT_GOAL).coerceIn(MIN_GOAL, MAX_GOAL),
             ttsEnabled = prefs.getBoolean(KEY_TTS, true),
             offlineTtsEnabled = prefs.getBoolean(KEY_OFFLINE_TTS, false),
+            smartParseUrl = parseUrl,
             reminderEnabled = prefs.getBoolean(KEY_REMINDER, false),
             reminderHour = prefs.getInt(KEY_REMINDER_HOUR, DEFAULT_REMINDER_HOUR).coerceIn(0, 23),
             exampleAiEnabled = prefs.getBoolean(KEY_EXAMPLE_AI, false),

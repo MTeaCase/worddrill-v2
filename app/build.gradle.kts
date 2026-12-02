@@ -15,11 +15,11 @@ android {
         versionCode = 200
         versionName = "2.0.0-alpha.1"
 
-        // 2.0 开发期独立清单，不干扰 1.x 线上用户
+        // 2.0 独立更新清单（Gitee raw 优先，Cloudflare Pages 兜底），与 1.x 主清单完全隔离，发版前不改 1.x 清单
         buildConfigField(
             "String",
             "UPDATE_URL",
-            "\"https://worddrill-update.pages.dev/v2/update.json\"",
+            "\"https://gitee.com/MTeaCase/worddrill/raw/master/v2/update.json,https://worddrill-update.pages.dev/v2/update.json\"",
         )
 
         buildConfigField(
