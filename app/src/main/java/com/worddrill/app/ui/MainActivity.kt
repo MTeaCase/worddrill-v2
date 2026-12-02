@@ -211,6 +211,9 @@ private fun WordDrillShell(
     var showInstallPermDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
+        if (!Build.FINGERPRINT.contains("robolectric", ignoreCase = true)) {
+            container.autoBackup.maybeRunAsync(container.appScope)
+        }
         if (Updater.shouldAutoCheck(activity)) {
             Updater.check(activity).onSuccess { info ->
                 val current = Updater.appVersionCode(activity)

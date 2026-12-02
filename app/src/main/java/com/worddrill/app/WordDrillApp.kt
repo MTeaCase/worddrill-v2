@@ -13,6 +13,5 @@ class WordDrillApp : Application() {
         super.onCreate()
         container = AppContainer(this)
         CrashLogger.install(this)
-        container.autoBackup.maybeRunAsync(container.appScope)
     }
 }
