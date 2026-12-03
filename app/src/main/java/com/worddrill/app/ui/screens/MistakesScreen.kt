@@ -20,9 +20,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,16 +34,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.worddrill.app.R
 import com.worddrill.app.di.AppContainer
 import com.worddrill.app.domain.model.CsvFormat
 import com.worddrill.app.domain.model.MistakeItem
 import com.worddrill.app.domain.model.MistakeSort
 import com.worddrill.app.ui.components.GlassCard
+import com.worddrill.app.ui.components.PillChoiceChip
+import com.worddrill.app.ui.components.SubScreenTopBar
 import com.worddrill.app.ui.components.WordDrillBackdrop
 import com.worddrill.app.ui.theme.WordDrillDimens
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
@@ -104,27 +101,18 @@ fun MistakesScreen(
                     .padding(innerPadding)
                     .padding(horizontal = WordDrillDimens.ScreenPadding),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = onBack) {
-                        Icon(painterResource(R.drawable.ic_arrow_back), "返回", tint = p.textPrimary)
-                    }
-                    Text(
-                        text = "错题本 (${items.size})",
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = p.textPrimary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (items.isNotEmpty()) {
-                        TextButton(onClick = { showCsvDialog = true }) { Text("导出CSV") }
-                        TextButton(onClick = { showClearDialog = true }) { Text("清空", color = p.wrong) }
-                    }
-                }
+                SubScreenTopBar(
+                    title = "错题本 (${items.size})",
+                    onBack = onBack,
+                    trailing = if (items.isNotEmpty()) {
+                        {
+                            Row {
+                                TextButton(onClick = { showCsvDialog = true }) { Text("导出CSV") }
+                                TextButton(onClick = { showClearDialog = true }) { Text("清空", color = p.wrong) }
+                            }
+                        }
+                    } else null,
+                )
 
                 Row(
                     modifier = Modifier
@@ -133,10 +121,10 @@ fun MistakesScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     MistakeSort.entries.forEach { option ->
-                        FilterChip(
+                        PillChoiceChip(
                             selected = sort == option,
+                            label = option.label,
                             onClick = { sort = option },
-                            label = { Text(option.label) },
                         )
                     }
                 }

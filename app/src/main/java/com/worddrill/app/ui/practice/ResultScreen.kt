@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -22,11 +23,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.worddrill.app.R
 import com.worddrill.app.domain.model.AnswerRecord
 import com.worddrill.app.domain.quiz.QuizEngine
 import com.worddrill.app.domain.stats.AchievementDef
 import com.worddrill.app.ui.components.GlassCard
 import com.worddrill.app.ui.components.HeroGradientCard
+import com.worddrill.app.ui.components.PillBadge
 import com.worddrill.app.ui.components.SectionHeader
 import com.worddrill.app.ui.components.WordDrillBackdrop
 import com.worddrill.app.ui.theme.WordDrillDimens
@@ -58,9 +61,10 @@ fun ResultScreen(
                 item {
                     Text(
                         text = "练习结果",
-                        fontSize = 24.sp,
+                        fontSize = 26.sp,
                         fontWeight = FontWeight.Bold,
                         color = p.textPrimary,
+                        letterSpacing = (-0.4).sp,
                     )
                 }
 
@@ -70,16 +74,16 @@ fun ResultScreen(
                         Spacer(Modifier.height(4.dp))
                         Text(
                             text = "$accuracy%",
-                            fontSize = 36.sp,
+                            fontSize = 40.sp,
                             fontWeight = FontWeight.Bold,
                             color = p.heroText,
                         )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "共 $total 题 · 答对 $correct 题 · 秒答 $fast 题",
-                            fontSize = 13.sp,
-                            color = p.heroSub,
-                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PillBadge("共 $total 题", Color.White.copy(alpha = 0.18f), p.heroText)
+                            PillBadge("答对 $correct 题", Color.White.copy(alpha = 0.18f), p.heroText)
+                            PillBadge("秒答 $fast 题", Color.White.copy(alpha = 0.18f), p.heroText)
+                        }
                     }
                 }
 
@@ -88,18 +92,18 @@ fun ResultScreen(
                         GlassCard {
                             Column(
                                 modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text(
+                                PillBadge(
                                     text = "新解锁成就",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = p.accent,
+                                    containerColor = p.warmBg,
+                                    contentColor = p.accent,
+                                    iconRes = R.drawable.ic_grade,
                                 )
                                 newlyUnlocked.forEach { ach ->
                                     Text(
                                         text = "★ ${ach.title} — ${ach.detail}",
-                                        fontSize = 13.sp,
+                                        fontSize = 14.sp,
                                         color = p.textPrimary,
                                     )
                                 }
@@ -109,25 +113,24 @@ fun ResultScreen(
                 }
 
                 if (wrongRecords.isNotEmpty()) {
-                    item { SectionHeader(title = "本轮错题（${wrongRecords.size}）") }
+                    item { SectionHeader(title = "本轮错题", caption = "${wrongRecords.size} 词") }
                     items(wrongRecords, key = { it.wordId }) { r ->
-                        GlassCard {
+                        GlassCard(cornerRadius = 18.dp) {
                             Column(
                                 modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
                                 Text(
                                     text = r.word,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold,
                                     color = p.textPrimary,
                                 )
                                 Text(r.meaning, fontSize = 13.sp, color = p.textSecondary)
-                                Text(
-                                    text = "你的作答：${r.userAnswer}  ·  正确：${r.answer}",
-                                    fontSize = 12.sp,
-                                    color = p.wrong,
-                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    PillBadge("你的作答: ${r.userAnswer}", p.wrongBg, p.wrong)
+                                    PillBadge("正确: ${r.answer}", p.correctBg, p.correct)
+                                }
                             }
                         }
                     }
@@ -144,20 +147,21 @@ fun ResultScreen(
                                 onClick = { onRetryWrong(wrongRecords.map { it.wordId }.toLongArray()) },
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(50.dp),
-                                shape = RoundedCornerShape(25.dp),
+                                    .height(52.dp),
+                                shape = RoundedCornerShape(26.dp),
                             ) {
-                                Text("重练错题")
+                                Text("重练错题", fontWeight = FontWeight.SemiBold)
                             }
                         }
                         Button(
                             onClick = onDone,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(50.dp),
-                            shape = RoundedCornerShape(25.dp),
+                                .height(52.dp),
+                            shape = RoundedCornerShape(26.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = p.brand, contentColor = Color.White),
                         ) {
-                            Text("完成")
+                            Text("完成", fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }

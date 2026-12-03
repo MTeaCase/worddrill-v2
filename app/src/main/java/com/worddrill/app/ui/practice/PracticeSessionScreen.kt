@@ -1,12 +1,15 @@
 package com.worddrill.app.ui.practice
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -15,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -23,7 +27,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -50,12 +53,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.worddrill.app.R
+import com.worddrill.app.domain.model.PracticeMode
 import com.worddrill.app.domain.quiz.QuizEngine
 import com.worddrill.app.domain.scheduler.ReviewRating
+import com.worddrill.app.ui.components.FrostedCircleButton
 import com.worddrill.app.ui.components.GlassCard
+import com.worddrill.app.ui.components.PillBadge
 import com.worddrill.app.ui.components.WordDrillBackdrop
 import com.worddrill.app.ui.theme.WordDrillDimens
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
+import java.util.Locale
 
 @Composable
 fun PracticeSessionScreen(
@@ -95,20 +102,18 @@ fun PracticeSessionScreen(
                     .imePadding()
                     .padding(horizontal = WordDrillDimens.ScreenPadding),
             ) {
-                // 顶栏
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 8.dp, bottom = 6.dp),
+                        .padding(top = 10.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_arrow_back),
-                            contentDescription = "返回",
-                            tint = p.textPrimary,
-                        )
-                    }
+                    FrostedCircleButton(
+                        iconRes = R.drawable.ic_arrow_back,
+                        contentDescription = "返回",
+                        onClick = onBack,
+                    )
                     Text(
                         text = state.currentItem?.mode?.label ?: "练习",
                         fontSize = 18.sp,
@@ -117,23 +122,19 @@ fun PracticeSessionScreen(
                         modifier = Modifier.weight(1f),
                     )
                     if (state.totalPlanned > 0) {
-                        Text(
+                        PillBadge(
                             text = "${(state.currentIndex + 1).coerceAtMost(state.totalPlanned)} / ${state.totalPlanned}",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = p.brand,
+                            containerColor = p.brandContainer,
+                            contentColor = p.brand,
                         )
                     }
                     state.currentItem?.let { item ->
-                        IconButton(onClick = vm::toggleStar) {
-                            Icon(
-                                painter = painterResource(
-                                    if (item.word.starred) R.drawable.ic_star_filled else R.drawable.ic_star_outline,
-                                ),
-                                contentDescription = "星标",
-                                tint = if (item.word.starred) p.star else p.textSecondary,
-                            )
-                        }
+                        FrostedCircleButton(
+                            iconRes = if (item.word.starred) R.drawable.ic_star_filled else R.drawable.ic_star_outline,
+                            contentDescription = "星标",
+                            onClick = vm::toggleStar,
+                            tint = if (item.word.starred) p.star else p.textSecondary,
+                        )
                     }
                 }
 
@@ -198,24 +199,41 @@ fun PracticeSessionScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            // 题面卡片
                             GlassCard {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(20.dp),
+                                        .padding(horizontal = 20.dp, vertical = 22.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        if (item.word.pos.isNotBlank() && item.mode != PracticeMode.FORM) {
+                                            PillBadge(
+                                                text = item.word.pos,
+                                                containerColor = p.surfaceVariant,
+                                                contentColor = p.textSecondary,
+                                            )
+                                        }
+                                        PillBadge(
+                                            text = state.accent.label,
+                                            containerColor = p.brandSoft,
+                                            contentColor = p.brand,
+                                        )
+                                    }
+
                                     Text(
                                         text = item.prompt,
-                                        fontSize = if (item.longPrompt) 17.sp else 26.sp,
+                                        fontSize = if (item.longPrompt) 18.sp else 30.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = p.textPrimary,
                                         textAlign = TextAlign.Center,
-                                        lineHeight = if (item.longPrompt) 25.sp else 34.sp,
+                                        lineHeight = if (item.longPrompt) 26.sp else 36.sp,
                                         modifier = Modifier.clickable(enabled = item.mode.needsTts) {
                                             vm.speakCurrent()
                                         },
@@ -224,27 +242,52 @@ fun PracticeSessionScreen(
                                     if (!item.mode.needsTts && ipa.isNotBlank() && (!item.spell || state.answered)) {
                                         Text(
                                             text = "/$ipa/",
-                                            fontSize = 14.sp,
+                                            fontSize = 15.sp,
                                             color = p.textSecondary,
                                         )
                                     }
 
                                     Row(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        TextButton(onClick = vm::speakCurrent) {
-                                            Icon(
-                                                painter = painterResource(R.drawable.ic_volume_up),
-                                                contentDescription = "朗读",
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                            Spacer(Modifier.width(4.dp))
-                                            Text("朗读")
+                                        Surface(
+                                            onClick = vm::speakCurrent,
+                                            shape = RoundedCornerShape(50),
+                                            color = p.brandSoft,
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.ic_volume_up),
+                                                    contentDescription = "朗读",
+                                                    tint = p.brand,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                                Text(
+                                                    text = "朗读发音",
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = p.brand,
+                                                )
+                                            }
                                         }
                                         if (item.firstTime && !state.answered) {
-                                            TextButton(onClick = vm::markKnownAndSkip) {
-                                                Text("太简单，不再练", color = p.textSecondary)
+                                            Surface(
+                                                onClick = vm::markKnownAndSkip,
+                                                shape = RoundedCornerShape(50),
+                                                color = p.surfaceVariant.copy(alpha = 0.8f),
+                                            ) {
+                                                Text(
+                                                    text = "太简单，不再练",
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = p.textSecondary,
+                                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                                )
                                             }
                                         }
                                     }
@@ -252,7 +295,7 @@ fun PracticeSessionScreen(
                             }
 
                             if (!item.spell) {
-                                // 四选一选项
+                                val optionLetters = listOf("A", "B", "C", "D")
                                 item.options.forEachIndexed { idx, opt ->
                                     val isCorrectOpt = idx == item.correctOption
                                     val isPicked = idx == state.selectedOption
@@ -262,59 +305,96 @@ fun PracticeSessionScreen(
                                         isPicked -> p.wrongBg
                                         else -> p.glassCard
                                     }
-                                    val border = when {
+                                    val borderColor = when {
                                         !state.answered -> p.glassStroke
                                         isCorrectOpt -> p.correct
                                         isPicked -> p.wrong
                                         else -> p.glassStroke
                                     }
+                                    val badgeBg = when {
+                                        state.answered && isCorrectOpt -> p.correct
+                                        state.answered && isPicked -> p.wrong
+                                        else -> p.surfaceVariant
+                                    }
+                                    val badgeFg = if (state.answered && (isCorrectOpt || isPicked)) Color.White else p.textSecondary
+
                                     Surface(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(WordDrillDimens.RadiusSmall))
+                                            .clip(RoundedCornerShape(18.dp))
                                             .clickable(enabled = !state.answered) { vm.submitOption(idx) },
-                                        shape = RoundedCornerShape(WordDrillDimens.RadiusSmall),
+                                        shape = RoundedCornerShape(18.dp),
                                         color = bg,
-                                        border = BorderStroke(1.2.dp, border),
+                                        border = BorderStroke(if (state.answered && (isCorrectOpt || isPicked)) 1.5.dp else 1.dp, borderColor),
+                                        shadowElevation = 1.dp,
                                     ) {
-                                        Column(modifier = Modifier.padding(16.dp)) {
-                                            Text(
-                                                text = opt,
-                                                fontSize = 15.sp,
-                                                fontWeight = if (state.answered && isCorrectOpt) FontWeight.SemiBold else FontWeight.Normal,
-                                                color = when {
-                                                    state.answered && isCorrectOpt -> p.correct
-                                                    state.answered && isPicked -> p.wrong
-                                                    else -> p.textPrimary
-                                                },
-                                            )
-                                            if (state.answered && state.revealOptionMeanings && item.optionMeanings.size > idx) {
-                                                val extra = item.optionMeanings[idx]
-                                                if (extra.isNotBlank()) {
-                                                    Spacer(Modifier.height(4.dp))
-                                                    Text(extra, fontSize = 12.sp, color = p.textSecondary)
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(28.dp)
+                                                    .clip(CircleShape)
+                                                    .background(badgeBg),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(
+                                                    text = optionLetters.getOrElse(idx) { "${idx + 1}" },
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = badgeFg,
+                                                )
+                                            }
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = opt,
+                                                    fontSize = 15.sp,
+                                                    fontWeight = if (state.answered && isCorrectOpt) FontWeight.SemiBold else FontWeight.Medium,
+                                                    color = when {
+                                                        state.answered && isCorrectOpt -> p.correct
+                                                        state.answered && isPicked -> p.wrong
+                                                        else -> p.textPrimary
+                                                    },
+                                                )
+                                                if (state.answered && state.revealOptionMeanings && item.optionMeanings.size > idx) {
+                                                    val extra = item.optionMeanings[idx]
+                                                    if (extra.isNotBlank()) {
+                                                        Spacer(Modifier.height(3.dp))
+                                                        Text(extra, fontSize = 12.sp, color = p.textSecondary)
+                                                    }
                                                 }
+                                            }
+                                            if (state.answered && (isCorrectOpt || isPicked)) {
+                                                Icon(
+                                                    painter = painterResource(
+                                                        if (isCorrectOpt) R.drawable.ic_check_circle else R.drawable.ic_close,
+                                                    ),
+                                                    contentDescription = null,
+                                                    tint = if (isCorrectOpt) p.correct else p.wrong,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
                                             }
                                         }
                                     }
                                 }
                             } else {
-                                // 拼写输入
                                 OutlinedTextField(
                                     value = state.spellInput,
                                     onValueChange = vm::updateSpellInput,
                                     enabled = !state.answered,
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(WordDrillDimens.RadiusSmall),
+                                    shape = RoundedCornerShape(18.dp),
                                     placeholder = { Text("在这里输入英文", color = p.textHint) },
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                                     keyboardActions = KeyboardActions(onDone = { vm.submitSpell() }),
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedContainerColor = p.surface,
-                                        unfocusedContainerColor = p.surface,
+                                        unfocusedContainerColor = p.glassCard,
                                         focusedBorderColor = p.brand,
-                                        unfocusedBorderColor = p.divider,
+                                        unfocusedBorderColor = p.glassStroke,
                                     ),
                                 )
 
@@ -332,7 +412,7 @@ fun PracticeSessionScreen(
                                         Button(
                                             onClick = vm::submitSpell,
                                             enabled = state.spellInput.isNotBlank(),
-                                            shape = RoundedCornerShape(22.dp),
+                                            shape = RoundedCornerShape(50),
                                         ) {
                                             Text("提交")
                                         }
@@ -340,44 +420,68 @@ fun PracticeSessionScreen(
                                 }
                             }
 
-                            // 答后反馈卡 + 搭配/例句 + 自评
                             if (state.answered) {
                                 GlassCard {
                                     Column(
                                         modifier = Modifier.padding(16.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
+                                        val isFast = QuizEngine.isFast(state.lastElapsedMs, state.lastCorrect)
+                                        val secText = String.format(Locale.US, "%.1fs", state.lastElapsedMs / 1000.0)
                                         Text(
-                                            text = if (state.lastCorrect) "✓ 回答正确" else "✗ 正确答案：${item.answer}",
+                                            text = when {
+                                                state.lastCorrect && isFast -> "✓ 回答正确 · $secText 秒答"
+                                                state.lastCorrect -> "✓ 回答正确 · 用时 $secText"
+                                                else -> "✗ 正确答案：${item.answer}"
+                                            },
                                             fontSize = 15.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = if (state.lastCorrect) p.correct else p.wrong,
                                         )
                                         if (!state.spellDiagnosis.isNullOrBlank()) {
-                                            Text(
+                                            PillBadge(
                                                 text = "拼写诊断：${state.spellDiagnosis}",
-                                                fontSize = 13.sp,
-                                                color = p.warn,
+                                                containerColor = p.warmBg,
+                                                contentColor = p.warn,
                                             )
                                         }
                                         Text(
                                             text = "${item.word.text}  ${item.word.meaningWithPos}",
-                                            fontSize = 13.sp,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Medium,
                                             color = p.textPrimary,
                                         )
                                         if (item.word.hasPhrase) {
-                                            Text(
-                                                text = "搭配：${item.word.phraseEn}  ${item.word.phraseZh}",
-                                                fontSize = 12.sp,
-                                                color = p.textSecondary,
+                                            PillBadge(
+                                                text = "搭配：${item.word.phraseEn} ${item.word.phraseZh}",
+                                                containerColor = p.brandSoft,
+                                                contentColor = p.brand,
                                             )
                                         }
                                         if (item.word.hasExample) {
-                                            Text(
-                                                text = "${item.word.exampleEn}\n${item.word.exampleZh}",
-                                                fontSize = 12.sp,
-                                                color = p.textSecondary,
-                                            )
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(IntrinsicSize.Min)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(p.surfaceVariant.copy(alpha = 0.5f))
+                                                    .padding(12.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .width(3.dp)
+                                                        .fillMaxHeight()
+                                                        .clip(RoundedCornerShape(2.dp))
+                                                        .background(p.brand),
+                                                )
+                                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                    Text(item.word.exampleEn, fontSize = 13.sp, color = p.textPrimary)
+                                                    if (item.word.exampleZh.isNotBlank()) {
+                                                        Text(item.word.exampleZh, fontSize = 12.sp, color = p.textSecondary)
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -389,20 +493,24 @@ fun PracticeSessionScreen(
                                     ) {
                                         ReviewRating.entries.forEach { rating ->
                                             val selected = state.selfRated == rating
-                                            OutlinedButton(
+                                            Surface(
                                                 onClick = { vm.rateSelf(rating) },
                                                 modifier = Modifier.weight(1f),
-                                                shape = RoundedCornerShape(20.dp),
-                                                colors = if (selected) {
-                                                    ButtonDefaults.outlinedButtonColors(
-                                                        containerColor = p.brandContainer,
-                                                        contentColor = p.brandDark,
-                                                    )
-                                                } else {
-                                                    ButtonDefaults.outlinedButtonColors()
-                                                },
+                                                shape = RoundedCornerShape(50),
+                                                color = if (selected) p.brand else p.glassCard,
+                                                border = BorderStroke(1.dp, if (selected) p.brand else p.glassStroke),
                                             ) {
-                                                Text(rating.label, fontSize = 13.sp)
+                                                Box(
+                                                    modifier = Modifier.padding(vertical = 10.dp),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Text(
+                                                        text = rating.label,
+                                                        fontSize = 13.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = if (selected) Color.White else p.textPrimary,
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -410,7 +518,6 @@ fun PracticeSessionScreen(
                             }
                         }
 
-                        // 底部动作区
                         Spacer(Modifier.height(10.dp))
                         Row(
                             modifier = Modifier
@@ -423,20 +530,22 @@ fun PracticeSessionScreen(
                                     onClick = vm::markDontKnow,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(50.dp),
-                                    shape = RoundedCornerShape(25.dp),
+                                        .height(52.dp),
+                                    shape = RoundedCornerShape(26.dp),
+                                    border = BorderStroke(1.dp, p.glassStroke),
                                 ) {
-                                    Text("我不会")
+                                    Text("我不会", fontSize = 15.sp, fontWeight = FontWeight.Medium)
                                 }
                             } else {
                                 Button(
                                     onClick = vm::nextQuestion,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(52.dp),
-                                    shape = RoundedCornerShape(26.dp),
+                                        .height(54.dp),
+                                    shape = RoundedCornerShape(27.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = p.brand, contentColor = Color.White),
                                 ) {
-                                    Text("下一题", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("下一题", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }

@@ -14,9 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,11 +27,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.worddrill.app.R
 import com.worddrill.app.di.AppContainer
 import com.worddrill.app.domain.model.LearnedScope
 import com.worddrill.app.domain.model.LearnedStats
@@ -42,6 +37,8 @@ import com.worddrill.app.domain.model.Word
 import com.worddrill.app.domain.model.WordFilter
 import com.worddrill.app.domain.model.WordProgress
 import com.worddrill.app.ui.components.GlassCard
+import com.worddrill.app.ui.components.PillChoiceChip
+import com.worddrill.app.ui.components.SubScreenTopBar
 import com.worddrill.app.ui.components.WordDrillBackdrop
 import com.worddrill.app.ui.theme.WordDrillDimens
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
@@ -94,29 +91,11 @@ fun LearnedScreen(
                     .padding(innerPadding)
                     .padding(horizontal = WordDrillDimens.ScreenPadding),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = onBack) {
-                        Icon(painterResource(R.drawable.ic_arrow_back), "返回", tint = p.textPrimary)
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "已学过",
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = p.textPrimary,
-                        )
-                        Text(
-                            text = "已学 ${stats.learned}/${stats.total} · 掌握 ${stats.mastered} · 易忘 ${stats.weak}",
-                            fontSize = 12.sp,
-                            color = p.textSecondary,
-                        )
-                    }
-                }
+                SubScreenTopBar(
+                    title = "已学过",
+                    subtitle = "已学 ${stats.learned}/${stats.total} · 掌握 ${stats.mastered} · 易忘 ${stats.weak}",
+                    onBack = onBack,
+                )
 
                 Row(
                     modifier = Modifier
@@ -125,10 +104,10 @@ fun LearnedScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     LearnedScope.entries.forEach { sc ->
-                        FilterChip(
+                        PillChoiceChip(
                             selected = filterScope == sc,
+                            label = sc.label,
                             onClick = { filterScope = sc },
-                            label = { Text(sc.label) },
                         )
                     }
                 }

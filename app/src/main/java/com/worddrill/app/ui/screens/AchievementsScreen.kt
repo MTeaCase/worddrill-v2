@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -27,17 +25,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.worddrill.app.R
 import com.worddrill.app.di.AppContainer
 import com.worddrill.app.domain.stats.AchievementDef
 import com.worddrill.app.domain.stats.AchievementSnapshot
 import com.worddrill.app.domain.stats.Achievements
 import com.worddrill.app.ui.components.GlassCard
 import com.worddrill.app.ui.components.HeroGradientCard
+import com.worddrill.app.ui.components.PillBadge
+import com.worddrill.app.ui.components.SubScreenTopBar
 import com.worddrill.app.ui.components.WordDrillBackdrop
 import com.worddrill.app.ui.theme.WordDrillDimens
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
@@ -73,17 +71,7 @@ fun AchievementsScreen(
                 verticalArrangement = Arrangement.spacedBy(WordDrillDimens.CardGap),
             ) {
                 item {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onBack) {
-                            Icon(painterResource(R.drawable.ic_arrow_back), "返回", tint = p.textPrimary)
-                        }
-                        Text(
-                            text = "成就徽章",
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = p.textPrimary,
-                        )
-                    }
+                    SubScreenTopBar(title = "成就徽章", onBack = onBack)
                 }
 
                 item {
@@ -128,11 +116,10 @@ fun AchievementsScreen(
                                     )
                                     Text(def.detail, fontSize = 12.sp, color = p.textSecondary)
                                 }
-                                Text(
+                                PillBadge(
                                     text = if (unlocked) "解锁于 ${fmt.format(Date(unlockedAt))}" else "$curVal / ${def.target}",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = if (unlocked) p.correct else p.textHint,
+                                    containerColor = if (unlocked) p.correctBg else p.surfaceVariant,
+                                    contentColor = if (unlocked) p.correct else p.textSecondary,
                                 )
                             }
                             LinearProgressIndicator(

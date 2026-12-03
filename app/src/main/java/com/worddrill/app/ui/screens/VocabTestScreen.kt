@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -28,15 +26,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.worddrill.app.R
 import com.worddrill.app.di.AppContainer
 import com.worddrill.app.domain.model.Word
 import com.worddrill.app.ui.components.GlassCard
 import com.worddrill.app.ui.components.HeroGradientCard
+import com.worddrill.app.ui.components.PillBadge
+import com.worddrill.app.ui.components.SubScreenTopBar
 import com.worddrill.app.ui.components.WordDrillBackdrop
 import com.worddrill.app.ui.theme.WordDrillDimens
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
@@ -71,22 +69,7 @@ fun VocabTestScreen(
                     .padding(innerPadding)
                     .padding(horizontal = WordDrillDimens.ScreenPadding),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp, bottom = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = onBack) {
-                        Icon(painterResource(R.drawable.ic_arrow_back), "返回", tint = p.textPrimary)
-                    }
-                    Text(
-                        text = "词汇量自测",
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = p.textPrimary,
-                    )
-                }
+                SubScreenTopBar(title = "词汇量自测", onBack = onBack)
 
                 when {
                     sample.isEmpty() -> {
@@ -157,7 +140,7 @@ fun VocabTestScreen(
                                 )
                                 val ipa = word.phonetic(container.settingsStore.snapshot().accent)
                                 if (ipa.isNotBlank()) {
-                                    Text("/$ipa/", fontSize = 14.sp, color = p.textSecondary)
+                                    PillBadge("/$ipa/", p.surfaceVariant, p.textSecondary)
                                 }
                             }
                         }

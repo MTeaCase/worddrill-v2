@@ -71,6 +71,7 @@ data class PracticeSessionUiState(
     val showHint: Boolean = false,
     val spellDiagnosis: String? = null,
     val selfRated: ReviewRating? = null,
+    val lastElapsedMs: Long = 0L,
     val revealOptionMeanings: Boolean = false,
     val selfRatingEnabled: Boolean = false,
     val accent: Accent = Accent.US,
@@ -384,6 +385,7 @@ class PracticeSessionViewModel(
                 lastCorrect = correct,
                 selectedOption = selectedOption,
                 spellDiagnosis = diagnosis,
+                lastElapsedMs = elapsed,
                 totalPlanned = queue.plannedTotal,
             )
         }

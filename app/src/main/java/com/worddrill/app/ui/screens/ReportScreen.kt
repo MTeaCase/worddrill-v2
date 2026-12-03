@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,11 +28,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.worddrill.app.R
 import com.worddrill.app.di.AppContainer
 import com.worddrill.app.domain.model.DailyStat
 import com.worddrill.app.domain.model.MistakeItem
@@ -44,6 +40,7 @@ import com.worddrill.app.domain.model.StudySummary
 import com.worddrill.app.ui.components.GlassCard
 import com.worddrill.app.ui.components.HeroGradientCard
 import com.worddrill.app.ui.components.SectionHeader
+import com.worddrill.app.ui.components.SubScreenTopBar
 import com.worddrill.app.ui.components.WordDrillBackdrop
 import com.worddrill.app.ui.theme.WordDrillDimens
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
@@ -85,18 +82,7 @@ fun ReportScreen(
                 verticalArrangement = Arrangement.spacedBy(WordDrillDimens.CardGap),
             ) {
                 item {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onBack) {
-                            Icon(painterResource(R.drawable.ic_arrow_back), "返回", tint = p.textPrimary)
-                        }
-                        Text(
-                            text = "学习报告",
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = p.textPrimary,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
+                    SubScreenTopBar(title = "学习报告", onBack = onBack)
                 }
 
                 item {

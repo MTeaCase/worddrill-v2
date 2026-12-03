@@ -11,6 +11,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -40,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -259,30 +262,40 @@ private fun WordDrillShell(
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 bottomBar = {
                     if (isMainTab && !useRail) {
-                        NavigationBar(
-                            containerColor = p.glassCard,
-                            tonalElevation = 0.dp,
-                        ) {
-                            MainTab.entries.forEach { tab ->
-                                NavigationBarItem(
-                                    selected = currentRoute == tab.route,
-                                    onClick = { navigateTab(tab) },
-                                    icon = {
-                                        Icon(
-                                            painter = painterResource(tab.iconRes),
-                                            contentDescription = tab.label,
-                                            modifier = Modifier.size(22.dp),
-                                        )
-                                    },
-                                    label = { Text(tab.label, fontSize = 11.sp) },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = p.brand,
-                                        selectedTextColor = p.brand,
-                                        indicatorColor = p.brandSoft,
-                                        unselectedIconColor = p.textSecondary,
-                                        unselectedTextColor = p.textSecondary,
-                                    ),
-                                )
+                        Column {
+                            HorizontalDivider(thickness = 1.dp, color = p.glassStroke)
+                            NavigationBar(
+                                containerColor = p.glassDialog.copy(alpha = 0.90f),
+                                tonalElevation = 0.dp,
+                            ) {
+                                MainTab.entries.forEach { tab ->
+                                    val selected = currentRoute == tab.route
+                                    NavigationBarItem(
+                                        selected = selected,
+                                        onClick = { navigateTab(tab) },
+                                        icon = {
+                                            Icon(
+                                                painter = painterResource(tab.iconRes),
+                                                contentDescription = tab.label,
+                                                modifier = Modifier.size(22.dp),
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = tab.label,
+                                                fontSize = 11.sp,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                            )
+                                        },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = p.brand,
+                                            selectedTextColor = p.brand,
+                                            indicatorColor = p.brandContainer.copy(alpha = 0.75f),
+                                            unselectedIconColor = p.textSecondary,
+                                            unselectedTextColor = p.textSecondary,
+                                        ),
+                                    )
+                                }
                             }
                         }
                     }
@@ -295,12 +308,13 @@ private fun WordDrillShell(
                 ) {
                     if (isMainTab && useRail) {
                         NavigationRail(
-                            containerColor = p.glassCard,
+                            containerColor = p.glassDialog.copy(alpha = 0.90f),
                             modifier = Modifier.fillMaxHeight(),
                         ) {
                             MainTab.entries.forEach { tab ->
+                                val selected = currentRoute == tab.route
                                 NavigationRailItem(
-                                    selected = currentRoute == tab.route,
+                                    selected = selected,
                                     onClick = { navigateTab(tab) },
                                     icon = {
                                         Icon(
@@ -309,11 +323,17 @@ private fun WordDrillShell(
                                             modifier = Modifier.size(22.dp),
                                         )
                                     },
-                                    label = { Text(tab.label, fontSize = 11.sp) },
+                                    label = {
+                                        Text(
+                                            text = tab.label,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        )
+                                    },
                                     colors = NavigationRailItemDefaults.colors(
                                         selectedIconColor = p.brand,
                                         selectedTextColor = p.brand,
-                                        indicatorColor = p.brandSoft,
+                                        indicatorColor = p.brandContainer.copy(alpha = 0.75f),
                                         unselectedIconColor = p.textSecondary,
                                         unselectedTextColor = p.textSecondary,
                                     ),

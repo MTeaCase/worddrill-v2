@@ -48,6 +48,7 @@ import com.worddrill.app.domain.model.ThemeMode
 import com.worddrill.app.ui.MainUiState
 import com.worddrill.app.ui.components.GlassCard
 import com.worddrill.app.ui.components.HeroGradientCard
+import com.worddrill.app.ui.components.PillBadge
 import com.worddrill.app.ui.components.SectionHeader
 import com.worddrill.app.ui.components.SettingRowDivider
 import com.worddrill.app.ui.components.SettingRowItem
@@ -164,12 +165,24 @@ fun MineScreen(
         verticalArrangement = Arrangement.spacedBy(WordDrillDimens.CardGap),
     ) {
         item {
-            Text(
-                text = "我的",
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
-                color = p.textPrimary,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "我的",
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.textPrimary,
+                    letterSpacing = (-0.4).sp,
+                )
+                PillBadge(
+                    text = "v${BuildConfig.VERSION_NAME}",
+                    containerColor = p.glassCard,
+                    contentColor = p.textSecondary,
+                )
+            }
         }
 
         item {
@@ -206,6 +219,7 @@ fun MineScreen(
                         iconBg = p.brandContainer,
                         title = "每日目标",
                         trailingText = "${settings.dailyGoal} 词",
+                        showChevron = true,
                         onClick = { showGoalDialog = true },
                     )
                     SettingRowDivider()
@@ -215,6 +229,7 @@ fun MineScreen(
                         iconBg = p.violetContainer,
                         title = "每日学习包题量",
                         trailingText = "${settings.reviewQuota}/${settings.mistakeQuota}/${settings.newQuota}",
+                        showChevron = true,
                         onClick = { showQuotaDialog = true },
                     )
                     SettingRowDivider()
@@ -224,6 +239,7 @@ fun MineScreen(
                         iconBg = p.warmBg,
                         title = "考试倒计时",
                         trailingText = if (settings.examDate > 0L) settings.examName.ifBlank { "已设置" } else "未设置",
+                        showChevron = true,
                         onClick = { showExamDialog = true },
                     )
                     SettingRowDivider()
@@ -296,6 +312,7 @@ fun MineScreen(
                         iconBg = p.cyanContainer,
                         title = "口音偏好",
                         trailingText = settings.accent.label,
+                        showChevron = true,
                         onClick = {
                             val next = if (settings.accent == Accent.US) Accent.UK else Accent.US
                             onSetAccent(next)
@@ -309,6 +326,7 @@ fun MineScreen(
                         iconBg = p.violetContainer,
                         title = "语速",
                         trailingText = "${settings.speechRate}×",
+                        showChevron = true,
                         onClick = { showRateDialog = true },
                     )
                     if (TtsPack.isSupported()) {
@@ -340,6 +358,7 @@ fun MineScreen(
                             iconBg = p.cyanContainer,
                             title = "离线语音包",
                             trailingText = ttsPackLabel,
+                            showChevron = true,
                             onClick = { showTtsPackSheet = true },
                         )
                     }
@@ -390,6 +409,7 @@ fun MineScreen(
                         iconBg = p.mintContainer,
                         title = "导出 JSON 备份",
                         subtitle = "自建词库、错题、星标、打卡与复习排期",
+                        showChevron = true,
                         onClick = {
                             scope.launch {
                                 pendingExportJson = container.backupRepository.exportBackupJson()
@@ -405,6 +425,7 @@ fun MineScreen(
                         iconBg = p.brandContainer,
                         title = "导入 JSON 备份",
                         subtitle = "与现有数据合并，不覆盖已有词条",
+                        showChevron = true,
                         onClick = { importBackupLauncher.launch(arrayOf("application/json", "*/*")) },
                     )
                     SettingRowDivider()
@@ -414,6 +435,7 @@ fun MineScreen(
                         iconBg = p.mintContainer,
                         title = "自动备份与快照",
                         subtitle = "当前本地保留 ${container.autoBackup.count()} 份快照",
+                        showChevron = true,
                         onClick = { showBackupManage = true },
                     )
                     SettingRowDivider()
@@ -439,6 +461,7 @@ fun MineScreen(
                         iconBg = p.violetContainer,
                         title = "主题外观",
                         trailingText = settings.themeMode.label,
+                        showChevron = true,
                         onClick = { showThemeDialog = true },
                     )
                     SettingRowDivider()
@@ -448,6 +471,7 @@ fun MineScreen(
                         iconBg = p.brandContainer,
                         title = "检查更新",
                         trailingText = "v${BuildConfig.VERSION_NAME}",
+                        showChevron = true,
                         onClick = {
                             onNotice("正在检查更新…")
                             scope.launch {
@@ -471,6 +495,7 @@ fun MineScreen(
                         iconTint = p.cyan,
                         iconBg = p.cyanContainer,
                         title = "使用帮助",
+                        showChevron = true,
                         onClick = { showHelpDialog = true },
                     )
                     SettingRowDivider()
@@ -506,6 +531,7 @@ fun MineScreen(
                         iconBg = p.brandContainer,
                         title = "关于",
                         trailingText = "v${BuildConfig.VERSION_NAME}",
+                        showChevron = true,
                         onClick = { showAboutDialog = true },
                     )
                 }

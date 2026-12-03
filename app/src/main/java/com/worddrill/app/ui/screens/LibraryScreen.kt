@@ -1,8 +1,9 @@
 package com.worddrill.app.ui.screens
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,22 +13,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,6 +39,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,7 +53,10 @@ import com.worddrill.app.domain.model.Book
 import com.worddrill.app.domain.model.Word
 import com.worddrill.app.domain.text.Pos
 import com.worddrill.app.ui.MainUiState
+import com.worddrill.app.ui.components.FrostedCircleButton
 import com.worddrill.app.ui.components.GlassCard
+import com.worddrill.app.ui.components.PillBadge
+import com.worddrill.app.ui.components.PillChoiceChip
 import com.worddrill.app.ui.theme.WordDrillDimens
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
 import com.worddrill.app.util.ApkDownloader
@@ -98,6 +103,8 @@ fun LibraryScreen(
         }
     }
 
+    val filterActive = selectedLetter.isNotEmpty() || selectedPos.isNotEmpty()
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -111,42 +118,44 @@ fun LibraryScreen(
         ) {
             Text(
                 text = "词库",
-                fontSize = 24.sp,
+                fontSize = 26.sp,
                 fontWeight = FontWeight.Bold,
                 color = p.textPrimary,
+                letterSpacing = (-0.4).sp,
             )
-            Row {
-                IconButton(onClick = { showFilterSheet = true }) {
-                    Icon(
-                        painterResource(R.drawable.ic_filter),
-                        "筛选",
-                        tint = if (selectedLetter.isNotEmpty() || selectedPos.isNotEmpty()) p.brand else p.textPrimary,
-                    )
-                }
-                IconButton(onClick = onOpenImport) {
-                    Icon(painterResource(R.drawable.ic_cloud_upload), "导入词表", tint = p.textPrimary)
-                }
-                IconButton(
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FrostedCircleButton(
+                    iconRes = R.drawable.ic_filter,
+                    contentDescription = "筛选",
+                    active = filterActive,
+                    onClick = { showFilterSheet = true },
+                )
+                FrostedCircleButton(
+                    iconRes = R.drawable.ic_cloud_upload,
+                    contentDescription = "导入词表",
+                    onClick = onOpenImport,
+                )
+                FrostedCircleButton(
+                    iconRes = R.drawable.ic_book,
+                    contentDescription = "词库管理",
                     onClick = {
                         scope.launch {
                             storageLabel = ApkDownloader.formatSize(container.backupRepository.storageBytes())
                             showManageDialog = true
                         }
                     },
-                ) {
-                    Icon(painterResource(R.drawable.ic_book), "词库管理", tint = p.textPrimary)
-                }
+                )
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(12.dp))
 
         OutlinedTextField(
             value = state.libraryQuery,
             onValueChange = onSearchChange,
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
-            shape = RoundedCornerShape(WordDrillDimens.RadiusSmall),
-            placeholder = { Text("搜索单词或释义", color = p.textHint) },
+            shape = RoundedCornerShape(50),
+            placeholder = { Text("搜索单词或释义", color = p.textHint, fontSize = 14.sp) },
             leadingIcon = {
                 Icon(
                     painter = painterResource(R.drawable.ic_search),
@@ -155,15 +164,27 @@ fun LibraryScreen(
                     modifier = Modifier.size(20.dp),
                 )
             },
+            trailingIcon = {
+                if (state.libraryQuery.isNotEmpty()) {
+                    IconButton(onClick = { onSearchChange("") }) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_close),
+                            contentDescription = "清空",
+                            tint = p.textHint,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            },
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = p.surface,
-                unfocusedContainerColor = p.surface,
+                unfocusedContainerColor = p.glassCard,
                 focusedBorderColor = p.brand,
-                unfocusedBorderColor = p.divider,
+                unfocusedBorderColor = p.glassStroke,
             ),
         )
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -172,77 +193,145 @@ fun LibraryScreen(
         ) {
             state.books.forEach { book ->
                 val selected = book.id == state.selectedBook?.id
-                FilterChip(
+                PillChoiceChip(
                     selected = selected,
+                    label = "${book.name} · ${book.wordCount}",
                     onClick = { onSelectBook(book) },
-                    label = { Text("${book.name} · ${book.wordCount}") },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = p.brandContainer,
-                        selectedLabelColor = p.brandDark,
-                    ),
                 )
             }
         }
 
-        Spacer(Modifier.height(8.dp))
+        if (filterActive) {
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (selectedPos.isNotEmpty()) {
+                    Surface(
+                        onClick = { selectedPos = "" },
+                        shape = RoundedCornerShape(50),
+                        color = p.brandContainer,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text("词性: $selectedPos", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = p.brand)
+                            Icon(painterResource(R.drawable.ic_close), "清除", tint = p.brand, modifier = Modifier.size(14.dp))
+                        }
+                    }
+                }
+                if (selectedLetter.isNotEmpty()) {
+                    Surface(
+                        onClick = { selectedLetter = "" },
+                        shape = RoundedCornerShape(50),
+                        color = p.brandContainer,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text("首字母: $selectedLetter", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = p.brand)
+                            Icon(painterResource(R.drawable.ic_close), "清除", tint = p.brand, modifier = Modifier.size(14.dp))
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 24.dp),
+            contentPadding = PaddingValues(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             items(filteredWords, key = { it.id }) { word ->
                 val ipa = word.phonetic(settings.accent)
-                GlassCard(onClick = { detailWord = word }) {
-                    Row(
+                GlassCard(cornerRadius = 20.dp, onClick = { detailWord = word }) {
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    text = word.text,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = p.textPrimary,
-                                )
-                                if (ipa.isNotBlank()) {
-                                    Text("/$ipa/", fontSize = 12.sp, color = p.textSecondary)
-                                }
-                            }
                             Text(
-                                text = word.meaningWithPos,
-                                fontSize = 13.sp,
-                                color = p.textSecondary,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
+                                text = word.text,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = p.textPrimary,
                             )
-                            if (word.hasPhrase) {
-                                Text(
-                                    text = "${word.phraseEn}  ${word.phraseZh}",
-                                    fontSize = 11.sp,
-                                    color = p.textHint,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                            if (ipa.isNotBlank()) {
+                                PillBadge(
+                                    text = "/$ipa/",
+                                    containerColor = p.surfaceVariant,
+                                    contentColor = p.textSecondary,
+                                )
+                            }
+                            if (word.pos.isNotBlank()) {
+                                PillBadge(
+                                    text = word.pos,
+                                    containerColor = p.brandSoft,
+                                    contentColor = p.brand,
+                                )
+                            }
+                            Spacer(Modifier.weight(1f))
+                            if (word.known) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(p.correct),
+                                )
+                            }
+                            IconButton(
+                                onClick = { onToggleStar(word) },
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(
+                                        if (word.starred) R.drawable.ic_star_filled else R.drawable.ic_star_outline,
+                                    ),
+                                    contentDescription = if (word.starred) "取消星标" else "星标",
+                                    tint = if (word.starred) p.star else p.textHint,
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
                         }
-                        IconButton(onClick = { onToggleStar(word) }) {
-                            Icon(
-                                painter = painterResource(
-                                    if (word.starred) R.drawable.ic_star_filled else R.drawable.ic_star_outline,
-                                ),
-                                contentDescription = if (word.starred) "取消星标" else "星标",
-                                tint = if (word.starred) p.star else p.textHint,
-                                modifier = Modifier.size(22.dp),
-                            )
+
+                        Text(
+                            text = if (word.pos.isNotBlank()) word.meaning else word.meaningWithPos,
+                            fontSize = 14.sp,
+                            color = p.textPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+
+                        if (word.hasPhrase) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = p.surfaceVariant.copy(alpha = 0.6f),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = "搭配：${word.phraseEn}  ${word.phraseZh}",
+                                    fontSize = 12.sp,
+                                    color = p.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -250,65 +339,69 @@ fun LibraryScreen(
         }
     }
 
-    // 单词详情弹层
     detailWord?.let { w ->
         ModalBottomSheet(onDismissRequest = { detailWord = null }) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column {
-                        Text(w.text, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = p.textPrimary)
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(w.text, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = p.textPrimary)
                         val us = w.phoneticUs
                         val uk = w.phoneticUk
-                        if (us.isNotBlank() || uk.isNotBlank()) {
-                            Text(
-                                text = buildString {
-                                    if (us.isNotBlank()) append("美 /$us/  ")
-                                    if (uk.isNotBlank()) append("英 /$uk/")
-                                }.trim(),
-                                fontSize = 13.sp,
-                                color = p.textSecondary,
-                            )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (w.pos.isNotBlank()) {
+                                PillBadge(w.pos, p.brandSoft, p.brand)
+                            }
+                            if (us.isNotBlank()) {
+                                PillBadge("美 /$us/", p.surfaceVariant, p.textSecondary)
+                            }
+                            if (uk.isNotBlank()) {
+                                PillBadge("英 /$uk/", p.surfaceVariant, p.textSecondary)
+                            }
                         }
                     }
-                    Row {
-                        IconButton(onClick = { container.ttsManager.speakIgnoringToggle(w.text) }) {
-                            Icon(painterResource(R.drawable.ic_volume_up), "发音", tint = p.brand)
-                        }
-                        IconButton(
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FrostedCircleButton(
+                            iconRes = R.drawable.ic_volume_up,
+                            contentDescription = "发音",
+                            tint = p.brand,
+                            onClick = { container.ttsManager.speakIgnoringToggle(w.text) },
+                        )
+                        FrostedCircleButton(
+                            iconRes = if (w.starred) R.drawable.ic_star_filled else R.drawable.ic_star_outline,
+                            contentDescription = "星标",
+                            tint = if (w.starred) p.star else p.textSecondary,
                             onClick = {
                                 onToggleStar(w)
                                 detailWord = w.copy(starred = !w.starred)
                             },
-                        ) {
-                            Icon(
-                                painterResource(if (w.starred) R.drawable.ic_star_filled else R.drawable.ic_star_outline),
-                                "星标",
-                                tint = if (w.starred) p.star else p.textSecondary,
-                            )
-                        }
+                        )
                     }
                 }
 
                 Text(w.meaningWithPos, fontSize = 16.sp, color = p.textPrimary)
 
                 if (w.hasPhrase) {
-                    Text("固定搭配：${w.phraseEn}  ${w.phraseZh}", fontSize = 13.sp, color = p.textSecondary)
+                    PillBadge(
+                        text = "固定搭配：${w.phraseEn} ${w.phraseZh}",
+                        containerColor = p.brandSoft,
+                        contentColor = p.brand,
+                    )
                 }
 
                 if (w.hasExample) {
-                    GlassCard {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(w.exampleEn, fontSize = 13.sp, color = p.textPrimary)
-                            if (w.exampleZh.isNotBlank()) Text(w.exampleZh, fontSize = 12.sp, color = p.textSecondary)
+                    GlassCard(cornerRadius = 16.dp) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(w.exampleEn, fontSize = 14.sp, color = p.textPrimary)
+                            if (w.exampleZh.isNotBlank()) Text(w.exampleZh, fontSize = 13.sp, color = p.textSecondary)
                         }
                     }
                 } else {
@@ -329,6 +422,7 @@ fun LibraryScreen(
                             }
                         },
                         enabled = !generatingExample,
+                        shape = RoundedCornerShape(50),
                     ) {
                         Text(if (generatingExample) "正在生成例句…" else "AI 生成双语例句")
                     }
@@ -357,7 +451,10 @@ fun LibraryScreen(
                                 onNotice("已屏蔽「${w.text}」")
                             }
                         },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
+                        shape = RoundedCornerShape(50),
                     ) {
                         Text("屏蔽")
                     }
@@ -366,7 +463,10 @@ fun LibraryScreen(
                             detailWord = null
                             onPracticeWord(w.id)
                         },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
+                        shape = RoundedCornerShape(50),
                     ) {
                         Text("练这个词")
                     }
@@ -375,7 +475,6 @@ fun LibraryScreen(
         }
     }
 
-    // 多维筛选弹层
     if (showFilterSheet) {
         ModalBottomSheet(onDismissRequest = { showFilterSheet = false }) {
             Column(
@@ -384,7 +483,18 @@ fun LibraryScreen(
                     .padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("筛选词表", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = p.textPrimary)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("筛选词表", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = p.textPrimary)
+                    if (filterActive) {
+                        TextButton(onClick = { selectedPos = ""; selectedLetter = "" }) {
+                            Text("重置")
+                        }
+                    }
+                }
                 Text("词性", fontSize = 13.sp, color = p.textSecondary)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -392,10 +502,10 @@ fun LibraryScreen(
                 ) {
                     listOf("" to "全部", "n" to "名词", "v" to "动词", "adj" to "形容词", "adv" to "副词", "prep" to "介词")
                         .forEach { (key, label) ->
-                            FilterChip(
+                            PillChoiceChip(
                                 selected = selectedPos == key,
+                                label = label,
                                 onClick = { selectedPos = key },
-                                label = { Text(label) },
                             )
                         }
                 }
@@ -404,26 +514,25 @@ fun LibraryScreen(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    FilterChip(
+                    PillChoiceChip(
                         selected = selectedLetter == "",
+                        label = "全部",
                         onClick = { selectedLetter = "" },
-                        label = { Text("全部") },
                     )
                     ('A'..'Z').forEach { ch ->
                         val s = ch.toString()
-                        FilterChip(
+                        PillChoiceChip(
                             selected = selectedLetter == s,
+                            label = s,
                             onClick = { selectedLetter = s },
-                            label = { Text(s) },
                         )
                     }
                 }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(16.dp))
             }
         }
     }
 
-    // 词库管理对话框
     if (showManageDialog) {
         AlertDialog(
             onDismissRequest = { showManageDialog = false },

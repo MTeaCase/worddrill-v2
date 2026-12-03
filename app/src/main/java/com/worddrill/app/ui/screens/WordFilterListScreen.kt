@@ -13,8 +13,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -28,15 +26,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.worddrill.app.R
 import com.worddrill.app.di.AppContainer
 import com.worddrill.app.domain.model.Word
 import com.worddrill.app.domain.model.WordFilter
 import com.worddrill.app.ui.components.GlassCard
+import com.worddrill.app.ui.components.SubScreenTopBar
 import com.worddrill.app.ui.components.WordDrillBackdrop
 import com.worddrill.app.ui.theme.WordDrillDimens
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
@@ -71,33 +68,22 @@ fun WordFilterListScreen(
                     .padding(innerPadding)
                     .padding(horizontal = WordDrillDimens.ScreenPadding),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = onBack) {
-                        Icon(painterResource(R.drawable.ic_arrow_back), "返回", tint = p.textPrimary)
-                    }
-                    Text(
-                        text = "$title (${words.size})",
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = p.textPrimary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (filter == WordFilter.BLOCKED && words.isNotEmpty()) {
-                        TextButton(
-                            onClick = {
-                                scope.launch {
-                                    container.wordBookRepository.unblockAll(bookId)
-                                    reload()
-                                }
-                            },
-                        ) { Text("全部恢复") }
-                    }
-                }
+                SubScreenTopBar(
+                    title = "$title (${words.size})",
+                    onBack = onBack,
+                    trailing = if (filter == WordFilter.BLOCKED && words.isNotEmpty()) {
+                        {
+                            TextButton(
+                                onClick = {
+                                    scope.launch {
+                                        container.wordBookRepository.unblockAll(bookId)
+                                        reload()
+                                    }
+                                },
+                            ) { Text("全部恢复") }
+                        }
+                    } else null,
+                )
 
                 if (words.isEmpty()) {
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {

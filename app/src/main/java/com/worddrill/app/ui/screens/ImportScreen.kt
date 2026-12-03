@@ -18,9 +18,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -38,7 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -49,6 +45,8 @@ import com.worddrill.app.domain.model.Book
 import com.worddrill.app.domain.parser.VocabEntry
 import com.worddrill.app.domain.parser.VocabMarkdownParser
 import com.worddrill.app.ui.components.GlassCard
+import com.worddrill.app.ui.components.PillChoiceChip
+import com.worddrill.app.ui.components.SubScreenTopBar
 import com.worddrill.app.ui.components.WordDrillBackdrop
 import com.worddrill.app.ui.theme.WordDrillDimens
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
@@ -118,17 +116,7 @@ fun ImportScreen(
                 verticalArrangement = Arrangement.spacedBy(WordDrillDimens.CardGap),
             ) {
                 item {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onBack) {
-                            Icon(painterResource(R.drawable.ic_arrow_back), "返回", tint = p.textPrimary)
-                        }
-                        Text(
-                            text = "导入词汇表",
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = p.textPrimary,
-                        )
-                    }
+                    SubScreenTopBar(title = "导入词汇表", onBack = onBack)
                 }
 
                 item {
@@ -144,16 +132,16 @@ fun ImportScreen(
                                     .horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                FilterChip(
+                                PillChoiceChip(
                                     selected = targetExistingBookId == null,
+                                    label = "新建词库",
                                     onClick = { targetExistingBookId = null },
-                                    label = { Text("新建词库") },
                                 )
                                 books.filter { !it.builtin }.forEach { book ->
-                                    FilterChip(
+                                    PillChoiceChip(
                                         selected = targetExistingBookId == book.id,
+                                        label = "追加：${book.name}",
                                         onClick = { targetExistingBookId = book.id },
-                                        label = { Text("追加：${book.name}") },
                                     )
                                 }
                             }
