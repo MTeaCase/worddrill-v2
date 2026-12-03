@@ -6,7 +6,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -209,7 +208,7 @@ fun PracticeScreen(
                 ) {
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
                             text = "每日记忆引擎",
@@ -223,40 +222,11 @@ fun PracticeScreen(
                             fontWeight = FontWeight.Bold,
                             color = p.heroText,
                         )
-                        Spacer(Modifier.height(2.dp))
-                        if (state.dailyPack.isEmpty) {
-                            Text(
-                                text = "今天没有新词，也没有到期复习",
-                                fontSize = 13.sp,
-                                color = p.heroSub,
-                            )
-                        } else {
-                            Row(
-                                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                PillBadge(
-                                    text = "待复习 ${state.dailyPack.due.size}",
-                                    containerColor = Color.White.copy(alpha = 0.18f),
-                                    contentColor = p.heroText,
-                                )
-                                PillBadge(
-                                    text = "错题 ${state.dailyPack.mistakes.size}",
-                                    containerColor = Color.White.copy(alpha = 0.18f),
-                                    contentColor = p.heroText,
-                                )
-                                PillBadge(
-                                    text = "新词 ${state.dailyPack.fresh.size}",
-                                    containerColor = Color.White.copy(alpha = 0.18f),
-                                    contentColor = p.heroText,
-                                )
-                            }
-                        }
                     }
 
                     Spacer(Modifier.width(12.dp))
                     Box(
-                        modifier = Modifier.size(74.dp),
+                        modifier = Modifier.size(72.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         val trackColor = Color.White.copy(alpha = 0.24f)
@@ -280,6 +250,38 @@ fun PracticeScreen(
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             color = p.heroText,
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+                if (state.dailyPack.isEmpty) {
+                    Text(
+                        text = "今天没有新词，也没有到期复习",
+                        fontSize = 13.sp,
+                        color = p.heroSub,
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        PillBadge(
+                            text = "待复习 ${state.dailyPack.due.size}",
+                            containerColor = Color.White.copy(alpha = 0.18f),
+                            contentColor = p.heroText,
+                        )
+                        PillBadge(
+                            text = "错题 ${state.dailyPack.mistakes.size}",
+                            containerColor = Color.White.copy(alpha = 0.18f),
+                            contentColor = p.heroText,
+                        )
+                        PillBadge(
+                            text = "新词 ${state.dailyPack.fresh.size}",
+                            containerColor = Color.White.copy(alpha = 0.18f),
+                            contentColor = p.heroText,
                         )
                     }
                 }
@@ -366,18 +368,18 @@ fun PracticeScreen(
                             val disabled = noTts || noRich
                             val vis = modeVisual(mode, p)
                             Surface(
+                                onClick = { onSelectMode(mode) },
+                                enabled = !disabled,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .fillMaxHeight()
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .clickable(enabled = !disabled) { onSelectMode(mode) },
+                                    .fillMaxHeight(),
                                 shape = RoundedCornerShape(20.dp),
                                 color = if (selected) p.brandSoft else p.glassCard,
                                 border = BorderStroke(
                                     width = if (selected) 1.5.dp else 1.dp,
                                     color = if (selected) p.brand else p.glassStroke,
                                 ),
-                                shadowElevation = if (selected) 2.dp else 1.dp,
+                                shadowElevation = 0.dp,
                             ) {
                                 Box(modifier = Modifier.padding(14.dp)) {
                                     if (selected) {
@@ -554,7 +556,7 @@ fun PracticeScreen(
                     .height(54.dp),
                 shape = RoundedCornerShape(27.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = p.brand, contentColor = Color.White),
-                elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp),
+                elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp),
             ) {
                 Text(
                     text = "开始练习 · ${state.selectedMode.label}",

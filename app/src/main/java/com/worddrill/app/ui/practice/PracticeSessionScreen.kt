@@ -319,14 +319,13 @@ fun PracticeSessionScreen(
                                     val badgeFg = if (state.answered && (isCorrectOpt || isPicked)) Color.White else p.textSecondary
 
                                     Surface(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(18.dp))
-                                            .clickable(enabled = !state.answered) { vm.submitOption(idx) },
+                                        onClick = { vm.submitOption(idx) },
+                                        enabled = !state.answered,
+                                        modifier = Modifier.fillMaxWidth(),
                                         shape = RoundedCornerShape(18.dp),
                                         color = bg,
                                         border = BorderStroke(if (state.answered && (isCorrectOpt || isPicked)) 1.5.dp else 1.dp, borderColor),
-                                        shadowElevation = 1.dp,
+                                        shadowElevation = 0.dp,
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),

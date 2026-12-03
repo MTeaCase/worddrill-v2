@@ -97,7 +97,7 @@ fun GlassCard(
         shape = shape,
         color = containerColor,
         border = BorderStroke(1.dp, borderColor),
-        shadowElevation = 2.dp,
+        shadowElevation = 0.dp,
     ) {
         val columnMod = if (onClick != null) {
             Modifier.clickable(onClick = onClick)
@@ -115,39 +115,32 @@ fun HeroGradientCard(
 ) {
     val p = WordDrillThemeTokens.palette
     val shape = RoundedCornerShape(WordDrillDimens.RadiusHero)
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = shape,
-        color = Color.Transparent,
-        shadowElevation = 6.dp,
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(p.heroBg, p.heroBgDeep),
-                        start = Offset.Zero,
-                        end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
-                    ),
-                )
-                .drawBehind {
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(Color.White.copy(alpha = 0.16f), Color.Transparent),
-                            center = Offset(size.width * 0.88f, size.height * 0.15f),
-                            radius = size.maxDimension * 0.55f,
-                        ),
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(p.heroBg, p.heroBgDeep),
+                    start = Offset.Zero,
+                    end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
+                ),
+            )
+            .drawBehind {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color.White.copy(alpha = 0.16f), Color.Transparent),
                         center = Offset(size.width * 0.88f, size.height * 0.15f),
                         radius = size.maxDimension * 0.55f,
-                    )
-                }
-                .border(1.dp, Color.White.copy(alpha = 0.22f), shape)
-                .padding(20.dp),
-        ) {
-            Column(content = content)
-        }
+                    ),
+                    center = Offset(size.width * 0.88f, size.height * 0.15f),
+                    radius = size.maxDimension * 0.55f,
+                )
+            }
+            .border(1.dp, Color.White.copy(alpha = 0.22f), shape)
+            .padding(20.dp),
+    ) {
+        Column(content = content)
     }
 }
 
@@ -216,7 +209,7 @@ fun PillChoiceChip(
         shape = RoundedCornerShape(50),
         color = bg,
         border = BorderStroke(1.dp, borderColor),
-        shadowElevation = if (selected) 2.dp else 0.dp,
+        shadowElevation = 0.dp,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -259,7 +252,7 @@ fun FrostedCircleButton(
         shape = CircleShape,
         color = if (active) p.brandContainer else p.glassCard,
         border = BorderStroke(1.dp, if (active) p.brand.copy(alpha = 0.4f) else p.glassStroke),
-        shadowElevation = 1.dp,
+        shadowElevation = 0.dp,
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
