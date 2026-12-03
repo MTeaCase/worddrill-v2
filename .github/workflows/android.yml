@@ -31,10 +31,13 @@ jobs:
       - name: Unit tests
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest --no-daemon
+          set -o pipefail
+          ./gradlew testDebugUnitTest --no-daemon 2>&1 | tee test.log
 
       - name: Build debug APK
-        run: ./gradlew assembleDebug --no-daemon
+        run: |
+          set -o pipefail
+          ./gradlew assembleDebug --no-daemon 2>&1 | tee build.log
 
       - name: Verify APK signature
         run: |
@@ -49,3 +52,21 @@ jobs:
           name: WordDrill-v2-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Summarize failure
+        if: failure()
+        run: |
+          {
+            if [ -f test.log ]; then
+              echo '### Unit tests failure tail'
+              echo '```'
+              tail -n 120 test.log
+              echo '```'
+            fi
+            if [ -f build.log ]; then
+              echo '### Build failure tail'
+              echo '```'
+              tail -n 120 build.log
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
