@@ -40,7 +40,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,12 +56,16 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.worddrill.app.R
 import com.worddrill.app.domain.model.PracticeMode
+import com.worddrill.app.domain.model.Word
 import com.worddrill.app.domain.quiz.QuizEngine
 import com.worddrill.app.domain.scheduler.ReviewRating
+import com.worddrill.app.ui.components.ConfusableComparisonCard
 import com.worddrill.app.ui.components.FrostedCircleButton
 import com.worddrill.app.ui.components.GlassCard
 import com.worddrill.app.ui.components.PillBadge
 import com.worddrill.app.ui.components.WordDrillBackdrop
+import com.worddrill.app.ui.components.WordNoteBanner
+import com.worddrill.app.ui.components.WordNoteDialog
 import com.worddrill.app.ui.theme.WordDrillDimens
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
 import java.util.Locale
@@ -73,6 +79,7 @@ fun PracticeSessionScreen(
     val state by vm.uiState.collectAsStateWithLifecycle()
     val p = WordDrillThemeTokens.palette
     val snackbarHostState = remember { SnackbarHostState() }
+    var editingNoteWord by remember { mutableStateOf<Word?>(null) }
 
     LaunchedEffect(state.snackMessage) {
         val msg = state.snackMessage ?: return@LaunchedEffect
@@ -190,6 +197,22 @@ fun PracticeSessionScreen(
                                 }
                             }
                         }
+                    }
+
+                    state.currentItem != null && state.currentItem!!.flashcard -> {
+                        val item = state.currentItem!!
+                        FlashcardDeck(
+                            item = item,
+                            currentIndex = state.currentIndex,
+                            flipped = state.cardFlipped,
+                            accent = state.accent,
+                            onFlip = vm::flipFlashcard,
+                            onSwipeResult = vm::submitFlashcard,
+                            onSpeak = vm::speakText,
+                            onMarkKnown = vm::markKnownAndSkip,
+                            onEditNote = { editingNoteWord = item.word },
+                            modifier = Modifier.weight(1f),
+                        )
                     }
 
                     state.currentItem != null -> {
@@ -482,7 +505,27 @@ fun PracticeSessionScreen(
                                                 }
                                             }
                                         }
+                                        WordNoteBanner(
+                                            note = item.word.note,
+                                            onEdit = { editingNoteWord = item.word },
+                                        )
                                     }
+                                }
+
+                                state.confusedWord?.let { partner ->
+                                    ConfusableComparisonCard(
+                                        target = item.word,
+                                        distractor = partner,
+                                        accent = state.accent,
+                                        title = if (!state.lastCorrect) "易混干扰词辨析" else "形近易混词对比",
+                                        targetLabel = if (!state.lastCorrect) "正确答案" else "当前词",
+                                        distractorLabel = when {
+                                            state.lastCorrect -> "易混词"
+                                            item.spell -> "误拼为"
+                                            else -> "误选项"
+                                        },
+                                        onSpeak = vm::speakText,
+                                    )
                                 }
 
                                 if (state.selfRatingEnabled) {
@@ -552,5 +595,17 @@ fun PracticeSessionScreen(
                 }
             }
         }
+    }
+
+    editingNoteWord?.let { w ->
+        WordNoteDialog(
+            word = w,
+            initialNote = w.note,
+            onDismiss = { editingNoteWord = null },
+            onSave = { note ->
+                vm.saveWordNote(w.id, note)
+                editingNoteWord = null
+            },
+        )
     }
 }

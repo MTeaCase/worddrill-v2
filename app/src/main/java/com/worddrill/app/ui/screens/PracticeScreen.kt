@@ -56,34 +56,30 @@ import com.worddrill.app.R
 import com.worddrill.app.data.prefs.SettingsSnapshot
 import com.worddrill.app.domain.model.Book
 import com.worddrill.app.domain.model.PracticeMode
+import com.worddrill.app.domain.model.PracticeModeGroup
 import com.worddrill.app.domain.scheduler.ReviewScheduler
 import com.worddrill.app.ui.MainUiState
 import com.worddrill.app.ui.components.GlassCard
 import com.worddrill.app.ui.components.HeroGradientCard
-import com.worddrill.app.ui.components.IconTile
 import com.worddrill.app.ui.components.PillBadge
 import com.worddrill.app.ui.components.PillChoiceChip
 import com.worddrill.app.ui.components.SectionHeader
 import com.worddrill.app.ui.theme.WordDrillDimens
-import com.worddrill.app.ui.theme.WordDrillPalette
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
 import kotlin.math.ceil
 
-private data class ModeVisual(
-    @DrawableRes val iconRes: Int,
-    val tint: Color,
-    val bg: Color,
-)
-
-private fun modeVisual(mode: PracticeMode, p: WordDrillPalette): ModeVisual = when (mode) {
-    PracticeMode.EN_ZH -> ModeVisual(R.drawable.ic_translate, p.brand, p.brandContainer)
-    PracticeMode.ZH_EN -> ModeVisual(R.drawable.ic_shuffle, p.accent, p.warmBg)
-    PracticeMode.ZH_EN_SPELL -> ModeVisual(R.drawable.ic_description, p.mint, p.mintContainer)
-    PracticeMode.LISTEN_SPELL -> ModeVisual(R.drawable.ic_graphic_eq, p.violet, p.violetContainer)
-    PracticeMode.LISTEN_ZH -> ModeVisual(R.drawable.ic_volume_up, p.accent, p.warmBg)
-    PracticeMode.EX_SPELL -> ModeVisual(R.drawable.ic_sparkle, p.mint, p.mintContainer)
-    PracticeMode.FORM -> ModeVisual(R.drawable.ic_tune, p.cyan, p.cyanContainer)
-    PracticeMode.MIXED -> ModeVisual(R.drawable.ic_menu, p.violet, p.violetContainer)
+@DrawableRes
+private fun modeIconRes(mode: PracticeMode): Int = when (mode) {
+    PracticeMode.FLASHCARD -> R.drawable.ic_flashcard
+    PracticeMode.CONFUSABLE -> R.drawable.ic_compare
+    PracticeMode.EN_ZH -> R.drawable.ic_translate
+    PracticeMode.ZH_EN -> R.drawable.ic_shuffle
+    PracticeMode.ZH_EN_SPELL -> R.drawable.ic_description
+    PracticeMode.LISTEN_SPELL -> R.drawable.ic_graphic_eq
+    PracticeMode.LISTEN_ZH -> R.drawable.ic_volume_up
+    PracticeMode.EX_SPELL -> R.drawable.ic_sparkle
+    PracticeMode.FORM -> R.drawable.ic_tune
+    PracticeMode.MIXED -> R.drawable.ic_menu
 }
 
 @Composable
@@ -170,8 +166,8 @@ fun PracticeScreen(
             item {
                 GlassCard(
                     cornerRadius = 18.dp,
-                    containerColor = p.warmBg.copy(alpha = 0.72f),
-                    borderColor = p.accent.copy(alpha = 0.28f),
+                    containerColor = p.glassCard,
+                    borderColor = p.glassStroke,
                 ) {
                     Row(
                         modifier = Modifier
@@ -183,7 +179,7 @@ fun PracticeScreen(
                         Icon(
                             painter = painterResource(R.drawable.ic_event),
                             contentDescription = null,
-                            tint = p.accent,
+                            tint = p.brand,
                             modifier = Modifier.size(18.dp),
                         )
                         Text(
@@ -322,7 +318,7 @@ fun PracticeScreen(
                             text = if (state.dailyPack.isEmpty) "今日已完成" else "开始学习包 (${state.dailyPack.total})",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (state.dailyPack.isEmpty) p.heroText else p.brand,
+                            color = if (state.dailyPack.isEmpty) p.heroText else Color(0xFF18223C),
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
                         )
                     }
@@ -352,9 +348,78 @@ fun PracticeScreen(
 
         item {
             val isBuiltin = state.selectedBook?.builtin != false
+            val featuredModes = remember {
+                listOf(
+                    PracticeMode.FLASHCARD,
+                    PracticeMode.CONFUSABLE,
+                    PracticeMode.EN_ZH,
+                    PracticeMode.ZH_EN_SPELL,
+                )
+            }
+            var selectedGroup by remember {
+                mutableStateOf(
+                    if (state.selectedMode in featuredModes) PracticeModeGroup.FEATURED
+                    else PracticeModeGroup.ALL,
+                )
+            }
+            val visibleModes = remember(selectedGroup) {
+                when (selectedGroup) {
+                    PracticeModeGroup.FEATURED -> featuredModes
+                    PracticeModeGroup.CHOICE -> listOf(
+                        PracticeMode.EN_ZH,
+                        PracticeMode.ZH_EN,
+                        PracticeMode.LISTEN_ZH,
+                        PracticeMode.CONFUSABLE,
+                    )
+                    PracticeModeGroup.SPELL -> listOf(
+                        PracticeMode.ZH_EN_SPELL,
+                        PracticeMode.LISTEN_SPELL,
+                        PracticeMode.EX_SPELL,
+                        PracticeMode.FORM,
+                    )
+                    PracticeModeGroup.ALL -> PracticeMode.entries
+                }
+            }
+
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionHeader(title = "练习题型", caption = "点击切换模式")
-                PracticeMode.entries.chunked(2).forEach { pair ->
+                SectionHeader(
+                    title = "练习模式",
+                    caption = "当前 · ${state.selectedMode.label}",
+                    modifier = Modifier,
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    PracticeModeGroup.entries.forEach { group ->
+                        val active = selectedGroup == group
+                        val label = if (group == PracticeModeGroup.ALL) {
+                            "${group.label} (${PracticeMode.entries.size})"
+                        } else {
+                            group.label
+                        }
+                        Surface(
+                            onClick = { selectedGroup = group },
+                            shape = RoundedCornerShape(50),
+                            color = if (active) p.textPrimary else p.glassCard,
+                            border = BorderStroke(1.dp, if (active) p.textPrimary else p.glassStroke),
+                            shadowElevation = 0.dp,
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 12.sp,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (active) p.surface else p.textSecondary,
+                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
+
+                visibleModes.chunked(2).forEach { pair ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -366,7 +431,6 @@ fun PracticeScreen(
                             val noTts = mode.needsTts && !settings.ttsEnabled
                             val noRich = !isBuiltin && (mode == PracticeMode.EX_SPELL || mode == PracticeMode.FORM)
                             val disabled = noTts || noRich
-                            val vis = modeVisual(mode, p)
                             Surface(
                                 onClick = { onSelectMode(mode) },
                                 enabled = !disabled,
@@ -381,43 +445,68 @@ fun PracticeScreen(
                                 ),
                                 shadowElevation = 0.dp,
                             ) {
-                                Box(modifier = Modifier.padding(14.dp)) {
-                                    if (selected) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.ic_check_circle),
-                                            contentDescription = "已选中",
-                                            tint = p.brand,
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Box(
                                             modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .size(18.dp),
-                                        )
-                                    }
-                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        IconTile(
-                                            iconRes = vis.iconRes,
-                                            tint = if (disabled) p.textHint else vis.tint,
-                                            containerColor = if (disabled) p.surfaceVariant else vis.bg,
-                                        )
-                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text(
-                                                text = mode.label,
-                                                fontSize = 15.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = if (disabled) p.textHint else p.textPrimary,
-                                            )
-                                            Text(
-                                                text = when {
-                                                    noTts -> "需开启单词朗读"
-                                                    noRich -> "自建词库暂不支持"
-                                                    else -> mode.subtitle
+                                                .size(36.dp)
+                                                .clip(RoundedCornerShape(11.dp))
+                                                .background(
+                                                    when {
+                                                        disabled -> p.surfaceVariant
+                                                        selected -> p.brand
+                                                        else -> p.surfaceVariant
+                                                    },
+                                                ),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(modeIconRes(mode)),
+                                                contentDescription = null,
+                                                tint = when {
+                                                    disabled -> p.textHint
+                                                    selected -> Color.White
+                                                    else -> p.brand
                                                 },
-                                                fontSize = 11.sp,
-                                                color = p.textSecondary,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                                lineHeight = 15.sp,
+                                                modifier = Modifier.size(18.dp),
                                             )
                                         }
+                                        if (selected) {
+                                            Icon(
+                                                painter = painterResource(R.drawable.ic_check_circle),
+                                                contentDescription = "已选中",
+                                                tint = p.brand,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = mode.label,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (disabled) p.textHint else p.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = when {
+                                                noTts -> "需开启单词朗读"
+                                                noRich -> "自建词库暂不支持"
+                                                else -> mode.shortHint
+                                            },
+                                            fontSize = 11.5.sp,
+                                            color = p.textSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
                                 }
                             }

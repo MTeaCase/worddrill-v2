@@ -9,7 +9,7 @@ internal object WordCursorMappers {
 
     const val WORD_COLUMNS =
         "w._id, w.book_id, w.ord, w.word, w.pos, w.meaning, w.starred, w.blocked, w.example, " +
-            "w.phonetic_us, w.phonetic_uk, w.phrases, w.known"
+            "w.phonetic_us, w.phonetic_uk, w.phrases, w.known, w.note"
 
     fun Cursor.column(name: String): Int = getColumnIndexOrThrow(name)
 
@@ -27,6 +27,7 @@ internal object WordCursorMappers {
         phoneticUs = getString(column("phonetic_us")) ?: "",
         phoneticUk = getString(column("phonetic_uk")) ?: "",
         phrases = getString(column("phrases")) ?: "",
+        note = getColumnIndex("note").let { idx -> if (idx >= 0) getString(idx) ?: "" else "" },
     )
 
     fun Cursor.toWords(): List<Word> = buildList {

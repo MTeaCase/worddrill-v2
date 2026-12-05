@@ -37,7 +37,7 @@ class BackupRepository(
             entry.put("name", book.name)
             val wordArray = JSONArray()
             db.rawQuery(
-                "SELECT word, pos, meaning, starred, blocked, example, phonetic_us, phonetic_uk, phrases, known FROM words WHERE book_id = ? ORDER BY ord",
+                "SELECT word, pos, meaning, starred, blocked, example, phonetic_us, phonetic_uk, phrases, known, note FROM words WHERE book_id = ? ORDER BY ord",
                 arrayOf(book.id.toString()),
             ).use { c ->
                 while (c.moveToNext()) {
@@ -53,6 +53,8 @@ class BackupRepository(
                             put("uk", c.getString(7) ?: "")
                             put("ph", c.getString(8) ?: "")
                             put("known", c.getInt(9) == 1)
+                            val note = c.getString(10) ?: ""
+                            if (note.isNotEmpty()) put("note", note)
                         },
                     )
                 }
@@ -147,6 +149,19 @@ class BackupRepository(
             }
         }
         root.put("practice", practice)
+
+        val notes = JSONArray()
+        db.rawQuery("SELECT word, note FROM words WHERE note <> ''", null).use { c ->
+            while (c.moveToNext()) {
+                notes.put(
+                    JSONObject().apply {
+                        put("w", c.getString(0))
+                        put("note", c.getString(1) ?: "")
+                    },
+                )
+            }
+        }
+        root.put("notes", notes)
         root.toString()
     }
 
@@ -163,7 +178,7 @@ class BackupRepository(
             db.execSQL("DELETE FROM mistakes")
             db.execSQL("DELETE FROM review")
             db.execSQL("DELETE FROM daily")
-            db.execSQL("UPDATE words SET starred = 0, blocked = 0, known = 0")
+            db.execSQL("UPDATE words SET starred = 0, blocked = 0, known = 0, note = ''")
             db.execSQL("DELETE FROM books WHERE builtin = 0")
             val summary = importBackupJsonSync(db, text)
             db.setTransactionSuccessful()
@@ -233,6 +248,7 @@ class BackupRepository(
                             put("phonetic_us", w.optString("us", ""))
                             put("phonetic_uk", w.optString("uk", ""))
                             put("phrases", w.optString("ph", ""))
+                            put("note", w.optString("note", ""))
                             put("starred", 0)
                             put("blocked", 0)
                             put("created_at", System.currentTimeMillis())
@@ -253,6 +269,10 @@ class BackupRepository(
                             db.execSQL("DELETE FROM review WHERE word_id = ?", arrayOf<Any>(wordId))
                             db.execSQL("DELETE FROM mistakes WHERE word_id = ?", arrayOf<Any>(wordId))
                             mergedKnown++
+                        }
+                        val note = w.optString("note", "").trim()
+                        if (note.isNotEmpty()) {
+                            db.execSQL("UPDATE words SET note = ? WHERE _id = ? AND note = ''", arrayOf<Any>(note, wordId))
                         }
                     }
                 }
@@ -374,6 +394,18 @@ class BackupRepository(
                 if (key.isEmpty()) continue
                 db.execSQL("UPDATE words SET blocked = 1 WHERE lower(word) = lower(?)", arrayOf<Any>(key))
                 mergedBlocked++
+            }
+
+            val notesArray = root.optJSONArray("notes") ?: JSONArray()
+            for (i in 0 until notesArray.length()) {
+                val n = notesArray.optJSONObject(i) ?: continue
+                val key = WordRenames.canonical(appContext, n.optString("w"))
+                val noteText = n.optString("note", "").trim()
+                if (key.isEmpty() || noteText.isEmpty()) continue
+                db.execSQL(
+                    "UPDATE words SET note = ? WHERE lower(word) = lower(?) AND note = ''",
+                    arrayOf<Any>(noteText, key),
+                )
             }
             db.setTransactionSuccessful()
         } finally {

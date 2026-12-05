@@ -14,6 +14,7 @@ data class Word(
     val phoneticUs: String = "",
     val phoneticUk: String = "",
     val phrases: String = "",
+    val note: String = "",
 ) {
     val meaningWithPos: String
         get() = if (pos.isBlank()) meaning else "$pos $meaning"
@@ -35,6 +36,9 @@ data class Word(
 
     val hasPhrase: Boolean
         get() = phraseEn.isNotEmpty()
+
+    val hasNote: Boolean
+        get() = note.isNotBlank()
 
     fun phonetic(accent: Accent): String = when (accent) {
         Accent.UK -> phoneticUk.ifBlank { phoneticUs }
@@ -184,15 +188,29 @@ data class ImportResult(
     val skipped: Int,
 )
 
-enum class PracticeMode(val label: String, val subtitle: String) {
-    EN_ZH("英译汉", "看英文，从四个中文释义中选"),
-    ZH_EN("汉译英", "看中文，从四个英文单词中选"),
-    ZH_EN_SPELL("单词默写", "看中文，自己拼写英文"),
-    LISTEN_SPELL("听音拼写", "听发音，自己拼出英文单词"),
-    LISTEN_ZH("听音选义", "听发音，从四个中文释义中选"),
-    EX_SPELL("例句填词", "看中文句意，把例句里挖掉的词填上"),
-    FORM("词形变化", "填过去式，或常见名词的复数"),
-    MIXED("混合题型", "四种题型混着来，同一个词每次都是同一题");
+enum class PracticeModeGroup(val label: String) {
+    FEATURED("精选"),
+    CHOICE("词义选择"),
+    SPELL("拼写听力"),
+    ALL("全部"),
+}
+
+enum class PracticeMode(
+    val label: String,
+    val subtitle: String,
+    val shortHint: String,
+    val group: PracticeModeGroup,
+) {
+    FLASHCARD("闪卡快刷", "点卡翻面看释义例句，左滑忘 / 右滑过", "点卡翻面 · 左滑忘右滑过", PracticeModeGroup.FEATURED),
+    CONFUSABLE("易混词辨析", "专练形近易混词，答错弹出双词对比", "双词对比 · 专克形近词", PracticeModeGroup.CHOICE),
+    EN_ZH("英译汉", "看英文，从四个中文释义中选", "看英文 · 选中文释义", PracticeModeGroup.CHOICE),
+    ZH_EN("汉译英", "看中文，从四个英文单词中选", "看中文 · 选英文单词", PracticeModeGroup.CHOICE),
+    ZH_EN_SPELL("单词默写", "看中文，自己拼写英文", "看中文 · 拼写英文", PracticeModeGroup.SPELL),
+    LISTEN_SPELL("听音拼写", "听发音，自己拼出英文单词", "听发音 · 拼写单词", PracticeModeGroup.SPELL),
+    LISTEN_ZH("听音选义", "听发音，从四个中文释义中选", "听发音 · 选中文释义", PracticeModeGroup.CHOICE),
+    EX_SPELL("例句填词", "看中文句意，把例句里挖掉的词填上", "读语境 · 例句填空", PracticeModeGroup.SPELL),
+    FORM("词形变化", "填过去式，或常见名词的复数", "变时态 · 练单复数", PracticeModeGroup.SPELL),
+    MIXED("混合题型", "多种题型混着来，同一个词每次都是同一题", "多题型 · 综合训练", PracticeModeGroup.FEATURED);
 
     val needsTts: Boolean
         get() = this == LISTEN_SPELL || this == LISTEN_ZH

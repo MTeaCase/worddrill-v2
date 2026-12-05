@@ -72,6 +72,8 @@ data class PracticeSessionUiState(
     val spellDiagnosis: String? = null,
     val selfRated: ReviewRating? = null,
     val lastElapsedMs: Long = 0L,
+    val cardFlipped: Boolean = false,
+    val confusedWord: Word? = null,
     val revealOptionMeanings: Boolean = false,
     val selfRatingEnabled: Boolean = false,
     val accent: Accent = Accent.US,
@@ -97,6 +99,7 @@ class PracticeSessionViewModel(
     private val queue = PracticeQueue()
     private val requeuedIds = HashSet<Long>()
     private val records = mutableListOf<AnswerRecord>()
+    private var sessionWordsByNorm: Map<String, Word> = emptyMap()
     private var itemShownAtMs = 0L
     private var buildJob: Job? = null
     private var lastUndoRecord: AnswerRecord? = null
@@ -133,6 +136,14 @@ class PracticeSessionViewModel(
                 return@launch
             }
 
+            val allWords = withContext(dispatchers.io) {
+                val bookIds = pool.map { it.bookId }.toSet()
+                val sameBooks = bookRepo.wordsOfBooks(bookIds)
+                if (sameBooks.size >= 40) sameBooks else bookRepo.allWords()
+            }
+            val confusePool = withContext(dispatchers.default) { Confuse.Pool(allWords) }
+            sessionWordsByNorm = allWords.associateBy { Confuse.normalizeWord(it.text) }
+
             val practicedIds = bookRepo.practicedWordIds()
             val selected = withContext(dispatchers.default) {
                 QuizEngine.selectWords(
@@ -140,6 +151,7 @@ class PracticeSessionViewModel(
                     count = if (launch is PracticeLaunch.Standard) launch.count else pool.size,
                     mode = mode,
                     allowRichModes = allowRichModes,
+                    confusePool = confusePool,
                 ).map { it to (it.id !in practicedIds) }
             }
 
@@ -150,15 +162,8 @@ class PracticeSessionViewModel(
                 return@launch
             }
 
-            val allWords = withContext(dispatchers.io) {
-                val bookIds = pool.map { it.bookId }.toSet()
-                val sameBooks = bookRepo.wordsOfBooks(bookIds)
-                if (sameBooks.size >= 40) sameBooks else bookRepo.allWords()
-            }
-
             val firstBatchSize = minOf(4, selected.size)
             val firstBatch = withContext(dispatchers.default) {
-                val confusePool = Confuse.Pool(allWords)
                 val items = QuizEngine.buildItems(
                     words = selected.take(firstBatchSize).map { it.first },
                     allWords = allWords,
@@ -180,7 +185,6 @@ class PracticeSessionViewModel(
             if (firstBatchSize < selected.size) {
                 val remaining = selected.drop(firstBatchSize)
                 val restItems = withContext(dispatchers.default) {
-                    val confusePool = Confuse.Pool(allWords)
                     val items = QuizEngine.buildItems(
                         words = remaining.map { it.first },
                         allWords = allWords,
@@ -269,6 +273,8 @@ class PracticeSessionViewModel(
                 showHint = false,
                 spellDiagnosis = null,
                 selfRated = null,
+                cardFlipped = false,
+                confusedWord = null,
             )
         }
         if (settingsStore.snapshot().ttsEnabled) {
@@ -278,7 +284,12 @@ class PracticeSessionViewModel(
 
     fun speakCurrent() {
         val item = _uiState.value.currentItem ?: return
-        ttsManager.speakIgnoringToggle(item.word.text) { err ->
+        speakText(item.word.text)
+    }
+
+    fun speakText(text: String) {
+        if (text.isBlank()) return
+        ttsManager.speakIgnoringToggle(text) { err ->
             _uiState.update { it.copy(snackMessage = err) }
         }
     }
@@ -295,10 +306,17 @@ class PracticeSessionViewModel(
     fun submitOption(optionIndex: Int) {
         val state = _uiState.value
         val item = state.currentItem ?: return
-        if (state.answered || item.spell) return
+        if (state.answered || item.spell || item.flashcard) return
         val correct = optionIndex == item.correctOption
         val userAnswer = item.options.getOrElse(optionIndex) { "" }
-        recordResult(item, userAnswer, correct, selectedOption = optionIndex)
+        val pickedWord = item.optionWords.getOrNull(optionIndex)
+        val confused = when {
+            !correct && pickedWord != null && pickedWord.id != item.word.id &&
+                (Confuse.areConfusable(item.word, pickedWord) || item.mode == PracticeMode.CONFUSABLE) -> pickedWord
+            item.mode == PracticeMode.CONFUSABLE -> item.confusablePartner
+            else -> null
+        }
+        recordResult(item, userAnswer, correct, selectedOption = optionIndex, confusedWord = confused)
     }
 
     fun submitSpell() {
@@ -309,7 +327,63 @@ class PracticeSessionViewModel(
         if (input.isEmpty()) return
         val correct = QuizEngine.isAcceptable(input, item.answer, item.accept)
         val diag = if (correct) null else QuizEngine.diagnose(input, item.answer)
-        recordResult(item, input, correct, diagnosis = diag)
+        val confused = if (!correct) {
+            sessionWordsByNorm[Confuse.normalizeWord(input)]?.takeIf {
+                it.id != item.word.id && Confuse.areConfusable(item.word, it)
+            }
+        } else {
+            null
+        }
+        recordResult(item, input, correct, diagnosis = diag, confusedWord = confused)
+    }
+
+    fun flipFlashcard() {
+        val state = _uiState.value
+        val item = state.currentItem ?: return
+        if (!item.flashcard) return
+        _uiState.update { it.copy(cardFlipped = !it.cardFlipped) }
+    }
+
+    fun submitFlashcard(remembered: Boolean) {
+        val state = _uiState.value
+        val item = state.currentItem ?: return
+        if (!item.flashcard) return
+        val elapsed = (System.currentTimeMillis() - itemShownAtMs).coerceAtLeast(0L)
+        val record = AnswerRecord(
+            wordId = item.word.id,
+            word = item.word.text,
+            meaning = item.word.meaningWithPos,
+            answer = item.answer,
+            userAnswer = if (remembered) "记得" else "忘记",
+            correct = remembered,
+            elapsedMs = elapsed,
+        )
+        records.add(record)
+        lastUndoRecord = record
+        if (!remembered && requeuedIds.add(item.word.id)) {
+            queue.requeue(item)
+        }
+        viewModelScope.launch {
+            reviewRepo.recordAnswer(item.word.id, item.mode, remembered, elapsed)
+        }
+        handleNext(queue.next(state.currentIndex))
+    }
+
+    fun saveWordNote(wordId: Long, note: String) {
+        val trimmed = note.trim()
+        val state = _uiState.value
+        val item = state.currentItem
+        if (item != null && item.word.id == wordId) {
+            val updated = item.copy(word = item.word.copy(note = trimmed))
+            queue.replaceAt(state.currentIndex, updated)
+            _uiState.update { it.copy(currentItem = updated) }
+        }
+        viewModelScope.launch {
+            bookRepo.setNote(wordId, trimmed)
+            _uiState.update {
+                it.copy(snackMessage = if (trimmed.isEmpty()) "已清空笔记" else "已保存笔记")
+            }
+        }
     }
 
     fun markDontKnow() {
@@ -361,6 +435,7 @@ class PracticeSessionViewModel(
         correct: Boolean,
         selectedOption: Int = -1,
         diagnosis: String? = null,
+        confusedWord: Word? = null,
     ) {
         val elapsed = (System.currentTimeMillis() - itemShownAtMs).coerceAtLeast(0L)
         val record = AnswerRecord(
@@ -386,6 +461,7 @@ class PracticeSessionViewModel(
                 selectedOption = selectedOption,
                 spellDiagnosis = diagnosis,
                 lastElapsedMs = elapsed,
+                confusedWord = confusedWord,
                 totalPlanned = queue.plannedTotal,
             )
         }

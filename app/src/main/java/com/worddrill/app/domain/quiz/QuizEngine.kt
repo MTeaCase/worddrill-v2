@@ -17,6 +17,9 @@ data class QuizItem(
     val longPrompt: Boolean = false,
     val firstTime: Boolean = false,
     val optionMeanings: List<String> = emptyList(),
+    val optionWords: List<Word> = emptyList(),
+    val flashcard: Boolean = false,
+    val confusablePartner: Word? = null,
 )
 
 object QuizEngine {
@@ -73,6 +76,7 @@ object QuizEngine {
         mode: PracticeMode,
         random: Random = Random.Default,
         allowRichModes: Boolean = true,
+        confusePool: Confuse.Pool? = null,
     ): List<Word> {
         if (pool.isEmpty() || count <= 0) return emptyList()
         val effectiveMode = when {
@@ -82,6 +86,11 @@ object QuizEngine {
         val usable = when (effectiveMode) {
             PracticeMode.EX_SPELL -> pool.filter { blankExample(it.exampleEn, it.text) != null }
             PracticeMode.FORM -> pool.filter { WordForms.questionFor(it) != null }
+            PracticeMode.CONFUSABLE -> {
+                val cp = confusePool ?: Confuse.Pool(pool)
+                val pairs = pool.filter { Confuse.hasConfusablePartner(it, cp) }
+                pairs.ifEmpty { pool }
+            }
             else -> pool
         }
         return usable.shuffled(random).distinctBy { it.id }.take(count)
@@ -150,38 +159,22 @@ object QuizEngine {
             mode = mode,
         )
 
-        PracticeMode.EN_ZH -> {
-            val correct = word.meaningWithPos
-            val pairs = optionPairs(word, allWords, confusePool, Confuse.Mode.EN_ZH, random, varyDistractors)
-            val options = pairs.map { it.first }
-            QuizItem(
-                word = word,
-                prompt = word.text,
-                answer = correct,
-                options = options,
-                correctOption = options.indexOf(correct),
-                mode = mode,
-            )
-        }
+        PracticeMode.FLASHCARD -> QuizItem(
+            word = word,
+            prompt = word.text,
+            answer = word.meaningWithPos,
+            mode = mode,
+            flashcard = true,
+            confusablePartner = Confuse.pickConfusablePartners(word, confusePool, 1).firstOrNull(),
+        )
 
-        PracticeMode.LISTEN_ZH -> {
-            val correct = word.meaningWithPos
-            val pairs = optionPairs(word, allWords, confusePool, Confuse.Mode.EN_ZH, random, varyDistractors)
-            val options = pairs.map { it.first }
-            QuizItem(
-                word = word,
-                prompt = "点这里再听一遍",
-                answer = correct,
-                options = options,
-                correctOption = options.indexOf(correct),
-                mode = mode,
-            )
-        }
-
-        PracticeMode.ZH_EN -> {
+        PracticeMode.CONFUSABLE -> {
             val correct = word.text
-            val pairs = optionPairs(word, allWords, confusePool, Confuse.Mode.ZH_EN, random, varyDistractors)
-            val options = pairs.map { it.first }
+            val picks = confusableOptionPicks(word, allWords, confusePool, random)
+            val options = picks.map { it.value }
+            val words = picks.map { it.word }
+            val partner = words.firstOrNull { it.id != word.id && Confuse.areConfusable(word, it) }
+                ?: Confuse.pickConfusablePartners(word, confusePool, 1).firstOrNull()
             QuizItem(
                 word = word,
                 prompt = word.meaningWithPos,
@@ -189,7 +182,55 @@ object QuizEngine {
                 options = options,
                 correctOption = options.indexOf(correct),
                 mode = mode,
-                optionMeanings = pairs.map { it.second },
+                optionMeanings = picks.map { it.meaning },
+                optionWords = words,
+                confusablePartner = partner,
+            )
+        }
+
+        PracticeMode.EN_ZH -> {
+            val correct = word.meaningWithPos
+            val picks = optionPicks(word, allWords, confusePool, Confuse.Mode.EN_ZH, random, varyDistractors)
+            val options = picks.map { it.value }
+            QuizItem(
+                word = word,
+                prompt = word.text,
+                answer = correct,
+                options = options,
+                correctOption = options.indexOf(correct),
+                mode = mode,
+                optionWords = picks.map { it.word },
+            )
+        }
+
+        PracticeMode.LISTEN_ZH -> {
+            val correct = word.meaningWithPos
+            val picks = optionPicks(word, allWords, confusePool, Confuse.Mode.EN_ZH, random, varyDistractors)
+            val options = picks.map { it.value }
+            QuizItem(
+                word = word,
+                prompt = "点这里再听一遍",
+                answer = correct,
+                options = options,
+                correctOption = options.indexOf(correct),
+                mode = mode,
+                optionWords = picks.map { it.word },
+            )
+        }
+
+        PracticeMode.ZH_EN -> {
+            val correct = word.text
+            val picks = optionPicks(word, allWords, confusePool, Confuse.Mode.ZH_EN, random, varyDistractors)
+            val options = picks.map { it.value }
+            QuizItem(
+                word = word,
+                prompt = word.meaningWithPos,
+                answer = correct,
+                options = options,
+                correctOption = options.indexOf(correct),
+                mode = mode,
+                optionMeanings = picks.map { it.meaning },
+                optionWords = picks.map { it.word },
             )
         }
 
@@ -246,18 +287,50 @@ object QuizEngine {
         return accept.any { isCorrect(input, it) }
     }
 
-    private fun optionPairs(
+    private data class OptionPick(val value: String, val meaning: String, val word: Word)
+
+    private fun confusableOptionPicks(
+        word: Word,
+        allWords: List<Word>,
+        confusePool: Confuse.Pool,
+        random: Random,
+    ): List<OptionPick> {
+        val picks = ArrayList<OptionPick>(OPTION_COUNT)
+        val seen = HashSet<String>()
+        fun add(candidate: Word) {
+            val value = candidate.text
+            if (value.isBlank() || !seen.add(value.lowercase())) return
+            picks.add(OptionPick(value, candidate.meaningWithPos, candidate))
+        }
+        add(word)
+        Confuse.pickConfusablePartners(word, confusePool, OPTION_COUNT - 1).forEach(::add)
+        if (picks.size < OPTION_COUNT) {
+            Confuse.pickDistractors(word, confusePool, Confuse.Mode.ZH_EN, OPTION_COUNT - 1, random, vary = true)
+                .forEach { if (picks.size < OPTION_COUNT) add(it) }
+        }
+        if (picks.size < OPTION_COUNT) {
+            for (candidate in allWords.shuffled(random)) {
+                if (picks.size >= OPTION_COUNT) break
+                if (candidate.id == word.id) continue
+                add(candidate)
+            }
+        }
+        picks.shuffle(random)
+        return picks
+    }
+
+    private fun optionPicks(
         word: Word,
         allWords: List<Word>,
         confusePool: Confuse.Pool,
         mode: Confuse.Mode,
         random: Random,
         vary: Boolean,
-    ): List<Pair<String, String>> {
+    ): List<OptionPick> {
         fun valueOf(candidate: Word): String =
             if (mode == Confuse.Mode.EN_ZH) candidate.meaningWithPos else candidate.text
 
-        val pairs = ArrayList<Pair<String, String>>(OPTION_COUNT)
+        val picks = ArrayList<OptionPick>(OPTION_COUNT)
         val seen = HashSet<String>()
         val correctEntry = confusePool.entryOf(word)
         fun add(candidate: Word) {
@@ -268,20 +341,20 @@ object QuizEngine {
                 if (entry != null && Confuse.isAmbiguous(correctEntry, entry)) return
             }
             if (!seen.add(value)) return
-            pairs.add(value to candidate.meaningWithPos)
+            picks.add(OptionPick(value, candidate.meaningWithPos, candidate))
         }
 
         add(word)
         Confuse.pickDistractors(word, confusePool, mode, OPTION_COUNT - 1, random, vary).forEach(::add)
-        if (pairs.size < OPTION_COUNT) {
+        if (picks.size < OPTION_COUNT) {
             for (candidate in allWords.shuffled(random)) {
-                if (pairs.size >= OPTION_COUNT) break
+                if (picks.size >= OPTION_COUNT) break
                 if (candidate.id == word.id) continue
                 add(candidate)
             }
         }
-        pairs.shuffle(random)
-        return pairs
+        picks.shuffle(random)
+        return picks
     }
 
     fun normalize(input: String): String =

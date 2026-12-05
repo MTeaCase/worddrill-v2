@@ -24,4 +24,20 @@ class ConfuseTest {
         assertFalse(picked.any { it.text == "adaptation" })
         assertFalse(picked.any { it.text == "adjust" })
     }
+
+    @Test
+    fun detectsConfusablePairsIncludingFirstLetterDiff() {
+        val adapt = Word(1, 1, 1, "adapt", "v.", "适应；改编", false)
+        val adopt = Word(2, 1, 2, "adopt", "v.", "收养；采纳", false)
+        val affect = Word(3, 1, 3, "affect", "v.", "影响", false)
+        val effect = Word(4, 1, 4, "effect", "n.", "效果；影响", false)
+        val zebra = Word(5, 1, 5, "zebra", "n.", "斑马", false)
+
+        assertTrue(Confuse.areConfusable(adapt, adopt))
+        assertTrue(Confuse.areConfusable(affect, effect))
+        assertFalse(Confuse.areConfusable(adapt, zebra))
+
+        val partners = Confuse.findConfusables(affect, listOf(adapt, adopt, affect, effect, zebra))
+        assertTrue(partners.any { it.text == "effect" })
+    }
 }

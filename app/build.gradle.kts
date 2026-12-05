@@ -12,8 +12,8 @@ android {
         applicationId = "com.worddrill.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 201
-        versionName = "2.0.0-alpha.2"
+        versionCode = 202
+        versionName = "2.0.0-alpha.3"
 
         // 2.0 独立更新清单（Gitee raw 优先，Cloudflare Pages 兜底），与 1.x 主清单完全隔离，发版前不改 1.x 清单
         buildConfigField(

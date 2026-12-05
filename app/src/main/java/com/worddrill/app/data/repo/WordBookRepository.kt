@@ -17,8 +17,8 @@ import com.worddrill.app.domain.model.MistakeSort
 import com.worddrill.app.domain.model.Word
 import com.worddrill.app.domain.model.WordFilter
 import com.worddrill.app.domain.parser.VocabEntry
+import com.worddrill.app.domain.quiz.Confuse
 import com.worddrill.app.domain.text.Pos
-import com.worddrill.app.domain.text.TextDistance
 import kotlinx.coroutines.withContext
 
 class WordBookRepository(
@@ -225,19 +225,8 @@ class WordBookRepository(
 
     suspend fun confusableWords(wordId: Long, limit: Int = 3): List<Word> = withContext(dispatchers.io) {
         val target = wordsByIds(longArrayOf(wordId)).firstOrNull() ?: return@withContext emptyList()
-        val key = target.text.lowercase()
-        if (key.length < 3) return@withContext emptyList()
-        words(target.bookId, limit = 5000)
-            .asSequence()
-            .filter { it.id != target.id }
-            .filter { TextDistance.similarLength(it.text.lowercase(), key) }
-            .filter { it.text.firstOrNull()?.lowercaseChar() == key.first() }
-            .map { candidate -> candidate to TextDistance.editDistance(candidate.text.lowercase(), key) }
-            .filter { (_, distance) -> distance in 1..2 }
-            .sortedWith(compareBy({ it.second }, { it.first.ord }))
-            .take(limit)
-            .map { it.first }
-            .toList()
+        if (target.text.trim().length < 3) return@withContext emptyList()
+        Confuse.findConfusables(target, words(target.bookId, limit = 5000), limit)
     }
 
     suspend fun pickWords(
@@ -288,6 +277,15 @@ class WordBookRepository(
         dbHelper.writableDatabase.update(
             "words",
             ContentValues().apply { put("example", value) },
+            "_id = ?",
+            arrayOf(wordId.toString()),
+        )
+    }
+
+    suspend fun setNote(wordId: Long, note: String) = withContext(dispatchers.dbWrite) {
+        dbHelper.writableDatabase.update(
+            "words",
+            ContentValues().apply { put("note", note.trim()) },
             "_id = ?",
             arrayOf(wordId.toString()),
         )

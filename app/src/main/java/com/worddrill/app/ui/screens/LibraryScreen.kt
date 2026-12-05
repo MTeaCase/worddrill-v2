@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -53,10 +54,13 @@ import com.worddrill.app.domain.model.Book
 import com.worddrill.app.domain.model.Word
 import com.worddrill.app.domain.text.Pos
 import com.worddrill.app.ui.MainUiState
+import com.worddrill.app.ui.components.ConfusableComparisonCard
 import com.worddrill.app.ui.components.FrostedCircleButton
 import com.worddrill.app.ui.components.GlassCard
 import com.worddrill.app.ui.components.PillBadge
 import com.worddrill.app.ui.components.PillChoiceChip
+import com.worddrill.app.ui.components.WordNoteBanner
+import com.worddrill.app.ui.components.WordNoteDialog
 import com.worddrill.app.ui.theme.WordDrillDimens
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
 import com.worddrill.app.util.ApkDownloader
@@ -87,12 +91,16 @@ fun LibraryScreen(
     var showRedeployConfirm by remember { mutableStateOf(false) }
     var storageLabel by remember { mutableStateOf("") }
     var detailWord by remember { mutableStateOf<Word?>(null) }
+    var editingNoteWord by remember { mutableStateOf<Word?>(null) }
     var confusables by remember { mutableStateOf<List<Word>>(emptyList()) }
+    var selectedConfusable by remember { mutableStateOf<Word?>(null) }
     var generatingExample by remember { mutableStateOf(false) }
 
     LaunchedEffect(detailWord?.id) {
         val w = detailWord ?: return@LaunchedEffect
-        confusables = container.wordBookRepository.confusableWords(w.id)
+        val list = container.wordBookRepository.confusableWords(w.id)
+        confusables = list
+        selectedConfusable = list.firstOrNull()
     }
 
     val filteredWords = remember(state.libraryWords, selectedLetter, selectedPos) {
@@ -286,6 +294,13 @@ fun LibraryScreen(
                                 )
                             }
                             Spacer(Modifier.weight(1f))
+                            if (word.hasNote) {
+                                PillBadge(
+                                    text = "笔记",
+                                    containerColor = p.warmBg,
+                                    contentColor = p.accent,
+                                )
+                            }
                             if (word.known) {
                                 Box(
                                     modifier = Modifier
@@ -317,6 +332,16 @@ fun LibraryScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
 
+                        if (word.hasNote) {
+                            Text(
+                                text = "助记：${word.note}",
+                                fontSize = 12.sp,
+                                color = p.accent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+
                         if (word.hasPhrase) {
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
@@ -344,6 +369,7 @@ fun LibraryScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -428,12 +454,44 @@ fun LibraryScreen(
                     }
                 }
 
+                WordNoteBanner(
+                    note = w.note,
+                    onEdit = { editingNoteWord = w },
+                )
+
                 if (confusables.isNotEmpty()) {
-                    Text(
-                        text = "易混词：" + confusables.joinToString(" · ") { "${it.text}(${it.meaning})" },
-                        fontSize = 12.sp,
-                        color = p.textHint,
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "形近易混词（点击对比）",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.textSecondary,
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            confusables.forEach { cw ->
+                                PillChoiceChip(
+                                    selected = selectedConfusable?.id == cw.id,
+                                    label = cw.text,
+                                    onClick = {
+                                        selectedConfusable = if (selectedConfusable?.id == cw.id) null else cw
+                                    },
+                                )
+                            }
+                        }
+                        selectedConfusable?.let { cw ->
+                            ConfusableComparisonCard(
+                                target = w,
+                                distractor = cw,
+                                accent = settings.accent,
+                                onSpeak = { text -> container.ttsManager.speakIgnoringToggle(text) },
+                            )
+                        }
+                    }
                 }
 
                 Row(
@@ -596,6 +654,26 @@ fun LibraryScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showRedeployConfirm = false }) { Text("取消") }
+            },
+        )
+    }
+
+    editingNoteWord?.let { w ->
+        WordNoteDialog(
+            word = w,
+            initialNote = w.note,
+            onDismiss = { editingNoteWord = null },
+            onSave = { note ->
+                val trimmed = note.trim()
+                editingNoteWord = null
+                scope.launch {
+                    container.wordBookRepository.setNote(w.id, trimmed)
+                    if (detailWord?.id == w.id) {
+                        detailWord = detailWord?.copy(note = trimmed)
+                    }
+                    onRefreshAll()
+                    onNotice(if (trimmed.isEmpty()) "已清空笔记" else "已保存笔记")
+                }
             },
         )
     }

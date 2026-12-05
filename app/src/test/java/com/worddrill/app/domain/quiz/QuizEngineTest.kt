@@ -51,4 +51,23 @@ class QuizEngineTest {
         assertFalse(pickedNoTts.needsTts)
         assertFalse(pickedNoTts == PracticeMode.EX_SPELL)
     }
+
+    @Test
+    fun buildsFlashcardAndConfusableItems() {
+        val adapt = Word(1, 1, 1, "adapt", "v.", "适应", false, note = "ad+apt 适合")
+        val adopt = Word(2, 1, 2, "adopt", "v.", "采纳；收养", false)
+        val absent = Word(3, 1, 3, "absent", "adj.", "缺席的", false)
+        val absorb = Word(4, 1, 4, "absorb", "v.", "吸收", false)
+        val pool = listOf(adapt, adopt, absent, absorb)
+
+        val flashItem = QuizEngine.makeItem(adapt, pool, PracticeMode.FLASHCARD, Random(1))
+        assertTrue(flashItem.flashcard)
+        assertEquals("adapt", flashItem.prompt)
+        assertEquals("ad+apt 适合", flashItem.word.note)
+
+        val confusableItem = QuizEngine.makeItem(adapt, pool, PracticeMode.CONFUSABLE, Random(1))
+        assertEquals(4, confusableItem.optionWords.size)
+        assertEquals("adapt", confusableItem.answer)
+        assertTrue(confusableItem.optionWords.any { it.text == "adopt" })
+    }
 }

@@ -22,8 +22,35 @@ object Confuse {
         val entries: List<Entry> = words.map { Entry(it, normalizeWord(it.text), coreGloss(it.meaning), posUnits(it.pos)) }
         private val byId: Map<Long, Entry> = entries.associateBy { it.word.id }
         private val byNorm: Map<String, Entry> = entries.associateBy { it.norm }
+        private val byFirstChar: Map<Char, List<Entry>> = entries
+            .filter { it.norm.isNotEmpty() && isValidEntry(it) }
+            .groupBy { it.norm[0] }
+        private val byTail2: Map<String, List<Entry>> = entries
+            .filter { it.norm.length >= 4 && isValidEntry(it) }
+            .groupBy { it.norm.takeLast(2) }
 
         fun entryOf(word: Word): Entry? = byId[word.id] ?: byNorm[normalizeWord(word.text)]
+
+        internal fun nearValidEntries(target: Entry): List<Entry> {
+            if (entries.size <= 160) {
+                return entries.filter { it.word.id != target.word.id && it.norm != target.norm && isValidEntry(it) }
+            }
+            val first = target.norm.firstOrNull()
+            val tail = if (target.norm.length >= 4) target.norm.takeLast(2) else null
+            val seen = HashSet<Long>()
+            val out = ArrayList<Entry>()
+            if (first != null) {
+                byFirstChar[first].orEmpty().forEach { e ->
+                    if (e.word.id != target.word.id && e.norm != target.norm && seen.add(e.word.id)) out.add(e)
+                }
+            }
+            if (tail != null) {
+                byTail2[tail].orEmpty().forEach { e ->
+                    if (e.word.id != target.word.id && e.norm != target.norm && seen.add(e.word.id)) out.add(e)
+                }
+            }
+            return out
+        }
     }
 
     private val IPA = Regex("[ˈˌəɔɪʊʃʒθðŋæɑɜːɒʌɚɝ]")
@@ -270,5 +297,72 @@ object Confuse {
         var overlap = 0
         for (item in a) if (item in b) overlap += 1
         return 2.0 * overlap / (a.size + b.size)
+    }
+
+    fun isConfusableEntries(a: Pool.Entry, b: Pool.Entry): Boolean {
+        if (a.word.id == b.word.id || a.norm == b.norm) return false
+        if (!isValidWord(a.word.text) || !isValidWord(b.word.text)) return false
+        val lenA = a.norm.length
+        val lenB = b.norm.length
+        if (lenA < 3 || lenB < 3 || abs(lenA - lenB) > 2) return false
+        if (sameFamily(a.norm, b.norm) || isAmbiguous(a, b)) return false
+        val dl = damerauLevenshtein(a.norm, b.norm)
+        if (dl == 1) return true
+        if (dl == 2 && min(lenA, lenB) >= 4) {
+            return a.norm[0] == b.norm[0] || commonSuffix(a.norm, b.norm) >= 2
+        }
+        return false
+    }
+
+    fun areConfusable(a: Word, b: Word): Boolean {
+        if (a.id == b.id) return false
+        val entryA = Pool.Entry(a, normalizeWord(a.text), coreGloss(a.meaning), posUnits(a.pos))
+        val entryB = Pool.Entry(b, normalizeWord(b.text), coreGloss(b.meaning), posUnits(b.pos))
+        return isConfusableEntries(entryA, entryB)
+    }
+
+    fun hasConfusablePartner(word: Word, pool: Pool): Boolean =
+        pickConfusablePartners(word, pool, limit = 1).isNotEmpty()
+
+    fun pickConfusablePartners(target: Word, pool: Pool, limit: Int = 3): List<Word> {
+        if (limit <= 0) return emptyList()
+        val entry = pool.entryOf(target)
+            ?: Pool.Entry(target, normalizeWord(target.text), coreGloss(target.meaning), posUnits(target.pos))
+        if (entry.norm.length < 3 || !isValidEntry(entry)) return emptyList()
+        return pool.nearValidEntries(entry)
+            .asSequence()
+            .filter { isConfusableEntries(entry, it) }
+            .map { candidate ->
+                val dl = damerauLevenshtein(entry.norm, candidate.norm)
+                val ortho = orthoScore(entry, candidate)
+                Triple(candidate.word, dl, ortho)
+            }
+            .sortedWith(compareBy<Triple<Word, Int, Double>> { it.second }.thenByDescending { it.third }.thenBy { it.first.ord })
+            .take(limit)
+            .map { it.first }
+            .toList()
+    }
+
+    fun findConfusables(target: Word, candidates: List<Word>, limit: Int = 3): List<Word> {
+        if (limit <= 0) return emptyList()
+        val targetNorm = normalizeWord(target.text)
+        if (targetNorm.length < 3 || !isValidWord(target.text)) return emptyList()
+        val targetEntry = Pool.Entry(target, targetNorm, coreGloss(target.meaning), posUnits(target.pos))
+        return candidates
+            .asSequence()
+            .filter { it.id != target.id && abs(it.text.length - target.text.length) <= 3 }
+            .map { candidate ->
+                candidate to Pool.Entry(candidate, normalizeWord(candidate.text), coreGloss(candidate.meaning), posUnits(candidate.pos))
+            }
+            .filter { (_, entry) -> isConfusableEntries(targetEntry, entry) }
+            .map { (candidate, entry) ->
+                val dl = damerauLevenshtein(targetEntry.norm, entry.norm)
+                val ortho = orthoScore(targetEntry, entry)
+                Triple(candidate, dl, ortho)
+            }
+            .sortedWith(compareBy<Triple<Word, Int, Double>> { it.second }.thenByDescending { it.third }.thenBy { it.first.ord })
+            .take(limit)
+            .map { it.first }
+            .toList()
     }
 }

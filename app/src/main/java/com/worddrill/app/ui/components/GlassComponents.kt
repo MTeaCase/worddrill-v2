@@ -129,7 +129,7 @@ fun HeroGradientCard(
             .drawBehind {
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(Color.White.copy(alpha = 0.16f), Color.Transparent),
+                        colors = listOf(Color.White.copy(alpha = 0.11f), Color.Transparent),
                         center = Offset(size.width * 0.88f, size.height * 0.15f),
                         radius = size.maxDimension * 0.55f,
                     ),
@@ -137,7 +137,7 @@ fun HeroGradientCard(
                     radius = size.maxDimension * 0.55f,
                 )
             }
-            .border(1.dp, Color.White.copy(alpha = 0.22f), shape)
+            .border(1.dp, Color.White.copy(alpha = 0.16f), shape)
             .padding(20.dp),
     ) {
         Column(content = content)

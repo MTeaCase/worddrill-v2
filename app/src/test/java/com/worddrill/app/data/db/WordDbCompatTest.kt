@@ -62,10 +62,17 @@ class WordDbCompatTest {
         val csv = backupRepo.mistakesCsv(books[0].id, CsvFormat.REVIEW)
         assertTrue(csv.contains(w1.text))
 
+        bookRepo.setNote(w1.id, "词根助记：test")
+        val withNote = bookRepo.wordsByIds(longArrayOf(w1.id)).first()
+        assertEquals("词根助记：test", withNote.note)
+
         val json = backupRepo.exportBackupJson()
         assertTrue(json.contains("worddrill-backup"))
+        assertTrue(json.contains("词根助记：test"))
         val restored = backupRepo.replaceFromBackupJson(json)
         assertTrue(restored.contains("导入完成"))
+        val restoredNote = bookRepo.wordsByIds(longArrayOf(w1.id)).first().note
+        assertEquals("词根助记：test", restoredNote)
 
         val pack = reviewRepo.dailyPack(books[0].id, 20, 30, 10)
         assertEquals(20, pack.fresh.size)
