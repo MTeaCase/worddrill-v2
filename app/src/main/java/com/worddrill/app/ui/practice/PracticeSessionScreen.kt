@@ -594,7 +594,6 @@ fun PracticeSessionScreen(
                     }
                 }
             }
-        }
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
