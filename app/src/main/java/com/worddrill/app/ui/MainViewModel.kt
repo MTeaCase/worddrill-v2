@@ -49,6 +49,7 @@ class MainViewModel(
     private val bookRepo: WordBookRepository,
     private val reviewRepo: ReviewRepository,
     private val statsRepo: StatsRepository,
+    private val onRefreshWidgets: () -> Unit = {},
 ) : ViewModel() {
 
     val settings: StateFlow<SettingsSnapshot> = settingsStore.state.stateIn(
@@ -108,6 +109,7 @@ class MainViewModel(
                     libraryWords = words,
                 )
             }
+            onRefreshWidgets()
         }
     }
 
@@ -139,10 +141,12 @@ class MainViewModel(
 
     fun setThemeMode(mode: ThemeMode) {
         settingsStore.setThemeMode(mode)
+        onRefreshWidgets()
     }
 
     fun setColorPalette(preset: ColorSchemePreset) {
         settingsStore.setColorPalette(preset)
+        onRefreshWidgets()
     }
 
     fun setAccent(accent: Accent) {
@@ -170,6 +174,7 @@ class MainViewModel(
                 bookRepo = container.wordBookRepository,
                 reviewRepo = container.reviewRepository,
                 statsRepo = container.statsRepository,
+                onRefreshWidgets = container::refreshWidgets,
             ) as T
         }
     }

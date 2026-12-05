@@ -76,6 +76,7 @@ import com.worddrill.app.util.ReviewReminder
 import com.worddrill.app.util.TextFiles
 import com.worddrill.app.util.TtsPack
 import com.worddrill.app.util.Updater
+import com.worddrill.app.widget.WordDrillWidgetProvider
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -496,6 +497,22 @@ fun MineScreen(
                         trailingText = settings.themeMode.label,
                         showChevron = true,
                         onClick = { showThemeDialog = true },
+                    )
+                    SettingRowDivider()
+                    SettingRowItem(
+                        iconRes = R.drawable.ic_sparkle,
+                        iconTint = p.accent,
+                        iconBg = p.warmBg,
+                        title = "添加桌面小组件",
+                        subtitle = "2×2 透明磨砂 · 今日进度与闪卡",
+                        showChevron = true,
+                        onClick = {
+                            if (WordDrillWidgetProvider.requestPin(context)) {
+                                onNotice("已请求添加到桌面，请在系统弹窗确认")
+                            } else {
+                                onNotice("请长按桌面空白处 → 小组件 → 添加「今日进度与闪卡」")
+                            }
+                        },
                     )
                     SettingRowDivider()
                     SettingRowItem(

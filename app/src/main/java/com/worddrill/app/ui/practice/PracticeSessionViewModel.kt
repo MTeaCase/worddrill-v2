@@ -91,6 +91,7 @@ class PracticeSessionViewModel(
     private val statsRepo: StatsRepository,
     private val ttsManager: TtsManager,
     private val dispatchers: AppDispatchers,
+    private val onRefreshWidgets: () -> Unit = {},
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PracticeSessionUiState())
@@ -365,6 +366,7 @@ class PracticeSessionViewModel(
         }
         viewModelScope.launch {
             reviewRepo.recordAnswer(item.word.id, item.mode, remembered, elapsed)
+            onRefreshWidgets()
         }
         handleNext(queue.next(state.currentIndex))
     }
@@ -398,6 +400,7 @@ class PracticeSessionViewModel(
         val item = state.currentItem ?: return
         viewModelScope.launch {
             bookRepo.setKnown(item.word.id, true)
+            onRefreshWidgets()
             queue.removeAt(state.currentIndex)
             _uiState.update {
                 it.copy(snackMessage = "「${item.word.text}」已标记为掌握，不再抽取")
@@ -468,6 +471,7 @@ class PracticeSessionViewModel(
 
         viewModelScope.launch {
             reviewRepo.recordAnswer(item.word.id, item.mode, correct, elapsed)
+            onRefreshWidgets()
         }
     }
 
@@ -493,6 +497,7 @@ class PracticeSessionViewModel(
     private fun finishSession() {
         viewModelScope.launch {
             val unlocked = runCatching { statsRepo.checkAchievements() }.getOrDefault(emptyList())
+            onRefreshWidgets()
             _uiState.update {
                 it.copy(
                     preparingNext = false,
@@ -518,6 +523,7 @@ class PracticeSessionViewModel(
                 statsRepo = container.statsRepository,
                 ttsManager = container.ttsManager,
                 dispatchers = container.dispatchers,
+                onRefreshWidgets = container::refreshWidgets,
             ) as T
         }
     }

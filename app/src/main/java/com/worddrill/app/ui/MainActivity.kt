@@ -112,11 +112,14 @@ private object SubRoute {
 class MainActivity : ComponentActivity() {
 
     private var resumeMessage by mutableStateOf<String?>(null)
+    private var widgetActionSeq = 0
+    private var pendingWidgetAction by mutableStateOf<Pair<Int, String>?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as WordDrillApp
         val (startRoute, sharedText) = resolveLaunch(intent)
+        enqueueWidgetAction(intent)
 
         setContent {
             val vm: MainViewModel = viewModel(factory = MainViewModel.Factory(app.container))
@@ -153,12 +156,27 @@ class MainActivity : ComponentActivity() {
                     container = app.container,
                     startRoute = startRoute,
                     initialSharedText = sharedText,
+                    pendingWidgetAction = pendingWidgetAction,
+                    onConsumeWidgetAction = { pendingWidgetAction = null },
                     vm = vm,
                     state = state,
                     settings = settings,
                 )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        enqueueWidgetAction(intent)
+    }
+
+    private fun enqueueWidgetAction(intent: Intent?) {
+        val action = intent?.getStringExtra(EXTRA_WIDGET_ACTION)?.takeIf { it.isNotBlank() } ?: return
+        intent.removeExtra(EXTRA_WIDGET_ACTION)
+        widgetActionSeq += 1
+        pendingWidgetAction = widgetActionSeq to action
     }
 
     override fun onResume() {
@@ -199,6 +217,10 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_OPEN_REVIEW = "open_review"
         const val EXTRA_OPEN_ROUTE = "open_route"
+        const val EXTRA_WIDGET_ACTION = "widget_action"
+        const val WIDGET_ACTION_DAILY_PACK = "daily_pack"
+        const val WIDGET_ACTION_HOME = "home"
+        const val WIDGET_ACTION_FLASHCARD = "flashcard"
     }
 }
 
@@ -208,6 +230,8 @@ private fun WordDrillShell(
     container: AppContainer,
     startRoute: String,
     initialSharedText: String?,
+    pendingWidgetAction: Pair<Int, String>?,
+    onConsumeWidgetAction: () -> Unit,
     vm: MainViewModel,
     state: MainUiState,
     settings: com.worddrill.app.data.prefs.SettingsSnapshot,
@@ -219,6 +243,7 @@ private fun WordDrillShell(
     val p = WordDrillThemeTokens.palette
 
     var pendingLaunch by remember { mutableStateOf<PracticeLaunch?>(null) }
+    var pendingLaunchSeq by remember { mutableStateOf(0) }
     var updateInfo by remember { mutableStateOf<Updater.UpdateInfo?>(null) }
     var showInstallPermDialog by remember { mutableStateOf(false) }
 
@@ -252,10 +277,54 @@ private fun WordDrillShell(
         }
     }
 
-    fun launchPractice(launch: PracticeLaunch) {
+    fun launchPractice(launch: PracticeLaunch, resetToHomeFirst: Boolean = false) {
         pendingLaunch = launch
+        pendingLaunchSeq += 1
         navController.navigate(SubRoute.SESSION) {
+            if (resetToHomeFirst) {
+                popUpTo(MainTab.PRACTICE.route) { inclusive = false }
+            }
             launchSingleTop = true
+        }
+    }
+
+    LaunchedEffect(pendingWidgetAction, state.loading) {
+        val (_, action) = pendingWidgetAction ?: return@LaunchedEffect
+        if (state.loading) return@LaunchedEffect
+        onConsumeWidgetAction()
+        val targetBookId = state.selectedBook?.id ?: 1L
+        when (action) {
+            MainActivity.WIDGET_ACTION_DAILY_PACK -> {
+                if (!state.dailyPack.isEmpty) {
+                    launchPractice(
+                        PracticeLaunch.DailyPackLaunch(targetBookId, state.selectedMode),
+                        resetToHomeFirst = true,
+                    )
+                } else {
+                    navigateTab(MainTab.PRACTICE)
+                    vm.showNotice("今日学习包已完成")
+                }
+            }
+
+            MainActivity.WIDGET_ACTION_FLASHCARD -> {
+                val maxOrd = (state.selectedBook?.wordCount ?: 20).coerceAtLeast(1)
+                vm.selectMode(PracticeMode.FLASHCARD)
+                launchPractice(
+                    PracticeLaunch.Standard(
+                        bookId = targetBookId,
+                        mode = PracticeMode.FLASHCARD,
+                        count = 20,
+                        startOrd = 1,
+                        endOrd = maxOrd,
+                        allowRepeat = false,
+                    ),
+                    resetToHomeFirst = true,
+                )
+            }
+
+            MainActivity.WIDGET_ACTION_HOME -> {
+                navigateTab(MainTab.PRACTICE)
+            }
         }
     }
 
@@ -472,7 +541,7 @@ private fun WordDrillShell(
                             composable(SubRoute.SESSION) {
                                 val sessionVm: PracticeSessionViewModel =
                                     viewModel(factory = PracticeSessionViewModel.Factory(container))
-                                LaunchedEffect(pendingLaunch) {
+                                LaunchedEffect(pendingLaunchSeq) {
                                     pendingLaunch?.let { sessionVm.start(it) }
                                 }
                                 PracticeSessionScreen(
@@ -484,6 +553,7 @@ private fun WordDrillShell(
                                     onRetryWrong = { wrongIds ->
                                         val retry = PracticeLaunch.SpecificWords(wrongIds, state.selectedMode)
                                         pendingLaunch = retry
+                                        pendingLaunchSeq += 1
                                         sessionVm.start(retry)
                                     },
                                 )

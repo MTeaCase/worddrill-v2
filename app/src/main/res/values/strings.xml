@@ -386,4 +386,8 @@
     <string name="settings_hero_today">今日已练</string>
     <string name="settings_hero_unit">词</string>
     <string name="settings_hero_stats">连续 %1$d 天打卡 · 待复习 %2$d 词</string>
+
+    <!-- 2x2 桌面微件 -->
+    <string name="widget_name">今日进度与闪卡</string>
+    <string name="widget_description">透明磨砂风 2×2 微件：展示今日目标圆环进度、待复习词数与连续打卡天数，点击直达学习包或闪卡</string>
 </resources>

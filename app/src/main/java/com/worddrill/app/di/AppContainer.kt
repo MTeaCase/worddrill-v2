@@ -9,6 +9,7 @@ import com.worddrill.app.data.repo.StatsRepository
 import com.worddrill.app.data.repo.WordBookRepository
 import com.worddrill.app.util.AutoBackup
 import com.worddrill.app.util.TtsManager
+import com.worddrill.app.widget.WordDrillWidgetProvider
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,5 +50,9 @@ class AppContainer(context: Context) {
     }
     val ttsManager: TtsManager by lazy {
         TtsManager(appContext, settingsStore)
+    }
+
+    fun refreshWidgets() {
+        WordDrillWidgetProvider.refreshAll(appContext)
     }
 }
