@@ -8,11 +8,17 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -138,7 +144,10 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            WordDrillTheme(themeMode = settings.themeMode) {
+            WordDrillTheme(
+                themeMode = settings.themeMode,
+                colorPalette = settings.colorPalette,
+            ) {
                 WordDrillShell(
                     activity = this,
                     container = app.container,
@@ -304,7 +313,8 @@ private fun WordDrillShell(
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(innerPadding),
+                        .padding(innerPadding)
+                        .consumeWindowInsets(innerPadding),
                 ) {
                     if (isMainTab && useRail) {
                         NavigationRail(
@@ -346,12 +356,41 @@ private fun WordDrillShell(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.TopCenter,
                     ) {
+                        val mainTabRoutes = remember { MainTab.entries.map { it.route }.toSet() }
                         NavHost(
                             navController = navController,
                             startDestination = startRoute,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .widthIn(max = 840.dp),
+                            enterTransition = {
+                                if (targetState.destination.route in mainTabRoutes && initialState.destination.route in mainTabRoutes) {
+                                    fadeIn(tween(150))
+                                } else {
+                                    slideInHorizontally(tween(220)) { it / 8 } + fadeIn(tween(180))
+                                }
+                            },
+                            exitTransition = {
+                                if (targetState.destination.route in mainTabRoutes && initialState.destination.route in mainTabRoutes) {
+                                    fadeOut(tween(110))
+                                } else {
+                                    fadeOut(tween(160))
+                                }
+                            },
+                            popEnterTransition = {
+                                if (targetState.destination.route in mainTabRoutes && initialState.destination.route in mainTabRoutes) {
+                                    fadeIn(tween(150))
+                                } else {
+                                    fadeIn(tween(180))
+                                }
+                            },
+                            popExitTransition = {
+                                if (targetState.destination.route in mainTabRoutes && initialState.destination.route in mainTabRoutes) {
+                                    fadeOut(tween(110))
+                                } else {
+                                    slideOutHorizontally(tween(200)) { it / 8 } + fadeOut(tween(160))
+                                }
+                            },
                         ) {
                             composable(MainTab.PRACTICE.route) {
                                 PracticeScreen(
@@ -422,6 +461,7 @@ private fun WordDrillShell(
                                     settings = settings,
                                     onSetAccent = vm::setAccent,
                                     onSetTheme = vm::setThemeMode,
+                                    onSetColorPalette = vm::setColorPalette,
                                     onSetDailyGoal = vm::setDailyGoal,
                                     onRefreshAll = vm::refreshAll,
                                     onNotice = vm::showNotice,

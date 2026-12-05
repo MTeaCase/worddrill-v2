@@ -2,13 +2,16 @@ package com.worddrill.app.data.prefs
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.compose.runtime.Immutable
 import com.worddrill.app.BuildConfig
 import com.worddrill.app.domain.model.Accent
+import com.worddrill.app.domain.model.ColorSchemePreset
 import com.worddrill.app.domain.model.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+@Immutable
 data class SettingsSnapshot(
     val dailyGoal: Int = SettingsStore.DEFAULT_GOAL,
     val ttsEnabled: Boolean = true,
@@ -29,6 +32,7 @@ data class SettingsSnapshot(
     val varyDistractors: Boolean = true,
     val revealOptionMeanings: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val colorPalette: ColorSchemePreset = ColorSchemePreset.INDIGO_MIST,
     val autoBackupEnabled: Boolean = true,
     val backupIntervalHours: Int = SettingsStore.DEFAULT_BACKUP_INTERVAL,
     val backupKeepCount: Int = SettingsStore.DEFAULT_BACKUP_KEEP,
@@ -121,6 +125,10 @@ class SettingsStore(context: Context) {
         update { putString(KEY_THEME, mode.name) }
     }
 
+    fun setColorPalette(preset: ColorSchemePreset) {
+        update { putString(KEY_COLOR_PALETTE, preset.name) }
+    }
+
     fun setAutoBackupEnabled(enabled: Boolean) {
         update { putBoolean(KEY_AUTO_BACKUP, enabled) }
     }
@@ -148,6 +156,9 @@ class SettingsStore(context: Context) {
         val theme = prefs.getString(KEY_THEME, null)
             ?.let { raw -> runCatching { ThemeMode.valueOf(raw) }.getOrNull() }
             ?: ThemeMode.SYSTEM
+        val palette = prefs.getString(KEY_COLOR_PALETTE, null)
+            ?.let { raw -> runCatching { ColorSchemePreset.valueOf(raw) }.getOrNull() }
+            ?: ColorSchemePreset.INDIGO_MIST
         val parseUrl = prefs.getString(KEY_SMART_URL, null)?.takeIf { it.isNotBlank() }
             ?: BuildConfig.SMART_PARSE_URL
 
@@ -171,6 +182,7 @@ class SettingsStore(context: Context) {
             varyDistractors = prefs.getBoolean(KEY_VARY, true),
             revealOptionMeanings = prefs.getBoolean(KEY_REVEAL, false),
             themeMode = theme,
+            colorPalette = palette,
             autoBackupEnabled = prefs.getBoolean(KEY_AUTO_BACKUP, true),
             backupIntervalHours = prefs.getInt(KEY_BACKUP_INTERVAL, DEFAULT_BACKUP_INTERVAL)
                 .coerceIn(0, MAX_BACKUP_INTERVAL),
@@ -200,6 +212,7 @@ class SettingsStore(context: Context) {
         private const val KEY_VARY = "vary_distractors"
         private const val KEY_REVEAL = "reveal_option_meanings"
         private const val KEY_THEME = "theme_mode"
+        private const val KEY_COLOR_PALETTE = "color_palette"
         private const val KEY_AUTO_BACKUP = "auto_backup"
         private const val KEY_BACKUP_INTERVAL = "backup_interval_hours"
         private const val KEY_BACKUP_KEEP = "backup_keep"

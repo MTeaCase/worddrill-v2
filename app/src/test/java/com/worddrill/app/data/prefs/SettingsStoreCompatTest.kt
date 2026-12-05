@@ -3,6 +3,7 @@ package com.worddrill.app.data.prefs
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.worddrill.app.domain.model.Accent
+import com.worddrill.app.domain.model.ColorSchemePreset
 import com.worddrill.app.domain.model.ThemeMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -32,7 +33,11 @@ class SettingsStoreCompatTest {
         assertEquals(45, snap.dailyGoal)
         assertEquals(Accent.UK, snap.accent)
         assertEquals(ThemeMode.DARK, snap.themeMode)
+        assertEquals(ColorSchemePreset.INDIGO_MIST, snap.colorPalette)
         assertTrue(snap.offlineTtsEnabled)
         assertEquals(2L, snap.selectedBookId)
+
+        store.setColorPalette(ColorSchemePreset.CORAL_SUNSET)
+        assertEquals(ColorSchemePreset.CORAL_SUNSET, store.snapshot().colorPalette)
     }
 }

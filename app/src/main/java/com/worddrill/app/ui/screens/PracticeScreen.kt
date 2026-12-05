@@ -1,31 +1,42 @@
 package com.worddrill.app.ui.screens
 
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -64,6 +75,7 @@ import com.worddrill.app.ui.components.HeroGradientCard
 import com.worddrill.app.ui.components.PillBadge
 import com.worddrill.app.ui.components.PillChoiceChip
 import com.worddrill.app.ui.components.SectionHeader
+import com.worddrill.app.ui.components.pressScale
 import com.worddrill.app.ui.theme.WordDrillDimens
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
 import kotlin.math.ceil
@@ -94,10 +106,14 @@ fun PracticeScreen(
     val p = WordDrillThemeTokens.palette
     val rawProgress = (state.summary.todayAnswered.toFloat() / state.summary.dailyGoal.coerceAtLeast(1))
         .coerceIn(0f, 1f)
-    val animatedProgress by animateFloatAsState(targetValue = rawProgress, label = "dailyGoalRing")
+    val animatedProgress by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = rawProgress,
+        animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing),
+        label = "dailyGoalRing",
+    )
     val maxOrd = (state.selectedBook?.wordCount ?: 100).coerceAtLeast(1)
     var countText by remember { mutableStateOf("20") }
-    var customCountMode by remember { mutableStateOf(false) }
+    var showRangeDrawer by remember { mutableStateOf(false) }
     var startText by remember { mutableStateOf("") }
     var endText by remember { mutableStateOf("") }
     var allowRepeat by remember { mutableStateOf(false) }
@@ -109,261 +125,317 @@ fun PracticeScreen(
         }
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            start = WordDrillDimens.ScreenPadding,
-            end = WordDrillDimens.ScreenPadding,
-            top = 16.dp,
-            bottom = 28.dp,
-        ),
-        verticalArrangement = Arrangement.spacedBy(WordDrillDimens.CardGap),
+    val featuredModes = remember {
+        listOf(
+            PracticeMode.FLASHCARD,
+            PracticeMode.CONFUSABLE,
+            PracticeMode.EN_ZH,
+            PracticeMode.ZH_EN_SPELL,
+        )
+    }
+    var selectedGroup by remember {
+        mutableStateOf(
+            if (state.selectedMode in featuredModes) PracticeModeGroup.FEATURED
+            else PracticeModeGroup.ALL,
+        )
+    }
+    val visibleModes = remember(selectedGroup) {
+        when (selectedGroup) {
+            PracticeModeGroup.FEATURED -> featuredModes
+            PracticeModeGroup.CHOICE -> listOf(
+                PracticeMode.EN_ZH,
+                PracticeMode.ZH_EN,
+                PracticeMode.LISTEN_ZH,
+                PracticeMode.CONFUSABLE,
+            )
+            PracticeModeGroup.SPELL -> listOf(
+                PracticeMode.ZH_EN_SPELL,
+                PracticeMode.LISTEN_SPELL,
+                PracticeMode.EX_SPELL,
+                PracticeMode.FORM,
+            )
+            PracticeModeGroup.ALL -> PracticeMode.entries
+        }
+    }
+
+    val packCtaInteraction = remember { MutableInteractionSource() }
+    val startBtnInteraction = remember { MutableInteractionSource() }
+    val isBuiltin = state.selectedBook?.builtin != false
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(
+                start = WordDrillDimens.ScreenPadding,
+                end = WordDrillDimens.ScreenPadding,
+                top = 8.dp,
+                bottom = 20.dp,
+            ),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "单词练习",
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = p.textPrimary,
-                        letterSpacing = (-0.4).sp,
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(p.brand),
-                        )
-                        Text(
-                            text = state.selectedBook?.name ?: "核心词库",
-                            fontSize = 13.sp,
-                            color = p.textSecondary,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    }
-                }
-                PillBadge(
-                    text = "连续 ${state.summary.streak} 天",
-                    containerColor = p.warmBg,
-                    contentColor = p.accent,
-                    iconRes = R.drawable.ic_ach_streak7,
+        // 顶部标题行（紧凑布局，减少首屏占位）
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "单词练习",
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.textPrimary,
+                    letterSpacing = (-0.4).sp,
                 )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(p.brand),
+                    )
+                    Text(
+                        text = state.selectedBook?.name ?: "核心词库",
+                        fontSize = 12.5.sp,
+                        color = p.textSecondary,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
             }
+            PillBadge(
+                text = "连续 ${state.summary.streak} 天",
+                containerColor = p.warmBg,
+                contentColor = p.accent,
+                iconRes = R.drawable.ic_ach_streak7,
+            )
         }
 
         if (daysLeft > 0) {
             val remaining = (state.mastery.total - state.mastery.mastered).coerceAtLeast(0)
             val perDay = ceil(remaining.toDouble() / daysLeft).toInt().coerceAtLeast(1)
-            item {
-                GlassCard(
-                    cornerRadius = 18.dp,
-                    containerColor = p.glassCard,
-                    borderColor = p.glassStroke,
+            GlassCard(
+                cornerRadius = 16.dp,
+                containerColor = p.glassCard,
+                borderColor = p.glassStroke,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 11.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_event),
-                            contentDescription = null,
-                            tint = p.brand,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = "${settings.examName.ifBlank { "考试倒计时" }} · 还剩 $daysLeft 天 · 建议每日 $perDay 词",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = p.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    Icon(
+                        painter = painterResource(R.drawable.ic_event),
+                        contentDescription = null,
+                        tint = p.brand,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = "${settings.examName.ifBlank { "考试倒计时" }} · 还剩 $daysLeft 天 · 建议每日 $perDay 词",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = p.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
 
-        item {
-            HeroGradientCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+        // 紧凑型 Hero 卡片：保留完整数据与环形进度，高度压缩 ~35%
+        HeroGradientCard(contentPadding = 15.dp) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
+                    Text(
+                        text = "今日学习包",
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.heroText,
+                    )
+                    if (state.dailyPack.isEmpty) {
                         Text(
-                            text = "每日记忆引擎",
+                            text = "今天没有新词，也没有到期复习",
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
                             color = p.heroSub,
                         )
-                        Text(
-                            text = "今日学习包",
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = p.heroText,
-                        )
-                    }
-
-                    Spacer(Modifier.width(12.dp))
-                    Box(
-                        modifier = Modifier.size(72.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        val trackColor = Color.White.copy(alpha = 0.24f)
-                        val ringColor = p.heroText
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val strokeWidth = 6.dp.toPx()
-                            drawCircle(
-                                color = trackColor,
-                                style = Stroke(width = strokeWidth),
-                            )
-                            drawArc(
-                                color = ringColor,
-                                startAngle = -90f,
-                                sweepAngle = animatedProgress * 360f,
-                                useCenter = false,
-                                style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
-                            )
+                    } else {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CompactHeroTag("待复习 ${state.dailyPack.due.size}", p.heroText)
+                            CompactHeroTag("错题 ${state.dailyPack.mistakes.size}", p.heroText)
+                            CompactHeroTag("新词 ${state.dailyPack.fresh.size}", p.heroText)
                         }
-                        Text(
-                            text = "${state.summary.todayAnswered}/${state.summary.dailyGoal}",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = p.heroText,
-                        )
                     }
                 }
 
-                Spacer(Modifier.height(10.dp))
-                if (state.dailyPack.isEmpty) {
+                Spacer(Modifier.width(12.dp))
+                Box(
+                    modifier = Modifier.size(56.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val trackColor = Color.White.copy(alpha = 0.24f)
+                    val ringColor = p.heroText
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val strokeWidth = 5.dp.toPx()
+                        drawCircle(
+                            color = trackColor,
+                            style = Stroke(width = strokeWidth),
+                        )
+                        drawArc(
+                            color = ringColor,
+                            startAngle = -90f,
+                            sweepAngle = animatedProgress * 360f,
+                            useCenter = false,
+                            style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
+                        )
+                    }
                     Text(
-                        text = "今天没有新词，也没有到期复习",
-                        fontSize = 13.sp,
+                        text = "${state.summary.todayAnswered}/${state.summary.dailyGoal}",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.heroText,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = Color.White.copy(alpha = 0.16f), thickness = 1.dp)
+            Spacer(Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF5BD08E)),
+                    )
+                    Text(
+                        text = "已掌握 ${state.mastery.mastered} / ${state.mastery.total}",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
                         color = p.heroSub,
                     )
-                } else {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        PillBadge(
-                            text = "待复习 ${state.dailyPack.due.size}",
-                            containerColor = Color.White.copy(alpha = 0.18f),
-                            contentColor = p.heroText,
-                        )
-                        PillBadge(
-                            text = "错题 ${state.dailyPack.mistakes.size}",
-                            containerColor = Color.White.copy(alpha = 0.18f),
-                            contentColor = p.heroText,
-                        )
-                        PillBadge(
-                            text = "新词 ${state.dailyPack.fresh.size}",
-                            containerColor = Color.White.copy(alpha = 0.18f),
-                            contentColor = p.heroText,
-                        )
-                    }
                 }
-
-                Spacer(Modifier.height(14.dp))
-                HorizontalDivider(color = Color.White.copy(alpha = 0.18f), thickness = 1.dp)
-                Spacer(Modifier.height(12.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                Surface(
+                    onClick = onStartDailyPack,
+                    enabled = !state.dailyPack.isEmpty,
+                    interactionSource = packCtaInteraction,
+                    modifier = Modifier.pressScale(packCtaInteraction, 0.96f),
+                    shape = RoundedCornerShape(50),
+                    color = if (state.dailyPack.isEmpty) Color.White.copy(alpha = 0.35f) else Color.White,
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF5BD08E)),
-                        )
-                        Text(
-                            text = "已掌握 ${state.mastery.mastered} / ${state.mastery.total}",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = p.heroSub,
-                        )
-                    }
-                    Surface(
-                        onClick = onStartDailyPack,
-                        enabled = !state.dailyPack.isEmpty,
-                        shape = RoundedCornerShape(50),
-                        color = if (state.dailyPack.isEmpty) Color.White.copy(alpha = 0.35f) else Color.White,
-                    ) {
-                        Text(
-                            text = if (state.dailyPack.isEmpty) "今日已完成" else "开始学习包 (${state.dailyPack.total})",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (state.dailyPack.isEmpty) p.heroText else Color(0xFF18223C),
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
-                        )
-                    }
+                    Text(
+                        text = if (state.dailyPack.isEmpty) "今日已完成" else "开始学习包 (${state.dailyPack.total})",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (state.dailyPack.isEmpty) p.heroText else p.heroBg,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    )
                 }
             }
         }
 
         if (state.books.isNotEmpty()) {
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    state.books.forEach { book ->
-                        val selected = book.id == state.selectedBook?.id
-                        PillChoiceChip(
-                            selected = selected,
-                            label = "${book.name} · ${book.wordCount}",
-                            onClick = { onSelectBook(book) },
-                        )
-                    }
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(horizontal = 1.dp),
+            ) {
+                items(state.books, key = { it.id }) { book ->
+                    val selected = book.id == state.selectedBook?.id
+                    PillChoiceChip(
+                        selected = selected,
+                        label = "${book.name} · ${book.wordCount}",
+                        onClick = { onSelectBook(book) },
+                    )
                 }
             }
         }
 
-        item {
-            val isBuiltin = state.selectedBook?.builtin != false
-            val featuredModes = remember {
-                listOf(
-                    PracticeMode.FLASHCARD,
-                    PracticeMode.CONFUSABLE,
-                    PracticeMode.EN_ZH,
-                    PracticeMode.ZH_EN_SPELL,
-                )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionHeader(
+                title = "练习模式",
+                caption = "当前 · ${state.selectedMode.label}",
+                modifier = Modifier,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                PracticeModeGroup.entries.forEach { group ->
+                    val active = selectedGroup == group
+                    val label = if (group == PracticeModeGroup.ALL) {
+                        "${group.label}(${PracticeMode.entries.size})"
+                    } else {
+                        group.label
+                    }
+                    val pillBg by animateColorAsState(
+                        targetValue = if (active) p.textPrimary else p.glassCard,
+                        animationSpec = tween(180),
+                        label = "groupBg",
+                    )
+                    val pillFg by animateColorAsState(
+                        targetValue = if (active) p.surface else p.textSecondary,
+                        animationSpec = tween(180),
+                        label = "groupFg",
+                    )
+                    Surface(
+                        onClick = { selectedGroup = group },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(50),
+                        color = pillBg,
+                        border = BorderStroke(1.dp, if (active) p.textPrimary else p.glassStroke),
+                        shadowElevation = 0.dp,
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(vertical = 6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                color = pillFg,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
             }
-            var selectedGroup by remember {
-                mutableStateOf(
-                    if (state.selectedMode in featuredModes) PracticeModeGroup.FEATURED
-                    else PracticeModeGroup.ALL,
-                )
-            }
-            val visibleModes = remember(selectedGroup) {
-                when (selectedGroup) {
+
+            AnimatedContent(
+                targetState = selectedGroup,
+                transitionSpec = {
+                    (fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 16 })
+                        .togetherWith(fadeOut(tween(120)))
+                },
+                label = "modeGroupGrid",
+            ) { targetGroup ->
+                val modes = when (targetGroup) {
                     PracticeModeGroup.FEATURED -> featuredModes
                     PracticeModeGroup.CHOICE -> listOf(
                         PracticeMode.EN_ZH,
@@ -379,205 +451,92 @@ fun PracticeScreen(
                     )
                     PracticeModeGroup.ALL -> PracticeMode.entries
                 }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionHeader(
-                    title = "练习模式",
-                    caption = "当前 · ${state.selectedMode.label}",
-                    modifier = Modifier,
-                )
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    PracticeModeGroup.entries.forEach { group ->
-                        val active = selectedGroup == group
-                        val label = if (group == PracticeModeGroup.ALL) {
-                            "${group.label} (${PracticeMode.entries.size})"
-                        } else {
-                            group.label
-                        }
-                        Surface(
-                            onClick = { selectedGroup = group },
-                            shape = RoundedCornerShape(50),
-                            color = if (active) p.textPrimary else p.glassCard,
-                            border = BorderStroke(1.dp, if (active) p.textPrimary else p.glassStroke),
-                            shadowElevation = 0.dp,
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    modes.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(9.dp),
                         ) {
-                            Text(
-                                text = label,
-                                fontSize = 12.sp,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (active) p.surface else p.textSecondary,
-                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp),
-                            )
-                        }
-                    }
-                }
-
-                visibleModes.chunked(2).forEach { pair ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(IntrinsicSize.Max),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        pair.forEach { mode ->
-                            val selected = mode == state.selectedMode
-                            val noTts = mode.needsTts && !settings.ttsEnabled
-                            val noRich = !isBuiltin && (mode == PracticeMode.EX_SPELL || mode == PracticeMode.FORM)
-                            val disabled = noTts || noRich
-                            Surface(
-                                onClick = { onSelectMode(mode) },
-                                enabled = !disabled,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight(),
-                                shape = RoundedCornerShape(20.dp),
-                                color = if (selected) p.brandSoft else p.glassCard,
-                                border = BorderStroke(
-                                    width = if (selected) 1.5.dp else 1.dp,
-                                    color = if (selected) p.brand else p.glassStroke,
-                                ),
-                                shadowElevation = 0.dp,
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(36.dp)
-                                                .clip(RoundedCornerShape(11.dp))
-                                                .background(
-                                                    when {
-                                                        disabled -> p.surfaceVariant
-                                                        selected -> p.brand
-                                                        else -> p.surfaceVariant
-                                                    },
-                                                ),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(
-                                                painter = painterResource(modeIconRes(mode)),
-                                                contentDescription = null,
-                                                tint = when {
-                                                    disabled -> p.textHint
-                                                    selected -> Color.White
-                                                    else -> p.brand
-                                                },
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        }
-                                        if (selected) {
-                                            Icon(
-                                                painter = painterResource(R.drawable.ic_check_circle),
-                                                contentDescription = "已选中",
-                                                tint = p.brand,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        }
-                                    }
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            text = mode.label,
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (disabled) p.textHint else p.textPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            text = when {
-                                                noTts -> "需开启单词朗读"
-                                                noRich -> "自建词库暂不支持"
-                                                else -> mode.shortHint
-                                            },
-                                            fontSize = 11.5.sp,
-                                            color = p.textSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
+                            pair.forEach { mode ->
+                                ModeGridCard(
+                                    mode = mode,
+                                    selected = mode == state.selectedMode,
+                                    noTts = mode.needsTts && !settings.ttsEnabled,
+                                    noRich = !isBuiltin && (mode == PracticeMode.EX_SPELL || mode == PracticeMode.FORM),
+                                    onClick = { onSelectMode(mode) },
+                                    modifier = Modifier.weight(1f),
+                                )
                             }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }
         }
 
-        item {
-            Column {
-                SectionHeader(title = "题量与范围", caption = "词库共 $maxOrd 词")
-                GlassCard {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        val presets = listOf(10, 20, 30, 50)
-                        val currentCount = countText.toIntOrNull()
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            presets.forEach { preset ->
-                                val selected = !customCountMode && currentCount == preset
-                                PillChoiceChip(
-                                    selected = selected,
-                                    label = "$preset 词",
-                                    onClick = {
-                                        customCountMode = false
-                                        countText = preset.toString()
-                                    },
-                                )
-                            }
-                            PillChoiceChip(
-                                selected = customCountMode || currentCount !in presets,
-                                label = "自定义",
-                                onClick = { customCountMode = !customCountMode },
-                            )
-                        }
+        // 将题量与开始按钮紧贴模式区，一屏可触达“开始练习”
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val presets = listOf(10, 20, 30, 50)
+            val currentCount = countText.toIntOrNull()
+            val hasCustomFilter = currentCount !in presets ||
+                startText.isNotEmpty() || endText.isNotEmpty() || allowRepeat
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                presets.forEach { preset ->
+                    val selected = currentCount == preset
+                    CompactCountChip(
+                        selected = selected,
+                        label = "${preset}词",
+                        onClick = { countText = preset.toString() },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                CompactCountChip(
+                    selected = showRangeDrawer || hasCustomFilter,
+                    label = if (showRangeDrawer) "收起" else "范围",
+                    onClick = { showRangeDrawer = !showRangeDrawer },
+                    modifier = Modifier.weight(1f),
+                )
+            }
 
-                        AnimatedVisibility(visible = customCountMode || currentCount !in presets) {
-                            OutlinedTextField(
-                                value = countText,
-                                onValueChange = { countText = it.filter(Char::isDigit).take(3) },
-                                label = { Text("自定义每次题量 (1–200)") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(WordDrillDimens.RadiusSmall),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = p.surface,
-                                    unfocusedContainerColor = p.surfaceVariant.copy(alpha = 0.55f),
-                                    focusedBorderColor = p.brand,
-                                    unfocusedBorderColor = p.divider,
-                                ),
-                            )
-                        }
+            AnimatedVisibility(
+                visible = showRangeDrawer,
+                enter = expandVertically(tween(220)) + fadeIn(tween(180)),
+                exit = shrinkVertically(tween(180)) + fadeOut(tween(140)),
+            ) {
+                GlassCard(cornerRadius = 18.dp) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = countText,
+                            onValueChange = { countText = it.filter(Char::isDigit).take(3) },
+                            label = { Text("自定义每次题量 (1–200)") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(WordDrillDimens.RadiusSmall),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = p.surface,
+                                unfocusedContainerColor = p.surfaceVariant.copy(alpha = 0.55f),
+                                focusedBorderColor = p.brand,
+                                unfocusedBorderColor = p.divider,
+                            ),
+                        )
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             OutlinedTextField(
                                 value = startText,
                                 onValueChange = { startText = it.filter(Char::isDigit).take(5) },
-                                label = { Text("起始序号 (1)") },
+                                label = { Text("起始 (1)") },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.weight(1f),
@@ -593,7 +552,7 @@ fun PracticeScreen(
                             OutlinedTextField(
                                 value = endText,
                                 onValueChange = { endText = it.filter(Char::isDigit).take(5) },
-                                label = { Text("结束序号 ($maxOrd)") },
+                                label = { Text("结束 ($maxOrd)") },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.weight(1f),
@@ -615,13 +574,13 @@ fun PracticeScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "重复抽取练过的单词",
-                                    fontSize = 14.sp,
+                                    fontSize = 13.5.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = p.textPrimary,
                                 )
                                 Text(
-                                    text = "序号留空表示整本词库（1–$maxOrd）",
-                                    fontSize = 12.sp,
+                                    text = "留空表示整本词库（1–$maxOrd）",
+                                    fontSize = 11.5.sp,
                                     color = p.textSecondary,
                                 )
                             }
@@ -630,9 +589,7 @@ fun PracticeScreen(
                     }
                 }
             }
-        }
 
-        item {
             Button(
                 onClick = {
                     val count = (countText.toIntOrNull() ?: 20).coerceIn(1, 200)
@@ -640,17 +597,180 @@ fun PracticeScreen(
                     val e = (endText.toIntOrNull() ?: maxOrd).coerceIn(s, maxOrd)
                     onStartPractice(count, s, e, allowRepeat)
                 },
+                interactionSource = startBtnInteraction,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(54.dp),
-                shape = RoundedCornerShape(27.dp),
+                    .height(50.dp)
+                    .pressScale(startBtnInteraction, 0.975f),
+                shape = RoundedCornerShape(25.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = p.brand, contentColor = Color.White),
                 elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp),
             ) {
                 Text(
                     text = "开始练习 · ${state.selectedMode.label}",
-                    fontSize = 16.sp,
+                    fontSize = 15.5.sp,
                     fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactHeroTag(text: String, textColor: Color) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = Color.White.copy(alpha = 0.16f),
+    ) {
+        Text(
+            text = text,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            color = textColor,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+        )
+    }
+}
+
+@Composable
+private fun CompactCountChip(
+    selected: Boolean,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val p = WordDrillThemeTokens.palette
+    val bg by animateColorAsState(if (selected) p.brand else p.glassCard, tween(160), label = "cntBg")
+    val fg by animateColorAsState(if (selected) Color.White else p.textPrimary, tween(160), label = "cntFg")
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(50),
+        color = bg,
+        border = BorderStroke(1.dp, if (selected) p.brand else p.glassStroke),
+        shadowElevation = 0.dp,
+    ) {
+        Box(
+            modifier = Modifier.padding(vertical = 7.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = fg,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ModeGridCard(
+    mode: PracticeMode,
+    selected: Boolean,
+    noTts: Boolean,
+    noRich: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val p = WordDrillThemeTokens.palette
+    val disabled = noTts || noRich
+    val interaction = remember { MutableInteractionSource() }
+    val cardBg by animateColorAsState(
+        targetValue = if (selected) p.brandSoft else p.glassCard,
+        animationSpec = tween(180),
+        label = "modeCardBg",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) p.brand else p.glassStroke,
+        animationSpec = tween(180),
+        label = "modeBorder",
+    )
+    val iconBg by animateColorAsState(
+        targetValue = when {
+            disabled -> p.surfaceVariant
+            selected -> p.brand
+            else -> p.surfaceVariant
+        },
+        animationSpec = tween(180),
+        label = "modeIconBg",
+    )
+
+    Surface(
+        onClick = onClick,
+        enabled = !disabled,
+        interactionSource = interaction,
+        modifier = modifier
+            .height(90.dp)
+            .pressScale(interaction, 0.965f),
+        shape = RoundedCornerShape(18.dp),
+        color = cardBg,
+        border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor),
+        shadowElevation = 0.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(iconBg),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(modeIconRes(mode)),
+                        contentDescription = null,
+                        tint = when {
+                            disabled -> p.textHint
+                            selected -> Color.White
+                            else -> p.brand
+                        },
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                AnimatedVisibility(
+                    visible = selected,
+                    enter = scaleIn(tween(180)) + fadeIn(tween(160)),
+                    exit = scaleOut(tween(120)) + fadeOut(tween(120)),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_check_circle),
+                        contentDescription = "已选中",
+                        tint = p.brand,
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    text = mode.label,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (disabled) p.textHint else p.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = when {
+                        noTts -> "需开启单词朗读"
+                        noRich -> "自建词库暂不支持"
+                        else -> mode.shortHint
+                    },
+                    fontSize = 11.sp,
+                    color = p.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

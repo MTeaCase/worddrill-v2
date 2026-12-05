@@ -1,10 +1,15 @@
 package com.worddrill.app.ui.components
 
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -27,11 +32,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,7 +49,24 @@ import com.worddrill.app.R
 import com.worddrill.app.ui.theme.WordDrillDimens
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
 
-/** 沉浸式背景：冷→暖竖向渐变 + 右上冷蓝、左下琥珀两团光晕。 */
+/** 按下时轻微回弹缩放的微动效（仅作用于 RenderNode transform，不触发重新布局）。 */
+fun Modifier.pressScale(
+    interactionSource: MutableInteractionSource,
+    targetScale: Float = 0.972f,
+): Modifier = composed {
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) targetScale else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.8f),
+        label = "pressScale",
+    )
+    graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
+}
+
+/** 沉浸式背景：缓存竖向渐变与光晕 Shader，避免滚动重绘时重复分配 Brush。 */
 @Composable
 fun WordDrillBackdrop(
     modifier: Modifier = Modifier,
@@ -52,30 +76,29 @@ fun WordDrillBackdrop(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
+            .drawWithCache {
+                val bgBrush = Brush.verticalGradient(
                     colors = listOf(p.windowStart, p.windowCenter, p.windowEnd),
-                ),
-            )
-            .drawBehind {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(p.bloomCool, Color.Transparent),
-                        center = Offset(size.width * 0.92f, size.height * 0.08f),
-                        radius = size.maxDimension * 0.48f,
-                    ),
-                    center = Offset(size.width * 0.92f, size.height * 0.08f),
-                    radius = size.maxDimension * 0.48f,
                 )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(p.bloomWarm, Color.Transparent),
-                        center = Offset(size.width * 0.08f, size.height * 0.88f),
-                        radius = size.maxDimension * 0.44f,
-                    ),
-                    center = Offset(size.width * 0.08f, size.height * 0.88f),
-                    radius = size.maxDimension * 0.44f,
+                val coolCenter = Offset(size.width * 0.92f, size.height * 0.08f)
+                val coolRadius = size.maxDimension * 0.48f
+                val coolBrush = Brush.radialGradient(
+                    colors = listOf(p.bloomCool, Color.Transparent),
+                    center = coolCenter,
+                    radius = coolRadius,
                 )
+                val warmCenter = Offset(size.width * 0.08f, size.height * 0.88f)
+                val warmRadius = size.maxDimension * 0.44f
+                val warmBrush = Brush.radialGradient(
+                    colors = listOf(p.bloomWarm, Color.Transparent),
+                    center = warmCenter,
+                    radius = warmRadius,
+                )
+                onDrawBehind {
+                    drawRect(bgBrush)
+                    drawCircle(brush = coolBrush, center = coolCenter, radius = coolRadius)
+                    drawCircle(brush = warmBrush, center = warmCenter, radius = warmRadius)
+                }
             },
         content = content,
     )
@@ -111,6 +134,7 @@ fun GlassCard(
 @Composable
 fun HeroGradientCard(
     modifier: Modifier = Modifier,
+    contentPadding: Dp = 18.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val p = WordDrillThemeTokens.palette
@@ -119,26 +143,26 @@ fun HeroGradientCard(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(
-                Brush.linearGradient(
+            .drawWithCache {
+                val baseBrush = Brush.linearGradient(
                     colors = listOf(p.heroBg, p.heroBgDeep),
                     start = Offset.Zero,
-                    end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
-                ),
-            )
-            .drawBehind {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color.White.copy(alpha = 0.11f), Color.Transparent),
-                        center = Offset(size.width * 0.88f, size.height * 0.15f),
-                        radius = size.maxDimension * 0.55f,
-                    ),
-                    center = Offset(size.width * 0.88f, size.height * 0.15f),
-                    radius = size.maxDimension * 0.55f,
+                    end = Offset(size.width, size.height),
                 )
+                val sheenCenter = Offset(size.width * 0.88f, size.height * 0.15f)
+                val sheenRadius = size.maxDimension * 0.55f
+                val sheenBrush = Brush.radialGradient(
+                    colors = listOf(Color.White.copy(alpha = 0.12f), Color.Transparent),
+                    center = sheenCenter,
+                    radius = sheenRadius,
+                )
+                onDrawBehind {
+                    drawRect(baseBrush)
+                    drawCircle(brush = sheenBrush, center = sheenCenter, radius = sheenRadius)
+                }
             }
             .border(1.dp, Color.White.copy(alpha = 0.16f), shape)
-            .padding(20.dp),
+            .padding(contentPadding),
     ) {
         Column(content = content)
     }
@@ -277,7 +301,7 @@ fun SubScreenTopBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 10.dp, bottom = 8.dp),
+            .padding(top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {

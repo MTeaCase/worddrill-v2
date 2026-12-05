@@ -3,6 +3,7 @@ package com.worddrill.app.ui.theme
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import com.worddrill.app.domain.model.ColorSchemePreset
 
 @Immutable
 data class WordDrillPalette(
@@ -69,7 +70,7 @@ val LightWordDrillPalette = WordDrillPalette(
     mint = Color(0xFF167953),
     mintContainer = Color(0xFFE7F5EE),
     warmBg = Color(0xFFF7F1E6),
-    glassCard = Color(0xF5FFFFFF),
+    glassCard = Color(0xFFFFFFFF),
     glassDialog = Color(0xFCFFFFFF),
     glassStroke = Color(0xFFE4E9F2),
     windowStart = Color(0xFFF7F8FC),
@@ -111,9 +112,9 @@ val DarkWordDrillPalette = WordDrillPalette(
     mint = Color(0xFF56C78F),
     mintContainer = Color(0xFF152E23),
     warmBg = Color(0xFF312817),
-    glassCard = Color(0xDE161A24),
+    glassCard = Color(0xFF151924),
     glassDialog = Color(0xF5141822),
-    glassStroke = Color(0x1CFFFFFF),
+    glassStroke = Color(0x1EFFFFFF),
     windowStart = Color(0xFF0A0C12),
     windowCenter = Color(0xFF0D1018),
     windowEnd = Color(0xFF10131C),
@@ -130,5 +131,185 @@ val DarkWordDrillPalette = WordDrillPalette(
     heroSub = Color(0xFFC0CBEB),
     outline = Color(0xFF697287),
 )
+
+private val AzureLightPalette = LightWordDrillPalette.copy(
+    brand = Color(0xFF1668E3),
+    brandDark = Color(0xFF0C3678),
+    brandContainer = Color(0xFFDFEEFF),
+    brandSoft = Color(0xFFEEF5FF),
+    accent = Color(0xFFD97706),
+    star = Color(0xFFE08B12),
+    bg = Color(0xFFF3F8FF),
+    surfaceVariant = Color(0xFFECF3FC),
+    surfaceContainer = Color(0xFFF6FAFF),
+    divider = Color(0xFFE1EAF5),
+    glassStroke = Color(0xFFDCE7F5),
+    windowStart = Color(0xFFF5F9FF),
+    windowCenter = Color(0xFFEDF4FE),
+    windowEnd = Color(0xFFF7FAFF),
+    bloomCool = Color(0x261668E3),
+    bloomWarm = Color(0x1A06B6D4),
+    heroBg = Color(0xFF0F3D99),
+    heroBgDeep = Color(0xFF1E7BE8),
+    heroSub = Color(0xFFDCEBFF),
+)
+
+private val AzureDarkPalette = DarkWordDrillPalette.copy(
+    brand = Color(0xFF6BA6FF),
+    brandDark = Color(0xFFDCEBFF),
+    brandContainer = Color(0xFF172D52),
+    brandSoft = Color(0xFF11213D),
+    bg = Color(0xFF090E16),
+    surface = Color(0xFF121824),
+    surfaceVariant = Color(0xFF1B2434),
+    surfaceContainer = Color(0xFF161E2C),
+    glassCard = Color(0xFF121824),
+    glassDialog = Color(0xF5121824),
+    windowStart = Color(0xFF080C14),
+    windowCenter = Color(0xFF0B111D),
+    windowEnd = Color(0xFF0E1522),
+    bloomCool = Color(0x2E3B82F6),
+    bloomWarm = Color(0x1C06B6D4),
+    heroBg = Color(0xFF0F306B),
+    heroBgDeep = Color(0xFF1B53AD),
+    heroSub = Color(0xFFC2DAFF),
+)
+
+private val ForestLightPalette = LightWordDrillPalette.copy(
+    brand = Color(0xFF0D8266),
+    brandDark = Color(0xFF064234),
+    brandContainer = Color(0xFFDCF5EE),
+    brandSoft = Color(0xFFECF9F5),
+    accent = Color(0xFFC27816),
+    star = Color(0xFFCE841E),
+    bg = Color(0xFFF2F8F5),
+    surfaceVariant = Color(0xFFEAF3EF),
+    surfaceContainer = Color(0xFFF5FAF8),
+    divider = Color(0xFFDFECE6),
+    glassStroke = Color(0xFFDAE9E2),
+    windowStart = Color(0xFFF3FAF7),
+    windowCenter = Color(0xFFECF5F1),
+    windowEnd = Color(0xFFF7FAF9),
+    bloomCool = Color(0x220D8266),
+    bloomWarm = Color(0x1A10B981),
+    heroBg = Color(0xFF0C4036),
+    heroBgDeep = Color(0xFF15735E),
+    heroSub = Color(0xFFD5F2E9),
+)
+
+private val ForestDarkPalette = DarkWordDrillPalette.copy(
+    brand = Color(0xFF4CD4B0),
+    brandDark = Color(0xFFD6F7EE),
+    brandContainer = Color(0xFF13382F),
+    brandSoft = Color(0xFF0F2B24),
+    bg = Color(0xFF08100E),
+    surface = Color(0xFF111B18),
+    surfaceVariant = Color(0xFF1A2823),
+    surfaceContainer = Color(0xFF15221E),
+    glassCard = Color(0xFF111B18),
+    glassDialog = Color(0xF5111B18),
+    windowStart = Color(0xFF070E0C),
+    windowCenter = Color(0xFF0A1411),
+    windowEnd = Color(0xFF0D1915),
+    bloomCool = Color(0x2A10B981),
+    bloomWarm = Color(0x1814B8A6),
+    heroBg = Color(0xFF0C342C),
+    heroBgDeep = Color(0xFF155C4E),
+    heroSub = Color(0xFFBDEBE0),
+)
+
+private val CoralLightPalette = LightWordDrillPalette.copy(
+    brand = Color(0xFFD9522B),
+    brandDark = Color(0xFF6B210D),
+    brandContainer = Color(0xFFFFE6DE),
+    brandSoft = Color(0xFFFFF3EE),
+    accent = Color(0xFFC46D14),
+    star = Color(0xFFD97D16),
+    bg = Color(0xFFFDF6F3),
+    surfaceVariant = Color(0xFFFAEEE9),
+    surfaceContainer = Color(0xFFFFF9F6),
+    divider = Color(0xFFF2E2DC),
+    glassStroke = Color(0xFFF0DDD6),
+    windowStart = Color(0xFFFFF7F4),
+    windowCenter = Color(0xFFFCF0EB),
+    windowEnd = Color(0xFFFFF9F7),
+    bloomCool = Color(0x22D9522B),
+    bloomWarm = Color(0x1AF59E0B),
+    heroBg = Color(0xFF7D2418),
+    heroBgDeep = Color(0xFFD4522D),
+    heroSub = Color(0xFFFFE1D6),
+)
+
+private val CoralDarkPalette = DarkWordDrillPalette.copy(
+    brand = Color(0xFFFF8F6E),
+    brandDark = Color(0xFFFFE2D9),
+    brandContainer = Color(0xFF452018),
+    brandSoft = Color(0xFF331812),
+    bg = Color(0xFF120B0A),
+    surface = Color(0xFF1C1311),
+    surfaceVariant = Color(0xFF281C19),
+    surfaceContainer = Color(0xFF221714),
+    glassCard = Color(0xFF1C1311),
+    glassDialog = Color(0xF51C1311),
+    windowStart = Color(0xFF100A09),
+    windowCenter = Color(0xFF150D0B),
+    windowEnd = Color(0xFF1A110E),
+    bloomCool = Color(0x2CF97316),
+    bloomWarm = Color(0x1CEF4444),
+    heroBg = Color(0xFF5E1D15),
+    heroBgDeep = Color(0xFF9C3A21),
+    heroSub = Color(0xFFFFD5C9),
+)
+
+private val VioletLightPalette = LightWordDrillPalette.copy(
+    brand = Color(0xFF6644DC),
+    brandDark = Color(0xFF2C1873),
+    brandContainer = Color(0xFFEDE7FF),
+    brandSoft = Color(0xFFF5F2FF),
+    accent = Color(0xFFC2648A),
+    star = Color(0xFFD98A1C),
+    bg = Color(0xFFF6F4FC),
+    surfaceVariant = Color(0xFFEFEBF9),
+    surfaceContainer = Color(0xFFF9F7FE),
+    divider = Color(0xFFE6E0F4),
+    glassStroke = Color(0xFFE1DAF2),
+    windowStart = Color(0xFFF8F6FE),
+    windowCenter = Color(0xFFF0ECFB),
+    windowEnd = Color(0xFFF9F7FD),
+    bloomCool = Color(0x246644DC),
+    bloomWarm = Color(0x18EC4899),
+    heroBg = Color(0xFF2D1B6E),
+    heroBgDeep = Color(0xFF6340D4),
+    heroSub = Color(0xFFE4DCFF),
+)
+
+private val VioletDarkPalette = DarkWordDrillPalette.copy(
+    brand = Color(0xFFA992FF),
+    brandDark = Color(0xFFE6DFFF),
+    brandContainer = Color(0xFF2B2054),
+    brandSoft = Color(0xFF1F173E),
+    bg = Color(0xFF0C0A14),
+    surface = Color(0xFF151223),
+    surfaceVariant = Color(0xFF201C34),
+    surfaceContainer = Color(0xFF1A172B),
+    glassCard = Color(0xFF151223),
+    glassDialog = Color(0xF5151223),
+    windowStart = Color(0xFF0A0812),
+    windowCenter = Color(0xFF0E0B1A),
+    windowEnd = Color(0xFF120F21),
+    bloomCool = Color(0x2E8B5CF6),
+    bloomWarm = Color(0x1AEC4899),
+    heroBg = Color(0xFF251957),
+    heroBgDeep = Color(0xFF4B32A3),
+    heroSub = Color(0xFFD8CEFF),
+)
+
+fun paletteFor(preset: ColorSchemePreset, dark: Boolean): WordDrillPalette = when (preset) {
+    ColorSchemePreset.INDIGO_MIST -> if (dark) DarkWordDrillPalette else LightWordDrillPalette
+    ColorSchemePreset.AZURE_SKY -> if (dark) AzureDarkPalette else AzureLightPalette
+    ColorSchemePreset.FOREST_JADE -> if (dark) ForestDarkPalette else ForestLightPalette
+    ColorSchemePreset.CORAL_SUNSET -> if (dark) CoralDarkPalette else CoralLightPalette
+    ColorSchemePreset.VIOLET_AURORA -> if (dark) VioletDarkPalette else VioletLightPalette
+}
 
 val LocalWordDrillPalette = staticCompositionLocalOf { LightWordDrillPalette }

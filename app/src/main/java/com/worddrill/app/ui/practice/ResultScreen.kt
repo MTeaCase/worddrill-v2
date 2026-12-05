@@ -15,7 +15,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -31,7 +30,6 @@ import com.worddrill.app.ui.components.GlassCard
 import com.worddrill.app.ui.components.HeroGradientCard
 import com.worddrill.app.ui.components.PillBadge
 import com.worddrill.app.ui.components.SectionHeader
-import com.worddrill.app.ui.components.WordDrillBackdrop
 import com.worddrill.app.ui.theme.WordDrillDimens
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
 
@@ -49,15 +47,16 @@ fun ResultScreen(
     val accuracy = if (total == 0) 0 else correct * 100 / total
     val wrongRecords = records.filter { !it.correct }.distinctBy { it.wordId }
 
-    WordDrillBackdrop {
-        Scaffold(containerColor = Color.Transparent) { innerPadding ->
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-                contentPadding = PaddingValues(WordDrillDimens.ScreenPadding),
-                verticalArrangement = Arrangement.spacedBy(WordDrillDimens.CardGap),
-            ) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = WordDrillDimens.ScreenPadding,
+            end = WordDrillDimens.ScreenPadding,
+            top = 10.dp,
+            bottom = 24.dp,
+        ),
+        verticalArrangement = Arrangement.spacedBy(WordDrillDimens.CardGap),
+    ) {
                 item {
                     Text(
                         text = "练习结果",
@@ -153,16 +152,15 @@ fun ResultScreen(
                                 Text("重练错题", fontWeight = FontWeight.SemiBold)
                             }
                         }
-                        Button(
-                            onClick = onDone,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(52.dp),
-                            shape = RoundedCornerShape(26.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = p.brand, contentColor = Color.White),
-                        ) {
-                            Text("完成", fontWeight = FontWeight.SemiBold)
-                        }
+                    Button(
+                        onClick = onDone,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp),
+                        shape = RoundedCornerShape(26.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = p.brand, contentColor = Color.White),
+                    ) {
+                        Text("完成", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

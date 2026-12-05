@@ -13,7 +13,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,7 +24,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -35,7 +33,6 @@ import com.worddrill.app.ui.components.GlassCard
 import com.worddrill.app.ui.components.HeroGradientCard
 import com.worddrill.app.ui.components.PillBadge
 import com.worddrill.app.ui.components.SubScreenTopBar
-import com.worddrill.app.ui.components.WordDrillBackdrop
 import com.worddrill.app.ui.theme.WordDrillDimens
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
 
@@ -61,14 +58,11 @@ fun VocabTestScreen(
 
     val finished = sample.isNotEmpty() && index >= sample.size
 
-    WordDrillBackdrop {
-        Scaffold(containerColor = Color.Transparent) { innerPadding ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .padding(horizontal = WordDrillDimens.ScreenPadding),
-            ) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = WordDrillDimens.ScreenPadding),
+    ) {
                 SubScreenTopBar(title = "词汇量自测", onBack = onBack)
 
                 when {
@@ -175,7 +169,5 @@ fun VocabTestScreen(
                         }
                     }
                 }
-            }
-        }
     }
 }

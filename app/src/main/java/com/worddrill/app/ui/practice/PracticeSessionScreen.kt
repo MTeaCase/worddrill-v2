@@ -1,5 +1,7 @@
 package com.worddrill.app.ui.practice
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,7 +33,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -63,7 +64,6 @@ import com.worddrill.app.ui.components.ConfusableComparisonCard
 import com.worddrill.app.ui.components.FrostedCircleButton
 import com.worddrill.app.ui.components.GlassCard
 import com.worddrill.app.ui.components.PillBadge
-import com.worddrill.app.ui.components.WordDrillBackdrop
 import com.worddrill.app.ui.components.WordNoteBanner
 import com.worddrill.app.ui.components.WordNoteDialog
 import com.worddrill.app.ui.theme.WordDrillDimens
@@ -97,25 +97,20 @@ fun PracticeSessionScreen(
         return
     }
 
-    WordDrillBackdrop {
-        Scaffold(
-            containerColor = Color.Transparent,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-        ) { innerPadding ->
-            Column(
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding()
+                .padding(horizontal = WordDrillDimens.ScreenPadding),
+        ) {
+            Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .imePadding()
-                    .padding(horizontal = WordDrillDimens.ScreenPadding),
+                    .fillMaxWidth()
+                    .padding(top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 10.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
                     FrostedCircleButton(
                         iconRes = R.drawable.ic_arrow_back,
                         contentDescription = "返回",
@@ -146,10 +141,15 @@ fun PracticeSessionScreen(
                 }
 
                 if (state.totalPlanned > 0) {
-                    val progress = ((state.currentIndex + if (state.answered) 1 else 0).toFloat() /
+                    val targetProgress = ((state.currentIndex + if (state.answered) 1 else 0).toFloat() /
                         state.totalPlanned.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    val animatedProgress by animateFloatAsState(
+                        targetValue = targetProgress,
+                        animationSpec = tween(durationMillis = 260),
+                        label = "sessionProgress",
+                    )
                     LinearProgressIndicator(
-                        progress = { progress },
+                        progress = { animatedProgress },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(6.dp)
@@ -595,6 +595,12 @@ fun PracticeSessionScreen(
                 }
             }
         }
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = WordDrillDimens.ScreenPadding, vertical = 12.dp),
+        )
     }
 
     editingNoteWord?.let { w ->

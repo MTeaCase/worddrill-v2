@@ -1,5 +1,6 @@
 package com.worddrill.app.ui
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -11,6 +12,7 @@ import com.worddrill.app.data.repo.WordBookRepository
 import com.worddrill.app.di.AppContainer
 import com.worddrill.app.domain.model.Accent
 import com.worddrill.app.domain.model.Book
+import com.worddrill.app.domain.model.ColorSchemePreset
 import com.worddrill.app.domain.model.DailyPack
 import com.worddrill.app.domain.model.MasteryStats
 import com.worddrill.app.domain.model.PracticeMode
@@ -26,6 +28,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+@Immutable
 data class MainUiState(
     val loading: Boolean = true,
     val books: List<Book> = emptyList(),
@@ -136,6 +139,10 @@ class MainViewModel(
 
     fun setThemeMode(mode: ThemeMode) {
         settingsStore.setThemeMode(mode)
+    }
+
+    fun setColorPalette(preset: ColorSchemePreset) {
+        settingsStore.setColorPalette(preset)
     }
 
     fun setAccent(accent: Accent) {

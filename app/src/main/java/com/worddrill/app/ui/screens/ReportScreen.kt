@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,7 +40,6 @@ import com.worddrill.app.ui.components.GlassCard
 import com.worddrill.app.ui.components.HeroGradientCard
 import com.worddrill.app.ui.components.SectionHeader
 import com.worddrill.app.ui.components.SubScreenTopBar
-import com.worddrill.app.ui.components.WordDrillBackdrop
 import com.worddrill.app.ui.theme.WordDrillDimens
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
 import com.worddrill.app.util.ShareCard
@@ -72,15 +70,16 @@ fun ReportScreen(
         topWrong = container.statsRepository.topWrongWords(bookId, 6)
     }
 
-    WordDrillBackdrop {
-        Scaffold(containerColor = Color.Transparent) { innerPadding ->
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-                contentPadding = PaddingValues(WordDrillDimens.ScreenPadding),
-                verticalArrangement = Arrangement.spacedBy(WordDrillDimens.CardGap),
-            ) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = WordDrillDimens.ScreenPadding,
+            end = WordDrillDimens.ScreenPadding,
+            top = 6.dp,
+            bottom = 24.dp,
+        ),
+        verticalArrangement = Arrangement.spacedBy(WordDrillDimens.CardGap),
+    ) {
                 item {
                     SubScreenTopBar(title = "学习报告", onBack = onBack)
                 }
@@ -238,8 +237,6 @@ fun ReportScreen(
                         Text("分享打卡图")
                     }
                 }
-            }
-        }
     }
 }
 

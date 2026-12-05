@@ -20,7 +20,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,7 +31,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -47,7 +45,6 @@ import com.worddrill.app.domain.parser.VocabMarkdownParser
 import com.worddrill.app.ui.components.GlassCard
 import com.worddrill.app.ui.components.PillChoiceChip
 import com.worddrill.app.ui.components.SubScreenTopBar
-import com.worddrill.app.ui.components.WordDrillBackdrop
 import com.worddrill.app.ui.theme.WordDrillDimens
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
 import com.worddrill.app.util.SmartParser
@@ -105,16 +102,18 @@ fun ImportScreen(
 
     val promptText = context.getString(R.string.import_prompt_text)
 
-    WordDrillBackdrop {
-        Scaffold(containerColor = Color.Transparent) { innerPadding ->
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .imePadding(),
-                contentPadding = PaddingValues(WordDrillDimens.ScreenPadding),
-                verticalArrangement = Arrangement.spacedBy(WordDrillDimens.CardGap),
-            ) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .imePadding(),
+        contentPadding = PaddingValues(
+            start = WordDrillDimens.ScreenPadding,
+            end = WordDrillDimens.ScreenPadding,
+            top = 6.dp,
+            bottom = 24.dp,
+        ),
+        verticalArrangement = Arrangement.spacedBy(WordDrillDimens.CardGap),
+    ) {
                 item {
                     SubScreenTopBar(title = "导入词汇表", onBack = onBack)
                 }
@@ -278,8 +277,6 @@ fun ImportScreen(
                         Text("保存导入 (${parsedEntries.size})")
                     }
                 }
-            }
-        }
     }
 
     if (showAiConfirm) {

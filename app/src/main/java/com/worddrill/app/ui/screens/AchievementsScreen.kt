@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -24,7 +23,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,7 +34,6 @@ import com.worddrill.app.ui.components.GlassCard
 import com.worddrill.app.ui.components.HeroGradientCard
 import com.worddrill.app.ui.components.PillBadge
 import com.worddrill.app.ui.components.SubScreenTopBar
-import com.worddrill.app.ui.components.WordDrillBackdrop
 import com.worddrill.app.ui.theme.WordDrillDimens
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
 import java.text.SimpleDateFormat
@@ -61,15 +58,16 @@ fun AchievementsScreen(
     val unlockedCount = items.count { it.second > 0L }
     val fmt = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
 
-    WordDrillBackdrop {
-        Scaffold(containerColor = Color.Transparent) { innerPadding ->
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-                contentPadding = PaddingValues(WordDrillDimens.ScreenPadding),
-                verticalArrangement = Arrangement.spacedBy(WordDrillDimens.CardGap),
-            ) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = WordDrillDimens.ScreenPadding,
+            end = WordDrillDimens.ScreenPadding,
+            top = 6.dp,
+            bottom = 24.dp,
+        ),
+        verticalArrangement = Arrangement.spacedBy(WordDrillDimens.CardGap),
+    ) {
                 item {
                     SubScreenTopBar(title = "成就徽章", onBack = onBack)
                 }
@@ -122,17 +120,15 @@ fun AchievementsScreen(
                                     contentColor = if (unlocked) p.correct else p.textSecondary,
                                 )
                             }
-                            LinearProgressIndicator(
-                                progress = { progress },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(6.dp)
-                                    .clip(RoundedCornerShape(3.dp)),
-                                color = if (unlocked) p.correct else p.brand,
-                                trackColor = p.surfaceVariant,
-                            )
-                        }
-                    }
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp)),
+                        color = if (unlocked) p.correct else p.brand,
+                        trackColor = p.surfaceVariant,
+                    )
                 }
             }
         }

@@ -5,7 +5,11 @@ import android.content.Intent
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,13 +18,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,7 +44,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -44,6 +59,7 @@ import com.worddrill.app.data.prefs.SettingsSnapshot
 import com.worddrill.app.data.prefs.SettingsStore
 import com.worddrill.app.di.AppContainer
 import com.worddrill.app.domain.model.Accent
+import com.worddrill.app.domain.model.ColorSchemePreset
 import com.worddrill.app.domain.model.ThemeMode
 import com.worddrill.app.ui.MainUiState
 import com.worddrill.app.ui.components.GlassCard
@@ -54,6 +70,7 @@ import com.worddrill.app.ui.components.SettingRowDivider
 import com.worddrill.app.ui.components.SettingRowItem
 import com.worddrill.app.ui.theme.WordDrillDimens
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
+import com.worddrill.app.ui.theme.paletteFor
 import com.worddrill.app.util.AboutConfig
 import com.worddrill.app.util.ReviewReminder
 import com.worddrill.app.util.TextFiles
@@ -65,6 +82,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MineScreen(
     container: AppContainer,
@@ -72,6 +90,7 @@ fun MineScreen(
     settings: SettingsSnapshot,
     onSetAccent: (Accent) -> Unit,
     onSetTheme: (ThemeMode) -> Unit,
+    onSetColorPalette: (ColorSchemePreset) -> Unit,
     onSetDailyGoal: (Int) -> Unit,
     onRefreshAll: () -> Unit,
     onNotice: (String) -> Unit,
@@ -82,6 +101,7 @@ fun MineScreen(
     val scope = rememberCoroutineScope()
 
     var showThemeDialog by remember { mutableStateOf(false) }
+    var showPaletteSheet by remember { mutableStateOf(false) }
     var showGoalDialog by remember { mutableStateOf(false) }
     var showQuotaDialog by remember { mutableStateOf(false) }
     var showExamDialog by remember { mutableStateOf(false) }
@@ -457,9 +477,22 @@ fun MineScreen(
                 GlassCard {
                     SettingRowItem(
                         iconRes = R.drawable.ic_palette,
+                        iconTint = p.brand,
+                        iconBg = p.brandContainer,
+                        title = "配色方案",
+                        subtitle = settings.colorPalette.subtitle,
+                        trailingText = settings.colorPalette.label,
+                        trailingBadgeBg = p.brandSoft,
+                        trailingBadgeColor = p.brand,
+                        showChevron = true,
+                        onClick = { showPaletteSheet = true },
+                    )
+                    SettingRowDivider()
+                    SettingRowItem(
+                        iconRes = R.drawable.ic_palette,
                         iconTint = p.violet,
                         iconBg = p.violetContainer,
-                        title = "主题外观",
+                        title = "深浅外观",
                         trailingText = settings.themeMode.label,
                         showChevron = true,
                         onClick = { showThemeDialog = true },
@@ -547,6 +580,108 @@ fun MineScreen(
             onStateChanged = { ttsPackLabel = TtsPack.label(context, ttsNewest) },
             onNotice = onNotice,
         )
+    }
+
+    if (showPaletteSheet) {
+        val isDark = when (settings.themeMode) {
+            ThemeMode.SYSTEM -> isSystemInDarkTheme()
+            ThemeMode.LIGHT -> false
+            ThemeMode.DARK -> true
+        }
+        ModalBottomSheet(
+            onDismissRequest = { showPaletteSheet = false },
+            containerColor = p.surface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column {
+                        Text(
+                            text = "配色方案",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.textPrimary,
+                        )
+                        Text(
+                            text = "切换实时预览，明暗模式均已适配",
+                            fontSize = 12.sp,
+                            color = p.textSecondary,
+                        )
+                    }
+                }
+
+                ColorSchemePreset.entries.forEach { preset ->
+                    val selected = preset == settings.colorPalette
+                    val preview = paletteFor(preset, isDark)
+                    Surface(
+                        onClick = { onSetColorPalette(preset) },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (selected) preview.brandSoft else p.surfaceContainer,
+                        border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) preview.brand else p.divider),
+                        shadowElevation = 0.dp,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 48.dp, height = 34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        Brush.linearGradient(
+                                            colors = listOf(preview.heroBg, preview.heroBgDeep),
+                                        ),
+                                    ),
+                                contentAlignment = Alignment.BottomEnd,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(4.dp)
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(preview.brand),
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = preset.label,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = p.textPrimary,
+                                )
+                                Text(
+                                    text = preset.subtitle,
+                                    fontSize = 12.sp,
+                                    color = p.textSecondary,
+                                )
+                            }
+                            if (selected) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_check_circle),
+                                    contentDescription = "已选中",
+                                    tint = preview.brand,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     if (showThemeDialog) {
