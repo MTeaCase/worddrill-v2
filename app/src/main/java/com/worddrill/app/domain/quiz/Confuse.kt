@@ -299,26 +299,32 @@ object Confuse {
         return 2.0 * overlap / (a.size + b.size)
     }
 
-    fun isConfusableEntries(a: Pool.Entry, b: Pool.Entry): Boolean {
-        if (a.word.id == b.word.id || a.norm == b.norm) return false
-        if (!isValidWord(a.word.text) || !isValidWord(b.word.text)) return false
-        val lenA = a.norm.length
-        val lenB = b.norm.length
+    private fun isOrthographicallyConfusable(normA: String, normB: String): Boolean {
+        val lenA = normA.length
+        val lenB = normB.length
         if (lenA < 3 || lenB < 3 || abs(lenA - lenB) > 2) return false
-        if (sameFamily(a.norm, b.norm) || isAmbiguous(a, b)) return false
-        val dl = damerauLevenshtein(a.norm, b.norm)
+        if (sameFamily(normA, normB)) return false
+        val dl = damerauLevenshtein(normA, normB)
         if (dl == 1) return true
         if (dl == 2 && min(lenA, lenB) >= 4) {
-            return a.norm[0] == b.norm[0] || commonSuffix(a.norm, b.norm) >= 2
+            return normA[0] == normB[0] || commonSuffix(normA, normB) >= 2
         }
         return false
     }
 
+    fun isConfusableEntries(a: Pool.Entry, b: Pool.Entry): Boolean {
+        if (a.word.id == b.word.id || a.norm == b.norm) return false
+        if (!isValidWord(a.word.text) || !isValidWord(b.word.text)) return false
+        if (!isOrthographicallyConfusable(a.norm, b.norm)) return false
+        return !isAmbiguous(a, b)
+    }
+
     fun areConfusable(a: Word, b: Word): Boolean {
         if (a.id == b.id) return false
-        val entryA = Pool.Entry(a, normalizeWord(a.text), coreGloss(a.meaning), posUnits(a.pos))
-        val entryB = Pool.Entry(b, normalizeWord(b.text), coreGloss(b.meaning), posUnits(b.pos))
-        return isConfusableEntries(entryA, entryB)
+        val normA = normalizeWord(a.text)
+        val normB = normalizeWord(b.text)
+        if (normA == normB || !isValidWord(a.text) || !isValidWord(b.text)) return false
+        return isOrthographicallyConfusable(normA, normB)
     }
 
     fun hasConfusablePartner(word: Word, pool: Pool): Boolean =
@@ -354,9 +360,13 @@ object Confuse {
             .map { candidate ->
                 candidate to Pool.Entry(candidate, normalizeWord(candidate.text), coreGloss(candidate.meaning), posUnits(candidate.pos))
             }
-            .filter { (_, entry) -> isConfusableEntries(targetEntry, entry) }
+            .filter { (_, entry) ->
+                entry.norm != targetNorm &&
+                    isValidWord(entry.word.text) &&
+                    isOrthographicallyConfusable(targetNorm, entry.norm)
+            }
             .map { (candidate, entry) ->
-                val dl = damerauLevenshtein(targetEntry.norm, entry.norm)
+                val dl = damerauLevenshtein(targetNorm, entry.norm)
                 val ortho = orthoScore(targetEntry, entry)
                 Triple(candidate, dl, ortho)
             }
