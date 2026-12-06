@@ -16,12 +16,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.worddrill.app.ui.components.AppConfirmSheet
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -281,40 +281,29 @@ fun ImportScreen(
 
     if (showAiConfirm) {
         val urls = container.settingsStore.smartParseUrls()
-        AlertDialog(
-            onDismissRequest = { showAiConfirm = false },
-            title = { Text("AI 智能解析") },
-            text = {
-                Text(
-                    "内容将发送至 AI 服务整理为标准三字段格式，仅用于本次转换，不保存在服务器。\n\n服务：${urls.firstOrNull() ?: "未配置"}",
-                    fontSize = 13.sp,
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showAiConfirm = false
-                        aiParsing = true
-                        aiProgressText = "正在整理…"
-                        scope.launch {
-                            runCatching {
-                                SmartParser.request(urls, rawText) { done, total ->
-                                    aiProgressText = "整理 $done/$total"
-                                }
-                            }.onSuccess { result ->
-                                rawText = result.markdown
-                                parsedEntries = VocabMarkdownParser.parse(result.markdown)
-                                onNotice("已整理 ${parsedEntries.size} 条，核对后保存导入")
-                            }.onFailure { err ->
-                                onNotice("AI 解析失败：${err.message}")
-                            }
-                            aiParsing = false
+        AppConfirmSheet(
+            title = "AI 智能解析",
+            message = "内容将发送至 AI 服务整理为标准三字段格式，仅用于本次转换，不保存在服务器。\n\n服务：${urls.firstOrNull() ?: "未配置"}",
+            confirmLabel = "开始整理",
+            onDismiss = { showAiConfirm = false },
+            onConfirm = {
+                showAiConfirm = false
+                aiParsing = true
+                aiProgressText = "正在整理…"
+                scope.launch {
+                    runCatching {
+                        SmartParser.request(urls, rawText) { done, total ->
+                            aiProgressText = "整理 $done/$total"
                         }
-                    },
-                ) { Text("开始整理") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAiConfirm = false }) { Text("取消") }
+                    }.onSuccess { result ->
+                        rawText = result.markdown
+                        parsedEntries = VocabMarkdownParser.parse(result.markdown)
+                        onNotice("已整理 ${parsedEntries.size} 条，核对后保存导入")
+                    }.onFailure { err ->
+                        onNotice("AI 解析失败：${err.message}")
+                    }
+                    aiParsing = false
+                }
             },
         )
     }

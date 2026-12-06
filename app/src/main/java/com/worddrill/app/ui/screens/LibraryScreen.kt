@@ -1,5 +1,6 @@
 package com.worddrill.app.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -19,12 +20,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -54,11 +52,15 @@ import com.worddrill.app.domain.model.Book
 import com.worddrill.app.domain.model.Word
 import com.worddrill.app.domain.text.Pos
 import com.worddrill.app.ui.MainUiState
+import com.worddrill.app.ui.components.AppBottomSheet
+import com.worddrill.app.ui.components.AppConfirmSheet
 import com.worddrill.app.ui.components.ConfusableComparisonCard
 import com.worddrill.app.ui.components.FrostedCircleButton
 import com.worddrill.app.ui.components.GlassCard
 import com.worddrill.app.ui.components.PillBadge
 import com.worddrill.app.ui.components.PillChoiceChip
+import com.worddrill.app.ui.components.SheetActionRow
+import com.worddrill.app.ui.components.SheetOptionCard
 import com.worddrill.app.ui.components.WordNoteBanner
 import com.worddrill.app.ui.components.WordNoteDialog
 import com.worddrill.app.ui.theme.WordDrillDimens
@@ -67,7 +69,6 @@ import com.worddrill.app.util.ApkDownloader
 import com.worddrill.app.util.ExampleClient
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
     container: AppContainer,
@@ -77,6 +78,7 @@ fun LibraryScreen(
     onSearchChange: (String) -> Unit,
     onToggleStar: (Word) -> Unit,
     onOpenImport: () -> Unit,
+    onOpenCustomQuiz: () -> Unit,
     onPracticeWord: (Long) -> Unit,
     onRefreshAll: () -> Unit,
     onNotice: (String) -> Unit,
@@ -131,7 +133,36 @@ fun LibraryScreen(
                 color = p.textPrimary,
                 letterSpacing = (-0.4).sp,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    onClick = onOpenCustomQuiz,
+                    shape = RoundedCornerShape(50),
+                    color = p.brandSoft,
+                    border = BorderStroke(1.dp, p.brand.copy(alpha = 0.35f)),
+                    shadowElevation = 0.dp,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_tune),
+                            contentDescription = "筛选组卷",
+                            tint = p.brand,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Text(
+                            text = "组卷",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.brand,
+                        )
+                    }
+                }
                 FrostedCircleButton(
                     iconRes = R.drawable.ic_filter,
                     contentDescription = "筛选",
@@ -365,12 +396,11 @@ fun LibraryScreen(
     }
 
     detailWord?.let { w ->
-        ModalBottomSheet(onDismissRequest = { detailWord = null }) {
+        AppBottomSheet(onDismissRequest = { detailWord = null }) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(
@@ -534,79 +564,87 @@ fun LibraryScreen(
     }
 
     if (showFilterSheet) {
-        ModalBottomSheet(onDismissRequest = { showFilterSheet = false }) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("筛选词表", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = p.textPrimary)
-                    if (filterActive) {
-                        TextButton(onClick = { selectedPos = ""; selectedLetter = "" }) {
-                            Text("重置")
-                        }
+        AppBottomSheet(
+            onDismissRequest = { showFilterSheet = false },
+            title = "筛选词表",
+            subtitle = "按词性与首字母快速缩小范围",
+            trailingHeader = if (filterActive) {
+                {
+                    TextButton(onClick = { selectedPos = ""; selectedLetter = "" }) {
+                        Text("重置", color = p.brand, fontWeight = FontWeight.SemiBold)
                     }
                 }
-                Text("词性", fontSize = 13.sp, color = p.textSecondary)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    listOf("" to "全部", "n" to "名词", "v" to "动词", "adj" to "形容词", "adv" to "副词", "prep" to "介词")
-                        .forEach { (key, label) ->
-                            PillChoiceChip(
-                                selected = selectedPos == key,
-                                label = label,
-                                onClick = { selectedPos = key },
-                            )
-                        }
-                }
-                Text("首字母", fontSize = 13.sp, color = p.textSecondary)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    PillChoiceChip(
-                        selected = selectedLetter == "",
-                        label = "全部",
-                        onClick = { selectedLetter = "" },
-                    )
-                    ('A'..'Z').forEach { ch ->
-                        val s = ch.toString()
+            } else {
+                null
+            },
+        ) {
+            Text("词性", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = p.textSecondary)
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf("" to "全部", "n" to "名词", "v" to "动词", "adj" to "形容词", "adv" to "副词", "prep" to "介词")
+                    .forEach { (key, label) ->
                         PillChoiceChip(
-                            selected = selectedLetter == s,
-                            label = s,
-                            onClick = { selectedLetter = s },
+                            selected = selectedPos == key,
+                            label = label,
+                            onClick = { selectedPos = key },
                         )
                     }
-                }
-                Spacer(Modifier.height(16.dp))
             }
+            Text("首字母", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = p.textSecondary)
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                PillChoiceChip(
+                    selected = selectedLetter == "",
+                    label = "全部",
+                    onClick = { selectedLetter = "" },
+                )
+                ('A'..'Z').forEach { ch ->
+                    val s = ch.toString()
+                    PillChoiceChip(
+                        selected = selectedLetter == s,
+                        label = s,
+                        onClick = { selectedLetter = s },
+                    )
+                }
+            }
+            SheetActionRow(
+                dismissLabel = null,
+                onDismiss = null,
+                confirmLabel = "完成",
+                onConfirm = { showFilterSheet = false },
+            )
         }
     }
 
     if (showManageDialog) {
-        AlertDialog(
+        AppBottomSheet(
             onDismissRequest = { showManageDialog = false },
-            title = { Text("词库管理") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (storageLabel.isNotBlank()) {
-                        Text("已用 $storageLabel · 数据保存在本机", fontSize = 12.sp, color = p.textSecondary)
-                    }
-                    state.books.forEach { b ->
+            title = "词库管理",
+            subtitle = if (storageLabel.isNotBlank()) "已用 $storageLabel · 数据保存在本机" else "管理内置与本地导入词库",
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                state.books.forEach { b ->
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        color = p.surfaceContainer,
+                        border = BorderStroke(1.dp, p.divider),
+                    ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("${b.name} (${b.wordCount})", fontSize = 13.sp, modifier = Modifier.weight(1f))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(b.name, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = p.textPrimary)
+                                Text("共 ${b.wordCount} 词", fontSize = 12.sp, color = p.textSecondary)
+                            }
                             if (!b.builtin) {
                                 TextButton(
                                     onClick = {
@@ -615,45 +653,49 @@ fun LibraryScreen(
                                             onRefreshAll()
                                         }
                                     },
-                                ) { Text("删除", color = p.wrong) }
+                                ) { Text("删除", color = p.wrong, fontWeight = FontWeight.SemiBold) }
                             } else {
-                                Text("内置", fontSize = 11.sp, color = p.textHint)
+                                PillBadge(
+                                    text = "内置",
+                                    containerColor = p.brandSoft,
+                                    contentColor = p.brand,
+                                )
                             }
                         }
                     }
-                    TextButton(
-                        onClick = {
-                            showManageDialog = false
-                            showRedeployConfirm = true
-                        },
-                    ) { Text("重新部署内置词库") }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showManageDialog = false }) { Text("关闭") }
-            },
-        )
+            }
+            SheetOptionCard(
+                title = "重新部署内置词库",
+                subtitle = "按最新词表重建高中 / 四级词库，保留已有学习记录",
+                selected = false,
+                onClick = {
+                    showManageDialog = false
+                    showRedeployConfirm = true
+                },
+            )
+            SheetActionRow(
+                dismissLabel = null,
+                onDismiss = null,
+                confirmLabel = "关闭",
+                onConfirm = { showManageDialog = false },
+            )
+        }
     }
 
     if (showRedeployConfirm) {
-        AlertDialog(
-            onDismissRequest = { showRedeployConfirm = false },
-            title = { Text("重新部署内置词库") },
-            text = { Text("将按最新词表重建「高中 3500 词」与「大学英语四级」，尽量保留星标、错题与复习进度；自建词库不受影响。") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showRedeployConfirm = false
-                        scope.launch {
-                            val msg = container.wordBookRepository.redeployBuiltinBooks()
-                            onRefreshAll()
-                            onNotice(msg)
-                        }
-                    },
-                ) { Text("确认重建") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRedeployConfirm = false }) { Text("取消") }
+        AppConfirmSheet(
+            title = "重新部署内置词库",
+            message = "将按最新词表重建「高中 3500 词」与「大学英语四级」，尽量保留星标、错题与复习进度；自建词库不受影响。",
+            confirmLabel = "确认重建",
+            onDismiss = { showRedeployConfirm = false },
+            onConfirm = {
+                showRedeployConfirm = false
+                scope.launch {
+                    val msg = container.wordBookRepository.redeployBuiltinBooks()
+                    onRefreshAll()
+                    onNotice(msg)
+                }
             },
         )
     }

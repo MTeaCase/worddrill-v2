@@ -18,10 +18,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.worddrill.app.ui.components.AppBottomSheet
+import com.worddrill.app.ui.components.AppConfirmSheet
+import com.worddrill.app.ui.components.SheetOptionCard
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -192,52 +194,41 @@ fun MistakesScreen(
     }
 
     if (showClearDialog) {
-        AlertDialog(
-            onDismissRequest = { showClearDialog = false },
-            title = { Text("清空错题本") },
-            text = { Text("删除当前词库的错题记录，单词与复习进度不受影响。") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showClearDialog = false
-                        scope.launch {
-                            container.reviewRepository.clearMistakes(bookId)
-                            reload()
-                        }
-                    },
-                ) { Text("清空", color = p.wrong) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearDialog = false }) { Text("取消") }
+        AppConfirmSheet(
+            title = "清空错题本",
+            message = "删除当前词库的错题记录，单词与复习进度不受影响。",
+            confirmLabel = "确认清空",
+            destructive = true,
+            onDismiss = { showClearDialog = false },
+            onConfirm = {
+                showClearDialog = false
+                scope.launch {
+                    container.reviewRepository.clearMistakes(bookId)
+                    reload()
+                }
             },
         )
     }
 
     if (showCsvDialog) {
-        AlertDialog(
+        AppBottomSheet(
             onDismissRequest = { showCsvDialog = false },
-            title = { Text("导出 CSV 版式") },
-            text = {
-                Column {
-                    CsvFormat.entries.forEach { fmt ->
-                        TextButton(
-                            onClick = {
-                                showCsvDialog = false
-                                scope.launch {
-                                    pendingCsv = container.backupRepository.mistakesCsv(bookId, fmt)
-                                    saveCsvLauncher.launch("worddrill-mistakes.csv")
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(fmt.label, modifier = Modifier.fillMaxWidth())
+            title = "导出 CSV 版式",
+            subtitle = "选择适合的表格字段格式",
+        ) {
+            CsvFormat.entries.forEach { fmt ->
+                SheetOptionCard(
+                    title = fmt.label,
+                    selected = false,
+                    onClick = {
+                        showCsvDialog = false
+                        scope.launch {
+                            pendingCsv = container.backupRepository.mistakesCsv(bookId, fmt)
+                            saveCsvLauncher.launch("worddrill-mistakes.csv")
                         }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showCsvDialog = false }) { Text("取消") }
-            },
-        )
+                    },
+                )
+            }
+        }
     }
 }

@@ -4,6 +4,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -375,112 +376,88 @@ fun PracticeScreen(
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionHeader(
-                title = "练习模式",
-                caption = "当前 · ${state.selectedMode.label}",
-                modifier = Modifier,
-            )
+        // 快速开练控制条 + 题量筛选：置于顶部学习包与词库下方，单手免滑直达“开始练习”
+        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            val presets = listOf(10, 20, 30, 50)
+            val currentCount = countText.toIntOrNull()
+            val effectiveCount = (currentCount ?: 20).coerceIn(1, 200)
+            val hasRange = startText.isNotEmpty() || endText.isNotEmpty() || allowRepeat
+            val hasCustomFilter = currentCount !in presets || hasRange
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-            ) {
-                PracticeModeGroup.entries.forEach { group ->
-                    val active = selectedGroup == group
-                    val label = if (group == PracticeModeGroup.ALL) {
-                        "${group.label}(${PracticeMode.entries.size})"
-                    } else {
-                        group.label
-                    }
-                    val pillBg by animateColorAsState(
-                        targetValue = if (active) p.textPrimary else p.glassCard,
-                        animationSpec = tween(180),
-                        label = "groupBg",
-                    )
-                    val pillFg by animateColorAsState(
-                        targetValue = if (active) p.surface else p.textSecondary,
-                        animationSpec = tween(180),
-                        label = "groupFg",
-                    )
-                    Surface(
-                        onClick = { selectedGroup = group },
+            GlassCard(cornerRadius = 20.dp) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 11.dp)
+                        .animateContentSize(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(50),
-                        color = pillBg,
-                        border = BorderStroke(1.dp, if (active) p.textPrimary else p.glassStroke),
-                        shadowElevation = 0.dp,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Box(
-                            modifier = Modifier.padding(vertical = 6.dp),
-                            contentAlignment = Alignment.Center,
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
-                                text = label,
-                                fontSize = 11.5.sp,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                color = pillFg,
+                                text = state.selectedMode.label,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = p.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            PillBadge(
+                                text = "${effectiveCount}词",
+                                containerColor = p.brandSoft,
+                                contentColor = p.brand,
+                            )
                         }
+                        Text(
+                            text = buildString {
+                                append(state.selectedMode.shortHint)
+                                if (hasRange) {
+                                    append(" · ")
+                                    append(startText.ifBlank { "1" })
+                                    append("-")
+                                    append(endText.ifBlank { "$maxOrd" })
+                                    if (allowRepeat) append(" · 可重复")
+                                }
+                            },
+                            fontSize = 11.5.sp,
+                            color = p.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Button(
+                        onClick = {
+                            val count = (countText.toIntOrNull() ?: 20).coerceIn(1, 200)
+                            val s = (startText.toIntOrNull() ?: 1).coerceIn(1, maxOrd)
+                            val e = (endText.toIntOrNull() ?: maxOrd).coerceIn(s, maxOrd)
+                            onStartPractice(count, s, e, allowRepeat)
+                        },
+                        interactionSource = startBtnInteraction,
+                        modifier = Modifier
+                            .height(42.dp)
+                            .pressScale(startBtnInteraction, 0.96f),
+                        shape = RoundedCornerShape(21.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = p.brand, contentColor = Color.White),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
+                        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp),
+                    ) {
+                        Text(
+                            text = "开始练习",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
                     }
                 }
             }
 
-            AnimatedContent(
-                targetState = selectedGroup,
-                transitionSpec = {
-                    (fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 16 })
-                        .togetherWith(fadeOut(tween(120)))
-                },
-                label = "modeGroupGrid",
-            ) { targetGroup ->
-                val modes = when (targetGroup) {
-                    PracticeModeGroup.FEATURED -> featuredModes
-                    PracticeModeGroup.CHOICE -> listOf(
-                        PracticeMode.EN_ZH,
-                        PracticeMode.ZH_EN,
-                        PracticeMode.LISTEN_ZH,
-                        PracticeMode.CONFUSABLE,
-                    )
-                    PracticeModeGroup.SPELL -> listOf(
-                        PracticeMode.ZH_EN_SPELL,
-                        PracticeMode.LISTEN_SPELL,
-                        PracticeMode.EX_SPELL,
-                        PracticeMode.FORM,
-                    )
-                    PracticeModeGroup.ALL -> PracticeMode.entries
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    modes.chunked(2).forEach { pair ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(9.dp),
-                        ) {
-                            pair.forEach { mode ->
-                                ModeGridCard(
-                                    mode = mode,
-                                    selected = mode == state.selectedMode,
-                                    noTts = mode.needsTts && !settings.ttsEnabled,
-                                    noRich = !isBuiltin && (mode == PracticeMode.EX_SPELL || mode == PracticeMode.FORM),
-                                    onClick = { onSelectMode(mode) },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
-                        }
-                    }
-                }
-            }
-        }
-
-        // 将题量与开始按钮紧贴模式区，一屏可触达“开始练习”
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            val presets = listOf(10, 20, 30, 50)
-            val currentCount = countText.toIntOrNull()
-            val hasCustomFilter = currentCount !in presets ||
-                startText.isNotEmpty() || endText.isNotEmpty() || allowRepeat
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -590,28 +567,105 @@ fun PracticeScreen(
                     }
                 }
             }
+        }
 
-            Button(
-                onClick = {
-                    val count = (countText.toIntOrNull() ?: 20).coerceIn(1, 200)
-                    val s = (startText.toIntOrNull() ?: 1).coerceIn(1, maxOrd)
-                    val e = (endText.toIntOrNull() ?: maxOrd).coerceIn(s, maxOrd)
-                    onStartPractice(count, s, e, allowRepeat)
-                },
-                interactionSource = startBtnInteraction,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
-                    .pressScale(startBtnInteraction, 0.975f),
-                shape = RoundedCornerShape(25.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = p.brand, contentColor = Color.White),
-                elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp),
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionHeader(
+                title = "练习模式",
+                caption = "当前 · ${state.selectedMode.label}",
+                modifier = Modifier,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
-                Text(
-                    text = "开始练习 · ${state.selectedMode.label}",
-                    fontSize = 15.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
+                PracticeModeGroup.entries.forEach { group ->
+                    val active = selectedGroup == group
+                    val label = if (group == PracticeModeGroup.ALL) {
+                        "${group.label}(${PracticeMode.entries.size})"
+                    } else {
+                        group.label
+                    }
+                    val pillBg by animateColorAsState(
+                        targetValue = if (active) p.textPrimary else p.glassCard,
+                        animationSpec = tween(180),
+                        label = "groupBg",
+                    )
+                    val pillFg by animateColorAsState(
+                        targetValue = if (active) p.surface else p.textSecondary,
+                        animationSpec = tween(180),
+                        label = "groupFg",
+                    )
+                    Surface(
+                        onClick = { selectedGroup = group },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(50),
+                        color = pillBg,
+                        border = BorderStroke(1.dp, if (active) p.textPrimary else p.glassStroke),
+                        shadowElevation = 0.dp,
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(vertical = 6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                color = pillFg,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+
+            AnimatedContent(
+                targetState = selectedGroup,
+                transitionSpec = {
+                    (fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 16 })
+                        .togetherWith(fadeOut(tween(120)))
+                },
+                label = "modeGroupGrid",
+            ) { targetGroup ->
+                val modes = when (targetGroup) {
+                    PracticeModeGroup.FEATURED -> featuredModes
+                    PracticeModeGroup.CHOICE -> listOf(
+                        PracticeMode.EN_ZH,
+                        PracticeMode.ZH_EN,
+                        PracticeMode.LISTEN_ZH,
+                        PracticeMode.CONFUSABLE,
+                    )
+                    PracticeModeGroup.SPELL -> listOf(
+                        PracticeMode.ZH_EN_SPELL,
+                        PracticeMode.LISTEN_SPELL,
+                        PracticeMode.EX_SPELL,
+                        PracticeMode.FORM,
+                    )
+                    PracticeModeGroup.ALL -> PracticeMode.entries
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    modes.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(9.dp),
+                        ) {
+                            pair.forEach { mode ->
+                                ModeGridCard(
+                                    mode = mode,
+                                    selected = mode == state.selectedMode,
+                                    noTts = mode.needsTts && !settings.ttsEnabled,
+                                    noRich = !isBuiltin && (mode == PracticeMode.EX_SPELL || mode == PracticeMode.FORM),
+                                    onClick = { onSelectMode(mode) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
             }
         }
     }

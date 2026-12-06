@@ -9,14 +9,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.worddrill.app.ui.components.AppBottomSheet
+import com.worddrill.app.ui.components.AppConfirmSheet
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,7 +39,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TtsPackModalSheet(
     container: AppContainer,
@@ -74,18 +71,16 @@ fun TtsPackModalSheet(
         }
     }
 
-    ModalBottomSheet(
+    AppBottomSheet(
         onDismissRequest = {
             if (!downloading) onDismiss()
         },
+        title = "离线语音包",
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("离线语音包", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = p.textPrimary)
 
             val installedName = TtsPack.installedName(context)
             val body = when (mode) {
@@ -220,34 +215,28 @@ fun TtsPackModalSheet(
                     TtsPack.SheetMode.UNSUPPORTED -> Unit
                 }
             }
-            Spacer(Modifier.height(14.dp))
         }
     }
 
     if (showUninstallConfirm) {
-        AlertDialog(
-            onDismissRequest = { showUninstallConfirm = false },
-            title = { Text("卸载离线语音包？") },
-            text = { Text("卸载后单词朗读会退回系统语音，已下载的模型会一起删除。") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showUninstallConfirm = false
-                        if (activity != null) {
-                            when (TtsPack.uninstall(activity)) {
-                                TtsPack.UninstallResult.LAUNCHED -> onDismiss()
-                                TtsPack.UninstallResult.OPENED_SETTINGS -> {
-                                    onNotice("已打开应用信息页，请点「卸载」")
-                                    onDismiss()
-                                }
-                                TtsPack.UninstallResult.FAILED -> onNotice("未找到系统卸载界面")
-                            }
+        AppConfirmSheet(
+            title = "卸载离线语音包？",
+            message = "卸载后单词朗读会退回系统语音，已下载的模型会一起删除。",
+            confirmLabel = "确认卸载",
+            destructive = true,
+            onDismiss = { showUninstallConfirm = false },
+            onConfirm = {
+                showUninstallConfirm = false
+                if (activity != null) {
+                    when (TtsPack.uninstall(activity)) {
+                        TtsPack.UninstallResult.LAUNCHED -> onDismiss()
+                        TtsPack.UninstallResult.OPENED_SETTINGS -> {
+                            onNotice("已打开应用信息页，请点「卸载」")
+                            onDismiss()
                         }
-                    },
-                ) { Text("卸载", color = p.wrong) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showUninstallConfirm = false }) { Text("取消") }
+                        TtsPack.UninstallResult.FAILED -> onNotice("未找到系统卸载界面")
+                    }
+                }
             },
         )
     }

@@ -1,10 +1,20 @@
 package com.worddrill.app.ui.practice
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -66,6 +76,7 @@ import com.worddrill.app.ui.components.GlassCard
 import com.worddrill.app.ui.components.PillBadge
 import com.worddrill.app.ui.components.WordNoteBanner
 import com.worddrill.app.ui.components.WordNoteDialog
+import com.worddrill.app.ui.components.pressScale
 import com.worddrill.app.ui.theme.WordDrillDimens
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
 import java.util.Locale
@@ -216,11 +227,21 @@ fun PracticeSessionScreen(
                     }
 
                     state.currentItem != null -> {
-                        val item = state.currentItem!!
+                        val current = state.currentItem!!
+                        AnimatedContent(
+                            targetState = state.currentIndex to current.word.id,
+                            modifier = Modifier.weight(1f),
+                            transitionSpec = {
+                                (fadeIn(tween(190)) + slideInHorizontally(tween(210)) { it / 10 })
+                                    .togetherWith(fadeOut(tween(110)))
+                            },
+                            label = "questionTransition",
+                        ) { (_, _) ->
+                        val item = current
                         val ipa = item.word.phonetic(state.accent)
                         Column(
                             modifier = Modifier
-                                .weight(1f)
+                                .fillMaxSize()
                                 .verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
@@ -322,29 +343,45 @@ fun PracticeSessionScreen(
                                 item.options.forEachIndexed { idx, opt ->
                                     val isCorrectOpt = idx == item.correctOption
                                     val isPicked = idx == state.selectedOption
-                                    val bg = when {
-                                        !state.answered -> p.glassCard
-                                        isCorrectOpt -> p.correctBg
-                                        isPicked -> p.wrongBg
-                                        else -> p.glassCard
-                                    }
-                                    val borderColor = when {
-                                        !state.answered -> p.glassStroke
-                                        isCorrectOpt -> p.correct
-                                        isPicked -> p.wrong
-                                        else -> p.glassStroke
-                                    }
-                                    val badgeBg = when {
-                                        state.answered && isCorrectOpt -> p.correct
-                                        state.answered && isPicked -> p.wrong
-                                        else -> p.surfaceVariant
-                                    }
+                                    val optionInteraction = remember(item.word.id, idx) { MutableInteractionSource() }
+                                    val bg by animateColorAsState(
+                                        targetValue = when {
+                                            !state.answered -> p.glassCard
+                                            isCorrectOpt -> p.correctBg
+                                            isPicked -> p.wrongBg
+                                            else -> p.glassCard
+                                        },
+                                        animationSpec = tween(180),
+                                        label = "optBg",
+                                    )
+                                    val borderColor by animateColorAsState(
+                                        targetValue = when {
+                                            !state.answered -> p.glassStroke
+                                            isCorrectOpt -> p.correct
+                                            isPicked -> p.wrong
+                                            else -> p.glassStroke
+                                        },
+                                        animationSpec = tween(180),
+                                        label = "optBorder",
+                                    )
+                                    val badgeBg by animateColorAsState(
+                                        targetValue = when {
+                                            state.answered && isCorrectOpt -> p.correct
+                                            state.answered && isPicked -> p.wrong
+                                            else -> p.surfaceVariant
+                                        },
+                                        animationSpec = tween(180),
+                                        label = "optBadgeBg",
+                                    )
                                     val badgeFg = if (state.answered && (isCorrectOpt || isPicked)) Color.White else p.textSecondary
 
                                     Surface(
                                         onClick = { vm.submitOption(idx) },
                                         enabled = !state.answered,
-                                        modifier = Modifier.fillMaxWidth(),
+                                        interactionSource = optionInteraction,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .then(if (!state.answered) Modifier.pressScale(optionInteraction, 0.985f) else Modifier),
                                         shape = RoundedCornerShape(18.dp),
                                         color = bg,
                                         border = BorderStroke(if (state.answered && (isCorrectOpt || isPicked)) 1.5.dp else 1.dp, borderColor),
@@ -442,7 +479,12 @@ fun PracticeSessionScreen(
                                 }
                             }
 
-                            if (state.answered) {
+                            AnimatedVisibility(
+                                visible = state.answered,
+                                enter = expandVertically(tween(220)) + fadeIn(tween(180)),
+                                exit = shrinkVertically(tween(140)) + fadeOut(tween(120)),
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 GlassCard {
                                     Column(
                                         modifier = Modifier.padding(16.dp),
@@ -557,7 +599,9 @@ fun PracticeSessionScreen(
                                         }
                                     }
                                 }
+                                }
                             }
+                        }
                         }
 
                         Spacer(Modifier.height(10.dp))

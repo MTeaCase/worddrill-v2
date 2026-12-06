@@ -8,36 +8,47 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -67,7 +78,10 @@ import com.worddrill.app.domain.model.WordFilter
 import com.worddrill.app.ui.practice.PracticeLaunch
 import com.worddrill.app.ui.practice.PracticeSessionScreen
 import com.worddrill.app.ui.practice.PracticeSessionViewModel
+import com.worddrill.app.ui.components.AppConfirmSheet
+import com.worddrill.app.ui.components.CustomQuizSheet
 import com.worddrill.app.ui.components.WordDrillBackdrop
+import com.worddrill.app.ui.components.pressScale
 import com.worddrill.app.ui.screens.AchievementsScreen
 import com.worddrill.app.ui.screens.ImportScreen
 import com.worddrill.app.ui.screens.LearnedScreen
@@ -238,14 +252,24 @@ private fun WordDrillShell(
 ) {
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
+    val mainTabRoutes = remember { MainTab.entries.map { it.route }.toSet() }
     val currentRoute = backStack?.destination?.route ?: startRoute
+    var previousRoute by remember { mutableStateOf(currentRoute) }
     val snackbarHostState = remember { SnackbarHostState() }
     val p = WordDrillThemeTokens.palette
+
+    LaunchedEffect(currentRoute) {
+        if (previousRoute != currentRoute && previousRoute !in mainTabRoutes && currentRoute in mainTabRoutes) {
+            vm.refreshAll()
+        }
+        previousRoute = currentRoute
+    }
 
     var pendingLaunch by remember { mutableStateOf<PracticeLaunch?>(null) }
     var pendingLaunchSeq by remember { mutableStateOf(0) }
     var updateInfo by remember { mutableStateOf<Updater.UpdateInfo?>(null) }
     var showInstallPermDialog by remember { mutableStateOf(false) }
+    var showCustomQuizSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         if (!Build.FINGERPRINT.contains("robolectric", ignoreCase = true)) {
@@ -340,42 +364,10 @@ private fun WordDrillShell(
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 bottomBar = {
                     if (isMainTab && !useRail) {
-                        Column {
-                            HorizontalDivider(thickness = 1.dp, color = p.glassStroke)
-                            NavigationBar(
-                                containerColor = p.glassDialog.copy(alpha = 0.90f),
-                                tonalElevation = 0.dp,
-                            ) {
-                                MainTab.entries.forEach { tab ->
-                                    val selected = currentRoute == tab.route
-                                    NavigationBarItem(
-                                        selected = selected,
-                                        onClick = { navigateTab(tab) },
-                                        icon = {
-                                            Icon(
-                                                painter = painterResource(tab.iconRes),
-                                                contentDescription = tab.label,
-                                                modifier = Modifier.size(22.dp),
-                                            )
-                                        },
-                                        label = {
-                                            Text(
-                                                text = tab.label,
-                                                fontSize = 11.sp,
-                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                            )
-                                        },
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = p.brand,
-                                            selectedTextColor = p.brand,
-                                            indicatorColor = p.brandContainer.copy(alpha = 0.75f),
-                                            unselectedIconColor = p.textSecondary,
-                                            unselectedTextColor = p.textSecondary,
-                                        ),
-                                    )
-                                }
-                            }
-                        }
+                        FloatingGlassDock(
+                            currentRoute = currentRoute,
+                            onSelectTab = ::navigateTab,
+                        )
                     }
                 },
             ) { innerPadding ->
@@ -425,7 +417,6 @@ private fun WordDrillShell(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.TopCenter,
                     ) {
-                        val mainTabRoutes = remember { MainTab.entries.map { it.route }.toSet() }
                         NavHost(
                             navController = navController,
                             startDestination = startRoute,
@@ -496,6 +487,7 @@ private fun WordDrillShell(
                                             ),
                                         )
                                     },
+                                    onOpenCustomQuiz = { showCustomQuizSheet = true },
                                     onOpenMistakes = { navController.navigate(SubRoute.MISTAKES) },
                                     onOpenLearned = { navController.navigate(SubRoute.LEARNED) },
                                     onOpenStarred = { navController.navigate(SubRoute.STARRED) },
@@ -515,6 +507,7 @@ private fun WordDrillShell(
                                     onSearchChange = vm::updateSearchQuery,
                                     onToggleStar = vm::toggleStar,
                                     onOpenImport = { navController.navigate(SubRoute.IMPORT) },
+                                    onOpenCustomQuiz = { showCustomQuizSheet = true },
                                     onPracticeWord = { wordId ->
                                         launchPractice(PracticeLaunch.SpecificWords(longArrayOf(wordId), state.selectedMode))
                                     },
@@ -660,6 +653,19 @@ private fun WordDrillShell(
         }
     }
 
+    if (showCustomQuizSheet) {
+        CustomQuizSheet(
+            container = container,
+            selectedBook = state.selectedBook,
+            defaultMode = state.selectedMode,
+            ttsEnabled = settings.ttsEnabled,
+            onDismiss = { showCustomQuizSheet = false },
+            onLaunch = { wordIds, mode ->
+                launchPractice(PracticeLaunch.SpecificWords(wordIds, mode))
+            },
+        )
+    }
+
     updateInfo?.let { info ->
         UpdateFoundDialog(
             info = info,
@@ -670,31 +676,118 @@ private fun WordDrillShell(
     }
 
     if (showInstallPermDialog) {
-        AlertDialog(
-            onDismissRequest = {
+        AppConfirmSheet(
+            title = "需要「安装未知应用」权限",
+            message = "Android 8.0 及以上需允许本应用安装应用，才能完成自动更新。授权后返回会自动继续安装。",
+            confirmLabel = "去设置",
+            onDismiss = {
                 ApkInstaller.cancelPending()
                 showInstallPermDialog = false
             },
-            title = { Text("需要「安装未知应用」权限") },
-            text = { Text("Android 8.0 及以上需允许本应用安装应用，才能完成自动更新。授权后返回会自动继续安装。") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showInstallPermDialog = false
-                        if (!ApkInstaller.openUnknownSourcesSettings(activity)) {
-                            vm.showNotice("无法打开系统设置，请手动开启「安装未知应用」")
-                        }
-                    },
-                ) { Text("去设置") }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        ApkInstaller.cancelPending()
-                        showInstallPermDialog = false
-                    },
-                ) { Text("取消") }
+            onConfirm = {
+                showInstallPermDialog = false
+                if (!ApkInstaller.openUnknownSourcesSettings(activity)) {
+                    vm.showNotice("无法打开系统设置，请手动开启「安装未知应用」")
+                }
             },
         )
+    }
+}
+
+/** 悬浮磨砂玻璃胶囊底部 Dock：居中圆角玻璃底座 + 柔光选中胶囊 + 弹性图标反馈。 */
+@Composable
+private fun FloatingGlassDock(
+    currentRoute: String,
+    onSelectTab: (MainTab) -> Unit,
+) {
+    val p = WordDrillThemeTokens.palette
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 520.dp)
+                .height(64.dp),
+            shape = RoundedCornerShape(32.dp),
+            color = p.glassDialog.copy(alpha = 0.94f),
+            border = BorderStroke(1.dp, p.glassStroke),
+            shadowElevation = 10.dp,
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MainTab.entries.forEach { tab ->
+                    val selected = currentRoute == tab.route
+                    val interactionSource = remember { MutableInteractionSource() }
+                    val capsuleBg by animateColorAsState(
+                        targetValue = if (selected) p.brandContainer.copy(alpha = 0.88f) else Color.Transparent,
+                        animationSpec = tween(200),
+                        label = "dockCapsuleBg",
+                    )
+                    val contentTint by animateColorAsState(
+                        targetValue = if (selected) p.brand else p.textSecondary,
+                        animationSpec = tween(180),
+                        label = "dockTint",
+                    )
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (selected) 1.12f else 1f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium,
+                        ),
+                        label = "dockIconScale",
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .pressScale(interactionSource, 0.93f)
+                            .clip(RoundedCornerShape(26.dp))
+                            .background(capsuleBg)
+                            .clickable(
+                                interactionSource = interactionSource,
+                                indication = null,
+                                onClick = { onSelectTab(tab) },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(tab.iconRes),
+                                contentDescription = tab.label,
+                                tint = contentTint,
+                                modifier = Modifier
+                                    .size(21.dp)
+                                    .graphicsLayer {
+                                        scaleX = iconScale
+                                        scaleY = iconScale
+                                    },
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = tab.label,
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = contentTint,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }

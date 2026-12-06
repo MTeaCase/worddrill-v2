@@ -25,16 +25,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,12 +57,18 @@ import com.worddrill.app.domain.model.Accent
 import com.worddrill.app.domain.model.ColorSchemePreset
 import com.worddrill.app.domain.model.ThemeMode
 import com.worddrill.app.ui.MainUiState
+import com.worddrill.app.ui.components.AppBottomSheet
+import com.worddrill.app.ui.components.AppConfirmSheet
+import com.worddrill.app.ui.components.AppTextSheet
 import com.worddrill.app.ui.components.GlassCard
 import com.worddrill.app.ui.components.HeroGradientCard
 import com.worddrill.app.ui.components.PillBadge
 import com.worddrill.app.ui.components.SectionHeader
 import com.worddrill.app.ui.components.SettingRowDivider
 import com.worddrill.app.ui.components.SettingRowItem
+import com.worddrill.app.ui.components.SheetActionRow
+import com.worddrill.app.ui.components.SheetOptionCard
+import com.worddrill.app.ui.components.sheetTextFieldColors
 import com.worddrill.app.ui.theme.WordDrillDimens
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
 import com.worddrill.app.ui.theme.paletteFor
@@ -83,7 +84,6 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MineScreen(
     container: AppContainer,
@@ -605,192 +605,151 @@ fun MineScreen(
             ThemeMode.LIGHT -> false
             ThemeMode.DARK -> true
         }
-        ModalBottomSheet(
+        AppBottomSheet(
             onDismissRequest = { showPaletteSheet = false },
-            containerColor = p.surface,
+            title = "配色方案",
+            subtitle = "切换实时预览，明暗模式均已适配",
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column {
-                        Text(
-                            text = "配色方案",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = p.textPrimary,
-                        )
-                        Text(
-                            text = "切换实时预览，明暗模式均已适配",
-                            fontSize = 12.sp,
-                            color = p.textSecondary,
-                        )
-                    }
-                }
-
-                ColorSchemePreset.entries.forEach { preset ->
-                    val selected = preset == settings.colorPalette
-                    val preview = paletteFor(preset, isDark)
-                    Surface(
-                        onClick = { onSetColorPalette(preset) },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
-                        color = if (selected) preview.brandSoft else p.surfaceContainer,
-                        border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) preview.brand else p.divider),
-                        shadowElevation = 0.dp,
-                    ) {
-                        Row(
+            ColorSchemePreset.entries.forEach { preset ->
+                val selected = preset == settings.colorPalette
+                val preview = paletteFor(preset, isDark)
+                SheetOptionCard(
+                    title = preset.label,
+                    subtitle = preset.subtitle,
+                    selected = selected,
+                    accentColor = preview.brand,
+                    selectedContainerColor = preview.brandSoft,
+                    onClick = { onSetColorPalette(preset) },
+                    leading = {
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                .size(width = 48.dp, height = 34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    Brush.linearGradient(
+                                        colors = listOf(preview.heroBg, preview.heroBgDeep),
+                                    ),
+                                ),
+                            contentAlignment = Alignment.BottomEnd,
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(width = 48.dp, height = 34.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(
-                                        Brush.linearGradient(
-                                            colors = listOf(preview.heroBg, preview.heroBgDeep),
-                                        ),
-                                    ),
-                                contentAlignment = Alignment.BottomEnd,
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .padding(4.dp)
-                                        .size(10.dp)
-                                        .clip(CircleShape)
-                                        .background(preview.brand),
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = preset.label,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = p.textPrimary,
-                                )
-                                Text(
-                                    text = preset.subtitle,
-                                    fontSize = 12.sp,
-                                    color = p.textSecondary,
-                                )
-                            }
-                            if (selected) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_check_circle),
-                                    contentDescription = "已选中",
-                                    tint = preview.brand,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
+                                    .padding(4.dp)
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(preview.brand),
+                            )
                         }
-                    }
-                }
+                    },
+                )
             }
         }
     }
 
     if (showThemeDialog) {
-        AlertDialog(
+        AppBottomSheet(
             onDismissRequest = { showThemeDialog = false },
-            title = { Text("主题外观") },
-            text = {
-                Column {
-                    ThemeMode.entries.forEach { mode ->
-                        TextButton(
-                            onClick = {
-                                onSetTheme(mode)
-                                showThemeDialog = false
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(if (mode == settings.themeMode) "✓ ${mode.label}" else mode.label, modifier = Modifier.fillMaxWidth())
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showThemeDialog = false }) { Text("关闭") } },
-        )
+            title = "主题外观",
+            subtitle = "切换浅色、深色或跟随系统外观",
+        ) {
+            ThemeMode.entries.forEach { mode ->
+                SheetOptionCard(
+                    title = mode.label,
+                    subtitle = when (mode) {
+                        ThemeMode.SYSTEM -> "随系统自动切换日间与夜间"
+                        ThemeMode.LIGHT -> "通透柔和浅色玻璃质感"
+                        ThemeMode.DARK -> "护眼深邃暗夜质感"
+                    },
+                    selected = mode == settings.themeMode,
+                    onClick = {
+                        onSetTheme(mode)
+                        showThemeDialog = false
+                    },
+                )
+            }
+        }
     }
 
     if (showGoalDialog) {
-        AlertDialog(
+        AppBottomSheet(
             onDismissRequest = { showGoalDialog = false },
-            title = { Text("设置每日目标") },
-            text = {
-                Column {
-                    listOf(15, 30, 50, 80, 120).forEach { goal ->
-                        TextButton(
-                            onClick = {
-                                onSetDailyGoal(goal)
-                                showGoalDialog = false
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(if (goal == settings.dailyGoal) "✓ $goal 词" else "$goal 词", modifier = Modifier.fillMaxWidth())
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showGoalDialog = false }) { Text("取消") } },
-        )
+            title = "设置每日目标",
+            subtitle = "决定首页环形进度条与每日打卡完成标准",
+        ) {
+            listOf(15, 30, 50, 80, 120).forEach { goal ->
+                SheetOptionCard(
+                    title = "$goal 词 / 天",
+                    subtitle = when (goal) {
+                        15 -> "轻松保持手感，零压力"
+                        30 -> "推荐日常标准节奏"
+                        50 -> "稳步提升词汇覆盖"
+                        80 -> "备考冲刺高强度练习"
+                        else -> "极限全速刷词冲刺"
+                    },
+                    selected = goal == settings.dailyGoal,
+                    onClick = {
+                        onSetDailyGoal(goal)
+                        showGoalDialog = false
+                    },
+                )
+            }
+        }
     }
 
     if (showQuotaDialog) {
         var rText by remember { mutableStateOf(settings.reviewQuota.toString()) }
         var mText by remember { mutableStateOf(settings.mistakeQuota.toString()) }
         var nText by remember { mutableStateOf(settings.newQuota.toString()) }
-        AlertDialog(
+        AppBottomSheet(
             onDismissRequest = { showQuotaDialog = false },
-            title = { Text("每日学习包题量") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = rText,
-                        onValueChange = { rText = it.filter(Char::isDigit).take(3) },
-                        label = { Text("到期复习配额") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            title = "每日学习包题量",
+            subtitle = "自定义到期复习、错题巩固与新词的单日抽取配额",
+        ) {
+            OutlinedTextField(
+                value = rText,
+                onValueChange = { rText = it.filter(Char::isDigit).take(3) },
+                label = { Text("到期复习配额") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                colors = sheetTextFieldColors(),
+            )
+            OutlinedTextField(
+                value = mText,
+                onValueChange = { mText = it.filter(Char::isDigit).take(3) },
+                label = { Text("错题配额") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                colors = sheetTextFieldColors(),
+            )
+            OutlinedTextField(
+                value = nText,
+                onValueChange = { nText = it.filter(Char::isDigit).take(3) },
+                label = { Text("新词配额") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                colors = sheetTextFieldColors(),
+            )
+            SheetActionRow(
+                dismissLabel = "取消",
+                onDismiss = { showQuotaDialog = false },
+                confirmLabel = "保存配额",
+                onConfirm = {
+                    container.settingsStore.setQuotas(
+                        newQuota = nText.toIntOrNull() ?: SettingsStore.DEFAULT_NEW_QUOTA,
+                        reviewQuota = rText.toIntOrNull() ?: SettingsStore.DEFAULT_REVIEW_QUOTA,
+                        mistakeQuota = mText.toIntOrNull() ?: SettingsStore.DEFAULT_MISTAKE_QUOTA,
                     )
-                    OutlinedTextField(
-                        value = mText,
-                        onValueChange = { mText = it.filter(Char::isDigit).take(3) },
-                        label = { Text("错题配额") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    )
-                    OutlinedTextField(
-                        value = nText,
-                        onValueChange = { nText = it.filter(Char::isDigit).take(3) },
-                        label = { Text("新词配额") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        container.settingsStore.setQuotas(
-                            newQuota = nText.toIntOrNull() ?: SettingsStore.DEFAULT_NEW_QUOTA,
-                            reviewQuota = rText.toIntOrNull() ?: SettingsStore.DEFAULT_REVIEW_QUOTA,
-                            mistakeQuota = mText.toIntOrNull() ?: SettingsStore.DEFAULT_MISTAKE_QUOTA,
-                        )
-                        onRefreshAll()
-                        showQuotaDialog = false
-                    },
-                ) { Text("保存") }
-            },
-            dismissButton = { TextButton(onClick = { showQuotaDialog = false }) { Text("取消") } },
-        )
+                    onRefreshAll()
+                    showQuotaDialog = false
+                },
+            )
+        }
     }
 
     if (showExamDialog) {
@@ -804,100 +763,103 @@ fun MineScreen(
                 },
             )
         }
-        AlertDialog(
+        AppBottomSheet(
             onDismissRequest = { showExamDialog = false },
-            title = { Text("考试倒计时") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = nameText,
-                        onValueChange = { nameText = it },
-                        label = { Text("考试名称（如 高考 / 四级）") },
-                    )
-                    OutlinedTextField(
-                        value = daysText,
-                        onValueChange = { daysText = it.filter(Char::isDigit).take(4) },
-                        label = { Text("距离考试天数（0 表示清除）") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val days = daysText.toIntOrNull() ?: 0
-                        if (days <= 0) {
-                            container.settingsStore.setExam("", 0L)
-                        } else {
-                            val cal = Calendar.getInstance().apply {
-                                add(Calendar.DAY_OF_YEAR, days)
-                                set(Calendar.HOUR_OF_DAY, 0)
-                                set(Calendar.MINUTE, 0)
-                            }
-                            container.settingsStore.setExam(nameText, cal.timeInMillis)
+            title = "考试倒计时",
+            subtitle = "设置考试节点，首页将自动计算剩余天数与每日建议词量",
+        ) {
+            OutlinedTextField(
+                value = nameText,
+                onValueChange = { nameText = it },
+                label = { Text("考试名称（如 高考 / 四级）") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = sheetTextFieldColors(),
+            )
+            OutlinedTextField(
+                value = daysText,
+                onValueChange = { daysText = it.filter(Char::isDigit).take(4) },
+                label = { Text("距离考试天数（填 0 表示清除）") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                colors = sheetTextFieldColors(),
+            )
+            SheetActionRow(
+                dismissLabel = "取消",
+                onDismiss = { showExamDialog = false },
+                confirmLabel = "保存设置",
+                onConfirm = {
+                    val days = daysText.toIntOrNull() ?: 0
+                    if (days <= 0) {
+                        container.settingsStore.setExam("", 0L)
+                    } else {
+                        val cal = Calendar.getInstance().apply {
+                            add(Calendar.DAY_OF_YEAR, days)
+                            set(Calendar.HOUR_OF_DAY, 0)
+                            set(Calendar.MINUTE, 0)
                         }
-                        showExamDialog = false
-                    },
-                ) { Text("保存") }
-            },
-            dismissButton = { TextButton(onClick = { showExamDialog = false }) { Text("取消") } },
-        )
+                        container.settingsStore.setExam(nameText, cal.timeInMillis)
+                    }
+                    showExamDialog = false
+                },
+            )
+        }
     }
 
     if (showRateDialog) {
-        AlertDialog(
+        AppBottomSheet(
             onDismissRequest = { showRateDialog = false },
-            title = { Text("朗读语速") },
-            text = {
-                Column {
-                    SettingsStore.SPEECH_RATES.forEach { rate ->
-                        TextButton(
-                            onClick = {
-                                container.settingsStore.setSpeechRate(rate)
-                                container.ttsManager.refreshVoice()
-                                showRateDialog = false
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(if (kotlin.math.abs(rate - settings.speechRate) < 0.01f) "✓ ${rate}×" else "${rate}×", modifier = Modifier.fillMaxWidth())
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showRateDialog = false }) { Text("关闭") } },
-        )
+            title = "朗读语速",
+            subtitle = "调节发音播报速率，支持系统与离线语音",
+        ) {
+            SettingsStore.SPEECH_RATES.forEach { rate ->
+                SheetOptionCard(
+                    title = "${rate}× 语速",
+                    subtitle = when {
+                        rate < 0.9f -> "偏慢清晰，适合跟读与听写磨细节"
+                        rate <= 1.05f -> "标准自然语速"
+                        else -> "紧凑提速，适合快刷过词"
+                    },
+                    selected = kotlin.math.abs(rate - settings.speechRate) < 0.01f,
+                    onClick = {
+                        container.settingsStore.setSpeechRate(rate)
+                        container.ttsManager.refreshVoice()
+                        showRateDialog = false
+                    },
+                )
+            }
+        }
     }
 
     if (showReminderHourDialog) {
-        AlertDialog(
+        AppBottomSheet(
             onDismissRequest = { showReminderHourDialog = false },
-            title = { Text("选择提醒时间") },
-            text = {
-                Column {
-                    listOf(8, 12, 18, 20, 21, 22).forEach { h ->
-                        TextButton(
-                            onClick = {
-                                container.settingsStore.setReminderHour(h)
-                                ReviewReminder.schedule(context, true, h)
-                                showReminderHourDialog = false
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(if (h == settings.reminderHour) "✓ $h:00" else "$h:00", modifier = Modifier.fillMaxWidth())
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showReminderHourDialog = false }) { Text("关闭") } },
-        )
+            title = "每日复习提醒时间",
+            subtitle = "将在选定整点推送一次温柔复习通知",
+        ) {
+            listOf(8, 12, 18, 20, 21, 22).forEach { h ->
+                SheetOptionCard(
+                    title = "每天 $h:00",
+                    selected = h == settings.reminderHour,
+                    onClick = {
+                        container.settingsStore.setReminderHour(h)
+                        ReviewReminder.schedule(context, true, h)
+                        showReminderHourDialog = false
+                    },
+                )
+            }
+        }
     }
 
     if (showTtsDiagnose) {
-        AlertDialog(
-            onDismissRequest = { showTtsDiagnose = false },
-            title = { Text("发音诊断") },
-            text = { Text(container.ttsManager.diagnose(), fontSize = 12.sp) },
-            confirmButton = { TextButton(onClick = { showTtsDiagnose = false }) { Text("关闭") } },
+        AppTextSheet(
+            title = "发音诊断",
+            subtitle = "本地引擎与音频路由状态检测",
+            body = container.ttsManager.diagnose(),
+            onDismiss = { showTtsDiagnose = false },
         )
     }
 
@@ -908,124 +870,154 @@ fun MineScreen(
         } else {
             "暂无"
         }
-        AlertDialog(
+        AppBottomSheet(
             onDismissRequest = { showBackupManage = false },
-            title = { Text("自动备份管理") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("最近一次快照：$lastStr（共 ${container.autoBackup.count()} 份）", fontSize = 12.sp, color = p.textSecondary)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("启用自动备份", fontSize = 14.sp)
-                        Switch(
-                            checked = settings.autoBackupEnabled,
-                            onCheckedChange = container.settingsStore::setAutoBackupEnabled,
-                        )
+            title = "自动备份管理",
+            subtitle = "最近快照：$lastStr（共 ${container.autoBackup.count()} 份）",
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = p.surfaceContainer,
+                border = BorderStroke(1.dp, p.divider),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("启用自动备份", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = p.textPrimary)
+                        Text("每日自动保留本地轻量进度快照", fontSize = 12.sp, color = p.textSecondary)
                     }
-                    TextButton(
-                        onClick = {
-                            scope.launch {
-                                val ok = container.autoBackup.snapshotNow()
-                                onNotice(if (ok) "已保存本地快照" else "快照失败")
-                                showBackupManage = false
-                            }
-                        },
-                    ) { Text("立即存一份快照") }
-                    TextButton(
-                        onClick = {
-                            val latest = container.autoBackup.latest()
-                            if (latest == null) {
-                                onNotice("暂无可用自动备份")
-                            } else {
-                                scope.launch {
-                                    val msg = container.backupRepository.replaceFromBackupJson(latest)
-                                    onRefreshAll()
-                                    onNotice("已覆盖恢复：$msg")
-                                    showBackupManage = false
-                                }
-                            }
-                        },
-                    ) { Text("从最近自动备份恢复（覆盖当前）") }
-                    TextButton(
-                        onClick = {
-                            container.autoBackup.clearAll()
-                            onNotice("已清除全部备份快照")
-                            showBackupManage = false
-                        },
-                    ) { Text("清除备份缓存", color = p.wrong) }
+                    Switch(
+                        checked = settings.autoBackupEnabled,
+                        onCheckedChange = container.settingsStore::setAutoBackupEnabled,
+                    )
                 }
-            },
-            confirmButton = { TextButton(onClick = { showBackupManage = false }) { Text("关闭") } },
-        )
+            }
+            SheetOptionCard(
+                title = "立即存一份快照",
+                subtitle = "保存当前词库进度、星标与助记笔记到本地",
+                selected = false,
+                onClick = {
+                    scope.launch {
+                        val ok = container.autoBackup.snapshotNow()
+                        onNotice(if (ok) "已保存本地快照" else "快照失败")
+                        showBackupManage = false
+                    }
+                },
+            )
+            SheetOptionCard(
+                title = "从最近自动备份恢复",
+                subtitle = "将用最新快照覆盖当前学习状态",
+                selected = false,
+                onClick = {
+                    val latest = container.autoBackup.latest()
+                    if (latest == null) {
+                        onNotice("暂无可用自动备份")
+                    } else {
+                        scope.launch {
+                            val msg = container.backupRepository.replaceFromBackupJson(latest)
+                            onRefreshAll()
+                            onNotice("已覆盖恢复：$msg")
+                            showBackupManage = false
+                        }
+                    }
+                },
+            )
+            SheetOptionCard(
+                title = "清除备份缓存",
+                subtitle = "仅删除历史自动备份文件，不影响当前数据",
+                selected = false,
+                destructive = true,
+                onClick = {
+                    container.autoBackup.clearAll()
+                    onNotice("已清除全部备份快照")
+                    showBackupManage = false
+                },
+            )
+            SheetActionRow(
+                dismissLabel = null,
+                onDismiss = null,
+                confirmLabel = "关闭",
+                onConfirm = { showBackupManage = false },
+            )
+        }
     }
 
     if (showClearLogConfirm) {
-        AlertDialog(
-            onDismissRequest = { showClearLogConfirm = false },
-            title = { Text("清空练习记录？") },
-            text = { Text("清空后所有单词计为未练习，星标与错题保留。") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showClearLogConfirm = false
-                        scope.launch {
-                            container.reviewRepository.clearPracticeLog()
-                            onRefreshAll()
-                            onNotice("已清空练习记录")
-                        }
-                    },
-                ) { Text("清空", color = p.wrong) }
+        AppConfirmSheet(
+            title = "清空练习记录？",
+            message = "清空后所有单词计为未练习，星标与错题保留。",
+            confirmLabel = "确认清空",
+            destructive = true,
+            onDismiss = { showClearLogConfirm = false },
+            onConfirm = {
+                showClearLogConfirm = false
+                scope.launch {
+                    container.reviewRepository.clearPracticeLog()
+                    onRefreshAll()
+                    onNotice("已清空练习记录")
+                }
             },
-            dismissButton = { TextButton(onClick = { showClearLogConfirm = false }) { Text("取消") } },
         )
     }
 
     if (showHelpDialog) {
-        AlertDialog(
-            onDismissRequest = { showHelpDialog = false },
-            title = { Text("使用帮助") },
-            text = { Text(context.getString(R.string.help_body), fontSize = 13.sp) },
-            confirmButton = { TextButton(onClick = { showHelpDialog = false }) { Text("关闭") } },
+        AppTextSheet(
+            title = "使用帮助",
+            subtitle = "WordDrill 功能与快捷键指南",
+            body = context.getString(R.string.help_body),
+            onDismiss = { showHelpDialog = false },
         )
     }
 
     if (docTitle != null) {
-        AlertDialog(
-            onDismissRequest = { docTitle = null },
-            title = { Text(docTitle.orEmpty()) },
-            text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    Text(docBody, fontSize = 12.sp)
-                }
-            },
-            confirmButton = { TextButton(onClick = { docTitle = null }) { Text("关闭") } },
+        AppTextSheet(
+            title = docTitle.orEmpty(),
+            body = docBody,
+            onDismiss = { docTitle = null },
         )
     }
 
     if (showAboutDialog) {
         val info = remember { AboutConfig.load(context, BuildConfig.VERSION_NAME) }
-        AlertDialog(
+        AppBottomSheet(
             onDismissRequest = { showAboutDialog = false },
-            title = { Text("${info.name} ${info.version}") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (info.summary.isNotBlank()) Text(info.summary, fontSize = 13.sp)
+            title = "${info.name} ${info.version}",
+            subtitle = info.summary.takeIf { it.isNotBlank() },
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = p.surfaceContainer,
+                border = BorderStroke(1.dp, p.divider),
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     info.rows.forEach { row ->
                         Text(
                             text = if (row.label.isBlank()) row.value else "${row.label}：${row.value}",
-                            fontSize = 12.sp,
+                            fontSize = 13.sp,
                             color = p.textSecondary,
                         )
                     }
                     if (info.note.isNotBlank()) {
-                        Text(info.note, fontSize = 11.sp, color = p.textHint)
+                        Text(info.note, fontSize = 12.sp, color = p.textHint, lineHeight = 17.sp)
                     }
                 }
-            },
-            confirmButton = { TextButton(onClick = { showAboutDialog = false }) { Text("关闭") } },
-        )
+            }
+            SheetActionRow(
+                dismissLabel = null,
+                onDismiss = null,
+                confirmLabel = "关闭",
+                onConfirm = { showAboutDialog = false },
+            )
+        }
     }
 }

@@ -235,6 +235,25 @@ enum class WordFilter {
     LEARNED,
 }
 
+enum class QuizSourceScope(val label: String) {
+    UNLEARNED("仅未学新词"),
+    STARRED("仅星标"),
+    MISTAKES_ALL("全部错题"),
+    MISTAKES_7D("近7天错题"),
+    DIFFICULT("难词低熟练"),
+    WITH_NOTE("带助记笔记"),
+    ALL("整本词库"),
+}
+
+data class CustomQuizFilter(
+    val bookId: Long,
+    val source: QuizSourceScope = QuizSourceScope.UNLEARNED,
+    val excludeKnown: Boolean = true,
+    val posFilter: String = "",
+    val shuffleOrder: Boolean = true,
+    val limit: Int = 20,
+)
+
 data class AnswerRecord(
     val wordId: Long,
     val word: String,

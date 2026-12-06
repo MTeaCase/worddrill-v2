@@ -18,11 +18,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -352,7 +350,7 @@ fun WordNoteBanner(
     }
 }
 
-/** 单词个人笔记 / 助记口诀编辑弹窗。 */
+/** 单词个人笔记 / 助记口诀编辑底部卡片。 */
 @Composable
 fun WordNoteDialog(
     word: Word,
@@ -364,79 +362,66 @@ fun WordNoteDialog(
     var text by remember(word.id, initialNote) { mutableStateOf(initialNote) }
     val templates = remember { listOf("词根词缀：", "熟词僻义：", "易错点：", "谐音助记：") }
 
-    AlertDialog(
+    AppBottomSheet(
         onDismissRequest = onDismiss,
-        title = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("${word.text} · 助记笔记", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text(word.meaningWithPos, fontSize = 12.sp, color = p.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        title = "${word.text} · 助记笔记",
+        subtitle = word.meaningWithPos,
+        trailingHeader = if (text.isNotBlank()) {
+            {
+                TextButton(onClick = { onSave("") }) {
+                    Text("清空", color = p.wrong, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
+        } else {
+            null
         },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    templates.forEach { tag ->
-                        Surface(
-                            onClick = {
-                                if (!text.contains(tag)) {
-                                    text = if (text.isBlank()) tag else "$text\n$tag"
-                                }
-                            },
-                            shape = RoundedCornerShape(50),
-                            color = p.brandSoft,
-                            shadowElevation = 0.dp,
-                        ) {
-                            Text(
-                                text = "+ ${tag.trimEnd('：')}",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = p.brand,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            templates.forEach { tag ->
+                Surface(
+                    onClick = {
+                        if (!text.contains(tag)) {
+                            text = if (text.isBlank()) tag else "$text\n$tag"
                         }
-                    }
-                }
-
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it.take(300) },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 3,
-                    maxLines = 6,
-                    shape = RoundedCornerShape(16.dp),
-                    placeholder = {
-                        Text("写下词根词缀、熟词僻义、谐音或易错提醒…", fontSize = 13.sp, color = p.textHint)
                     },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = p.surface,
-                        unfocusedContainerColor = p.surfaceContainer,
-                        focusedBorderColor = p.brand,
-                        unfocusedBorderColor = p.divider,
-                    ),
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onSave(text) }) {
-                Text("保存", fontWeight = FontWeight.SemiBold)
-            }
-        },
-        dismissButton = {
-            Row {
-                if (text.isNotBlank()) {
-                    TextButton(onClick = { onSave("") }) {
-                        Text("清空", color = p.wrong)
-                    }
-                }
-                TextButton(onClick = onDismiss) {
-                    Text("取消", color = p.textSecondary)
+                    shape = RoundedCornerShape(50),
+                    color = p.brandSoft,
+                    shadowElevation = 0.dp,
+                ) {
+                    Text(
+                        text = "+ ${tag.trimEnd('：')}",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = p.brand,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                    )
                 }
             }
-        },
-    )
+        }
+
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it.take(300) },
+            modifier = Modifier.fillMaxWidth(),
+            minLines = 3,
+            maxLines = 6,
+            shape = RoundedCornerShape(16.dp),
+            placeholder = {
+                Text("写下词根词缀、熟词僻义、谐音或易错提醒…", fontSize = 13.sp, color = p.textHint)
+            },
+            colors = sheetTextFieldColors(),
+        )
+
+        SheetActionRow(
+            dismissLabel = "取消",
+            onDismiss = onDismiss,
+            confirmLabel = "保存笔记",
+            onConfirm = { onSave(text) },
+        )
+    }
 }

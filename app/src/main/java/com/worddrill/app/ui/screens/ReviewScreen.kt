@@ -3,6 +3,7 @@ package com.worddrill.app.ui.screens
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -22,8 +23,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.res.painterResource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -49,6 +52,7 @@ import com.worddrill.app.ui.theme.WordDrillThemeTokens
 fun ReviewScreen(
     state: MainUiState,
     onStartDueReview: () -> Unit,
+    onOpenCustomQuiz: () -> Unit,
     onOpenMistakes: () -> Unit,
     onOpenLearned: () -> Unit,
     onOpenStarred: () -> Unit,
@@ -107,12 +111,46 @@ fun ReviewScreen(
                 color = p.textPrimary,
                 letterSpacing = (-0.4).sp,
             )
-            PillBadge(
-                text = state.selectedBook?.name ?: "当前词库",
-                containerColor = p.glassCard,
-                contentColor = p.textPrimary,
-                iconRes = R.drawable.ic_book,
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val customQuizInteraction = remember { MutableInteractionSource() }
+                Surface(
+                    onClick = onOpenCustomQuiz,
+                    interactionSource = customQuizInteraction,
+                    modifier = Modifier.pressScale(customQuizInteraction, 0.96f),
+                    shape = RoundedCornerShape(50),
+                    color = p.brandSoft,
+                    border = BorderStroke(1.dp, p.brand.copy(alpha = 0.35f)),
+                    shadowElevation = 0.dp,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_tune),
+                            contentDescription = null,
+                            tint = p.brand,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = "筛选组卷",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.brand,
+                        )
+                    }
+                }
+                PillBadge(
+                    text = state.selectedBook?.name ?: "当前词库",
+                    containerColor = p.glassCard,
+                    contentColor = p.textPrimary,
+                    iconRes = R.drawable.ic_book,
+                )
+            }
         }
 
         GlassCard {

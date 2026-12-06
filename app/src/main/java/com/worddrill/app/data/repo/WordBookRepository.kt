@@ -12,12 +12,15 @@ import com.worddrill.app.data.db.WordDb
 import com.worddrill.app.data.db.WordlistMigration
 import com.worddrill.app.di.AppDispatchers
 import com.worddrill.app.domain.model.Book
+import com.worddrill.app.domain.model.CustomQuizFilter
 import com.worddrill.app.domain.model.ImportResult
 import com.worddrill.app.domain.model.MistakeSort
+import com.worddrill.app.domain.model.QuizSourceScope
 import com.worddrill.app.domain.model.Word
 import com.worddrill.app.domain.model.WordFilter
 import com.worddrill.app.domain.parser.VocabEntry
 import com.worddrill.app.domain.quiz.Confuse
+import com.worddrill.app.domain.scheduler.ReviewScheduler
 import com.worddrill.app.domain.text.Pos
 import kotlinx.coroutines.withContext
 
@@ -265,6 +268,60 @@ class WordBookRepository(
             candidates
         }
         pool.shuffled().take(count)
+    }
+
+    /** 根据多维组合条件实时筛选可用于快速组卷的单词 ID 列表（保留词序或随机打乱）。 */
+    suspend fun filterQuizWordIds(
+        filter: CustomQuizFilter,
+        now: Long = System.currentTimeMillis(),
+    ): List<Long> = withContext(dispatchers.io) {
+        val db = dbHelper.readableDatabase
+        val args = mutableListOf(filter.bookId.toString())
+        val sb = StringBuilder(
+            """
+            SELECT w._id, w.pos
+            FROM words w
+            LEFT JOIN review r ON r.word_id = w._id
+            LEFT JOIN mistakes m ON m.word_id = w._id
+            LEFT JOIN practice_log p ON p.word_id = w._id
+            WHERE w.book_id = ? AND w.blocked = 0
+            """.trimIndent(),
+        )
+        if (filter.excludeKnown) {
+            sb.append(" AND w.known = 0")
+        }
+        when (filter.source) {
+            QuizSourceScope.ALL -> Unit
+            QuizSourceScope.UNLEARNED -> sb.append(" AND p.word_id IS NULL")
+            QuizSourceScope.STARRED -> sb.append(" AND w.starred = 1")
+            QuizSourceScope.MISTAKES_ALL -> sb.append(" AND m.word_id IS NOT NULL")
+            QuizSourceScope.MISTAKES_7D -> {
+                val cutoff = (now - 7L * ReviewScheduler.DAY_MS).toString()
+                sb.append(
+                    " AND ((m.word_id IS NOT NULL AND m.last_at >= ?) OR " +
+                        "EXISTS (SELECT 1 FROM practice_event e WHERE e.word_id = w._id AND e.correct = 0 AND e.at >= ?))",
+                )
+                args.add(cutoff)
+                args.add(cutoff)
+            }
+            QuizSourceScope.DIFFICULT -> sb.append(
+                " AND (COALESCE(m.wrong, 0) >= 2 OR COALESCE(r.lapses, 0) >= 1 OR (r.word_id IS NOT NULL AND r.ease < 2.2))",
+            )
+            QuizSourceScope.WITH_NOTE -> sb.append(" AND trim(w.note) <> ''")
+        }
+        sb.append(" ORDER BY w.ord ASC")
+
+        val matched = ArrayList<Long>(64)
+        db.rawQuery(sb.toString(), args.toTypedArray()).use { c ->
+            while (c.moveToNext()) {
+                val id = c.getLong(0)
+                val pos = c.getString(1) ?: ""
+                if (filter.posFilter.isEmpty() || Pos.matchesFilter(pos, filter.posFilter)) {
+                    matched.add(id)
+                }
+            }
+        }
+        if (filter.shuffleOrder) matched.shuffled() else matched
     }
 
     suspend fun setStar(wordId: Long, starred: Boolean) = withContext(dispatchers.dbWrite) {

@@ -104,6 +104,19 @@ class PracticeSessionViewModel(
     private var itemShownAtMs = 0L
     private var buildJob: Job? = null
     private var lastUndoRecord: AnswerRecord? = null
+    private val pendingAnswerJobs = mutableListOf<Job>()
+
+    private fun launchTrackedWrite(block: suspend () -> Unit) {
+        lateinit var job: Job
+        job = viewModelScope.launch {
+            try {
+                block()
+            } finally {
+                pendingAnswerJobs.remove(job)
+            }
+        }
+        pendingAnswerJobs.add(job)
+    }
 
     fun start(launch: PracticeLaunch) {
         buildJob?.cancel()
@@ -364,7 +377,7 @@ class PracticeSessionViewModel(
         if (!remembered && requeuedIds.add(item.word.id)) {
             queue.requeue(item)
         }
-        viewModelScope.launch {
+        launchTrackedWrite {
             reviewRepo.recordAnswer(item.word.id, item.mode, remembered, elapsed)
             onRefreshWidgets()
         }
@@ -469,7 +482,7 @@ class PracticeSessionViewModel(
             )
         }
 
-        viewModelScope.launch {
+        launchTrackedWrite {
             reviewRepo.recordAnswer(item.word.id, item.mode, correct, elapsed)
             onRefreshWidgets()
         }
@@ -496,6 +509,7 @@ class PracticeSessionViewModel(
 
     private fun finishSession() {
         viewModelScope.launch {
+            pendingAnswerJobs.toList().forEach { it.join() }
             val unlocked = runCatching { statsRepo.checkAchievements() }.getOrDefault(emptyList())
             onRefreshWidgets()
             _uiState.update {
