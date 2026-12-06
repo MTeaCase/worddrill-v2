@@ -33,10 +33,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextFieldColors
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -377,7 +377,7 @@ fun AppTextSheet(
 }
 
 @Composable
-fun sheetTextFieldColors(): OutlinedTextFieldColors {
+fun sheetTextFieldColors(): TextFieldColors {
     val p = WordDrillThemeTokens.palette
     return OutlinedTextFieldDefaults.colors(
         focusedContainerColor = p.surface,
