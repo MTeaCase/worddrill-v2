@@ -60,7 +60,7 @@ jobs:
           fi
           "$APKSIGNER" verify --print-certs "$APK" | tee release-cert.txt
           KEYSTORE_SHA="$(keytool -list -v -keystore keystore/worddrill-debug.p12 -storepass android -alias worddrill | awk '/SHA256:/ {gsub(/:/, "", $2); print tolower($2)}' | head -n 1)"
-          RELEASE_SHA="$(awk -F': ' '/certificate SHA-256 digest:/ {print tolower($2)}' release-cert.txt | tr -d '[:space:]' | head -n 1)"
+          RELEASE_SHA="$(awk '/certificate SHA-256 digest:/ {print tolower($NF)}' release-cert.txt | tr -d '[:space:]' | head -n 1)"
           echo "KEYSTORE_SHA=$KEYSTORE_SHA"
           echo "RELEASE_SHA=$RELEASE_SHA"
           if [ -z "$KEYSTORE_SHA" ] || [ "$KEYSTORE_SHA" != "$RELEASE_SHA" ]; then
