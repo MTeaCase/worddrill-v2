@@ -20,6 +20,9 @@ data class QuizItem(
     val optionWords: List<Word> = emptyList(),
     val flashcard: Boolean = false,
     val confusablePartner: Word? = null,
+    val phraseGroup: PhraseGroup? = null,
+    val phraseAnswer: PhraseEntry? = null,
+    val rareEntry: RareMeaningEntry? = null,
 )
 
 object QuizEngine {
@@ -268,6 +271,10 @@ object QuizEngine {
                 )
             }
         }
+
+        PracticeMode.PHRASE_DISTINCTION,
+        PracticeMode.RARE_MEANING,
+        -> makeItem(word, allWords, PracticeMode.EN_ZH, random, confusePool, varyDistractors)
     }
 
     data class ExampleBlank(val line: String, val token: String)

@@ -62,6 +62,12 @@ enum class ThemeMode(val label: String) {
     DARK("深色"),
 }
 
+enum class KnownBehavior(val label: String, val subtitle: String) {
+    ENTER_REVIEW("进入复习系统（默认）", "按间隔重复排期，后续定期巩固复习"),
+    FLASHCARD_DIRECT_MASTER("仅闪卡「记得」标已掌握", "闪卡右滑直接标为已掌握，其余模式正常复习"),
+    ALL_DIRECT_MASTER("所有模式答对直接标已掌握", "任意题型答对均标为已掌握，不再重复抽取"),
+}
+
 enum class ColorSchemePreset(
     val label: String,
     val subtitle: String,
@@ -214,6 +220,8 @@ enum class PracticeMode(
 ) {
     FLASHCARD("闪卡快刷", "点卡翻面看释义例句，左滑忘 / 右滑过", "点卡翻面 · 左滑忘右滑过", PracticeModeGroup.FEATURED),
     CONFUSABLE("易混词辨析", "专练形近易混词，答错弹出双词对比", "双词对比 · 专克形近词", PracticeModeGroup.CHOICE),
+    PHRASE_DISTINCTION("词组辨析", "同根易混短语 4 选 1，答后展开全组对比", "同族短语 · 语境辨析", PracticeModeGroup.CHOICE),
+    RARE_MEANING("熟词僻义", "结合例句专考高频熟词的不常见释义", "语境选义 · 熟词生义", PracticeModeGroup.CHOICE),
     EN_ZH("英译汉", "看英文，从四个中文释义中选", "看英文 · 选中文释义", PracticeModeGroup.CHOICE),
     ZH_EN("汉译英", "看中文，从四个英文单词中选", "看中文 · 选英文单词", PracticeModeGroup.CHOICE),
     ZH_EN_SPELL("单词默写", "看中文，自己拼写英文", "看中文 · 拼写英文", PracticeModeGroup.SPELL),

@@ -38,6 +38,12 @@ class PracticeQueue {
         if (plannedTotal > items.size) plannedTotal--
     }
 
+    fun insertAt(index: Int, item: QuizItem) {
+        val safe = index.coerceIn(0, items.size)
+        items.add(safe, item)
+        plannedTotal = maxOf(plannedTotal, items.size)
+    }
+
     fun replaceAt(index: Int, item: QuizItem) {
         if (index in items.indices) items[index] = item
     }
@@ -45,6 +51,14 @@ class PracticeQueue {
     fun requeue(item: QuizItem) {
         items += item
         plannedTotal = maxOf(plannedTotal, items.size)
+    }
+
+    fun removeLastIfMatching(wordId: Long): Boolean {
+        val last = items.lastOrNull() ?: return false
+        if (last.word.id != wordId) return false
+        items.removeAt(items.lastIndex)
+        if (plannedTotal > items.size) plannedTotal--
+        return true
     }
 
     fun next(index: Int): Next {

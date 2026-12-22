@@ -73,7 +73,9 @@ import com.worddrill.app.domain.scheduler.ReviewRating
 import com.worddrill.app.ui.components.ConfusableComparisonCard
 import com.worddrill.app.ui.components.FrostedCircleButton
 import com.worddrill.app.ui.components.GlassCard
+import com.worddrill.app.ui.components.PhraseFamilyCard
 import com.worddrill.app.ui.components.PillBadge
+import com.worddrill.app.ui.components.RareMeaningComparisonCard
 import com.worddrill.app.ui.components.WordNoteBanner
 import com.worddrill.app.ui.components.WordNoteDialog
 import com.worddrill.app.ui.components.pressScale
@@ -134,6 +136,14 @@ fun PracticeSessionScreen(
                         color = p.textPrimary,
                         modifier = Modifier.weight(1f),
                     )
+                    AnimatedVisibility(visible = state.canUndo) {
+                        FrostedCircleButton(
+                            iconRes = R.drawable.ic_restore,
+                            contentDescription = "撤销上一张",
+                            onClick = vm::undoLastFlashcard,
+                            tint = p.brand,
+                        )
+                    }
                     if (state.totalPlanned > 0) {
                         PillBadge(
                             text = "${(state.currentIndex + 1).coerceAtMost(state.totalPlanned)} / ${state.totalPlanned}",
@@ -141,7 +151,7 @@ fun PracticeSessionScreen(
                             contentColor = p.brand,
                         )
                     }
-                    state.currentItem?.let { item ->
+                    state.currentItem?.takeIf { it.word.id > 0L }?.let { item ->
                         FrostedCircleButton(
                             iconRes = if (item.word.starred) R.drawable.ic_star_filled else R.drawable.ic_star_outline,
                             contentDescription = "星标",
@@ -257,18 +267,36 @@ fun PracticeSessionScreen(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        if (item.word.pos.isNotBlank() && item.mode != PracticeMode.FORM) {
-                                            PillBadge(
-                                                text = item.word.pos,
-                                                containerColor = p.surfaceVariant,
-                                                contentColor = p.textSecondary,
-                                            )
+                                        when (item.mode) {
+                                            PracticeMode.PHRASE_DISTINCTION -> {
+                                                PillBadge(
+                                                    text = "词组辨析",
+                                                    containerColor = p.brandSoft,
+                                                    contentColor = p.brand,
+                                                )
+                                            }
+                                            PracticeMode.RARE_MEANING -> {
+                                                PillBadge(
+                                                    text = "熟词僻义 · 选生僻义",
+                                                    containerColor = p.warmBg,
+                                                    contentColor = p.warn,
+                                                )
+                                            }
+                                            else -> {
+                                                if (item.word.pos.isNotBlank() && item.mode != PracticeMode.FORM) {
+                                                    PillBadge(
+                                                        text = item.word.pos,
+                                                        containerColor = p.surfaceVariant,
+                                                        contentColor = p.textSecondary,
+                                                    )
+                                                }
+                                                PillBadge(
+                                                    text = state.accent.label,
+                                                    containerColor = p.brandSoft,
+                                                    contentColor = p.brand,
+                                                )
+                                            }
                                         }
-                                        PillBadge(
-                                            text = state.accent.label,
-                                            containerColor = p.brandSoft,
-                                            contentColor = p.brand,
-                                        )
                                     }
 
                                     Text(
@@ -295,31 +323,36 @@ fun PracticeSessionScreen(
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Surface(
-                                            onClick = vm::speakCurrent,
-                                            shape = RoundedCornerShape(50),
-                                            color = p.brandSoft,
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        if (item.mode != PracticeMode.PHRASE_DISTINCTION || state.answered) {
+                                            Surface(
+                                                onClick = vm::speakCurrent,
+                                                shape = RoundedCornerShape(50),
+                                                color = p.brandSoft,
                                             ) {
-                                                Icon(
-                                                    painter = painterResource(R.drawable.ic_volume_up),
-                                                    contentDescription = "朗读",
-                                                    tint = p.brand,
-                                                    modifier = Modifier.size(16.dp),
-                                                )
-                                                Text(
-                                                    text = "朗读发音",
-                                                    fontSize = 13.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = p.brand,
-                                                )
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Icon(
+                                                        painter = painterResource(R.drawable.ic_volume_up),
+                                                        contentDescription = "朗读",
+                                                        tint = p.brand,
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
+                                                    Text(
+                                                        text = "朗读发音",
+                                                        fontSize = 13.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = p.brand,
+                                                    )
+                                                }
                                             }
                                         }
-                                        if (item.firstTime && !state.answered) {
+                                        if (item.firstTime && !state.answered && item.word.id > 0L &&
+                                            item.mode != PracticeMode.PHRASE_DISTINCTION &&
+                                            item.mode != PracticeMode.RARE_MEANING
+                                        ) {
                                             Surface(
                                                 onClick = vm::markKnownAndSkip,
                                                 shape = RoundedCornerShape(50),
@@ -547,11 +580,30 @@ fun PracticeSessionScreen(
                                                 }
                                             }
                                         }
-                                        WordNoteBanner(
-                                            note = item.word.note,
-                                            onEdit = { editingNoteWord = item.word },
-                                        )
+                                        if (item.word.id > 0L) {
+                                            WordNoteBanner(
+                                                note = item.word.note,
+                                                onEdit = { editingNoteWord = item.word },
+                                            )
+                                        }
                                     }
+                                }
+
+                                item.phraseGroup?.let { group ->
+                                    val pickedPhrase = item.options.getOrNull(state.selectedOption)
+                                    PhraseFamilyCard(
+                                        group = group,
+                                        correctPhrase = item.answer,
+                                        pickedPhrase = pickedPhrase,
+                                        onSpeak = vm::speakText,
+                                    )
+                                }
+
+                                item.rareEntry?.let { entry ->
+                                    RareMeaningComparisonCard(
+                                        entry = entry,
+                                        onSpeak = vm::speakText,
+                                    )
                                 }
 
                                 state.confusedWord?.let { partner ->

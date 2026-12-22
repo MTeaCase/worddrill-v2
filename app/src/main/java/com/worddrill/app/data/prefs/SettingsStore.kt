@@ -6,6 +6,7 @@ import androidx.compose.runtime.Immutable
 import com.worddrill.app.BuildConfig
 import com.worddrill.app.domain.model.Accent
 import com.worddrill.app.domain.model.ColorSchemePreset
+import com.worddrill.app.domain.model.KnownBehavior
 import com.worddrill.app.domain.model.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,6 +37,7 @@ data class SettingsSnapshot(
     val autoBackupEnabled: Boolean = true,
     val backupIntervalHours: Int = SettingsStore.DEFAULT_BACKUP_INTERVAL,
     val backupKeepCount: Int = SettingsStore.DEFAULT_BACKUP_KEEP,
+    val knownBehavior: KnownBehavior = KnownBehavior.ENTER_REVIEW,
 )
 
 class SettingsStore(context: Context) {
@@ -141,6 +143,10 @@ class SettingsStore(context: Context) {
         update { putInt(KEY_BACKUP_KEEP, count.coerceIn(MIN_BACKUP_KEEP, MAX_BACKUP_KEEP)) }
     }
 
+    fun setKnownBehavior(behavior: KnownBehavior) {
+        update { putString(KEY_KNOWN_BEHAVIOR, behavior.name) }
+    }
+
     private fun update(block: SharedPreferences.Editor.() -> Unit) {
         prefs.edit().apply(block).apply()
         _state.value = readSnapshot()
@@ -159,6 +165,9 @@ class SettingsStore(context: Context) {
         val palette = prefs.getString(KEY_COLOR_PALETTE, null)
             ?.let { raw -> runCatching { ColorSchemePreset.valueOf(raw) }.getOrNull() }
             ?: ColorSchemePreset.INDIGO_MIST
+        val knownBehavior = prefs.getString(KEY_KNOWN_BEHAVIOR, null)
+            ?.let { raw -> runCatching { KnownBehavior.valueOf(raw) }.getOrNull() }
+            ?: KnownBehavior.ENTER_REVIEW
         val parseUrl = prefs.getString(KEY_SMART_URL, null)?.takeIf { it.isNotBlank() }
             ?: BuildConfig.SMART_PARSE_URL
 
@@ -188,6 +197,7 @@ class SettingsStore(context: Context) {
                 .coerceIn(0, MAX_BACKUP_INTERVAL),
             backupKeepCount = prefs.getInt(KEY_BACKUP_KEEP, DEFAULT_BACKUP_KEEP)
                 .coerceIn(MIN_BACKUP_KEEP, MAX_BACKUP_KEEP),
+            knownBehavior = knownBehavior,
         )
     }
 
@@ -216,6 +226,7 @@ class SettingsStore(context: Context) {
         private const val KEY_AUTO_BACKUP = "auto_backup"
         private const val KEY_BACKUP_INTERVAL = "backup_interval_hours"
         private const val KEY_BACKUP_KEEP = "backup_keep"
+        private const val KEY_KNOWN_BEHAVIOR = "known_behavior"
 
         const val DEFAULT_GOAL = 30
         const val MIN_GOAL = 5

@@ -26,7 +26,7 @@ data class AppDispatchers(
 
 class AppContainer(context: Context) {
 
-    private val appContext = context.applicationContext
+    val appContext = context.applicationContext
 
     val dispatchers = AppDispatchers()
     val appScope = CoroutineScope(SupervisorJob() + dispatchers.default)

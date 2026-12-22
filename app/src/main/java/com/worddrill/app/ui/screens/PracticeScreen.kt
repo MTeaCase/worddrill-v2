@@ -86,6 +86,8 @@ import kotlin.math.ceil
 private fun modeIconRes(mode: PracticeMode): Int = when (mode) {
     PracticeMode.FLASHCARD -> R.drawable.ic_flashcard
     PracticeMode.CONFUSABLE -> R.drawable.ic_compare
+    PracticeMode.PHRASE_DISTINCTION -> R.drawable.ic_book
+    PracticeMode.RARE_MEANING -> R.drawable.ic_grade
     PracticeMode.EN_ZH -> R.drawable.ic_translate
     PracticeMode.ZH_EN -> R.drawable.ic_shuffle
     PracticeMode.ZH_EN_SPELL -> R.drawable.ic_description
@@ -131,6 +133,8 @@ fun PracticeScreen(
         listOf(
             PracticeMode.FLASHCARD,
             PracticeMode.CONFUSABLE,
+            PracticeMode.PHRASE_DISTINCTION,
+            PracticeMode.RARE_MEANING,
             PracticeMode.EN_ZH,
             PracticeMode.ZH_EN_SPELL,
         )
@@ -149,6 +153,8 @@ fun PracticeScreen(
                 PracticeMode.ZH_EN,
                 PracticeMode.LISTEN_ZH,
                 PracticeMode.CONFUSABLE,
+                PracticeMode.PHRASE_DISTINCTION,
+                PracticeMode.RARE_MEANING,
             )
             PracticeModeGroup.SPELL -> listOf(
                 PracticeMode.ZH_EN_SPELL,
@@ -637,6 +643,8 @@ fun PracticeScreen(
                         PracticeMode.ZH_EN,
                         PracticeMode.LISTEN_ZH,
                         PracticeMode.CONFUSABLE,
+                        PracticeMode.PHRASE_DISTINCTION,
+                        PracticeMode.RARE_MEANING,
                     )
                     PracticeModeGroup.SPELL -> listOf(
                         PracticeMode.ZH_EN_SPELL,

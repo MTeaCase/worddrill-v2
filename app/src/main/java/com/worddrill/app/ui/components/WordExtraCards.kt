@@ -44,6 +44,8 @@ import androidx.compose.ui.unit.sp
 import com.worddrill.app.R
 import com.worddrill.app.domain.model.Accent
 import com.worddrill.app.domain.model.Word
+import com.worddrill.app.domain.quiz.PhraseGroup
+import com.worddrill.app.domain.quiz.RareMeaningEntry
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
 
 /**
@@ -346,6 +348,236 @@ fun WordNoteBanner(
                 tint = if (hasNote) p.accent else p.textSecondary,
                 modifier = Modifier.size(18.dp),
             )
+        }
+    }
+}
+
+/** 词组辨析答后家族对比卡片：列出同根易混短语及中文释义，标亮正确项与误选项，支持点读。 */
+@Composable
+fun PhraseFamilyCard(
+    group: PhraseGroup,
+    correctPhrase: String,
+    pickedPhrase: String?,
+    onSpeak: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val p = WordDrillThemeTokens.palette
+    GlassCard(
+        modifier = modifier,
+        cornerRadius = 20.dp,
+        borderColor = p.brand.copy(alpha = 0.25f),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "「${group.head}」同族易混词组对比",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = p.brand,
+                )
+                PillBadge(
+                    text = "共 ${group.items.size} 组",
+                    containerColor = p.brandSoft,
+                    contentColor = p.brand,
+                )
+            }
+            group.items.forEach { entry ->
+                val isCorrect = entry.en == correctPhrase
+                val isPickedWrong = !isCorrect && entry.en == pickedPhrase
+                val bg = when {
+                    isCorrect -> p.correctBg
+                    isPickedWrong -> p.wrongBg
+                    else -> p.surfaceContainer
+                }
+                val border = when {
+                    isCorrect -> p.correct.copy(alpha = 0.45f)
+                    isPickedWrong -> p.wrong.copy(alpha = 0.45f)
+                    else -> p.divider
+                }
+                val textColor = when {
+                    isCorrect -> p.correct
+                    isPickedWrong -> p.wrong
+                    else -> p.textPrimary
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = bg,
+                    border = BorderStroke(1.dp, border),
+                    shadowElevation = 0.dp,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = entry.en,
+                                fontSize = 14.sp,
+                                fontWeight = if (isCorrect || isPickedWrong) FontWeight.Bold else FontWeight.SemiBold,
+                                color = textColor,
+                            )
+                            Text(
+                                text = entry.zh,
+                                fontSize = 12.sp,
+                                color = p.textSecondary,
+                            )
+                        }
+                        IconButton(
+                            onClick = { onSpeak(entry.en) },
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_volume_up),
+                                contentDescription = "朗读 ${entry.en}",
+                                tint = p.brand,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 熟词僻义双栏对比解析卡片：左栏常见义，右栏本句生僻义，并附完整语境例句。 */
+@Composable
+fun RareMeaningComparisonCard(
+    entry: RareMeaningEntry,
+    onSpeak: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val p = WordDrillThemeTokens.palette
+    GlassCard(
+        modifier = modifier,
+        cornerRadius = 20.dp,
+        borderColor = p.brand.copy(alpha = 0.25f),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "熟词僻义辨析 · ${entry.word}",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = p.brand,
+                )
+                IconButton(
+                    onClick = { onSpeak(entry.word) },
+                    modifier = Modifier.size(26.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_volume_up),
+                        contentDescription = "朗读 ${entry.word}",
+                        tint = p.brand,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = p.surfaceContainer,
+                    border = BorderStroke(1.dp, p.divider),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        PillBadge(
+                            text = "常见义",
+                            containerColor = p.surfaceVariant,
+                            contentColor = p.textSecondary,
+                        )
+                        Text(
+                            text = entry.common,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = p.textPrimary,
+                            lineHeight = 18.sp,
+                        )
+                    }
+                }
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = p.correctBg,
+                    border = BorderStroke(1.dp, p.correct.copy(alpha = 0.4f)),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        PillBadge(
+                            text = "本句僻义",
+                            containerColor = p.correct.copy(alpha = 0.16f),
+                            contentColor = p.correct,
+                        )
+                        Text(
+                            text = entry.rareWithPos,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.correct,
+                            lineHeight = 18.sp,
+                        )
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(p.surfaceVariant.copy(alpha = 0.5f))
+                    .padding(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(p.brand),
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(entry.exEn, fontSize = 12.5.sp, color = p.textPrimary)
+                    Text(entry.exZh, fontSize = 12.sp, color = p.textSecondary)
+                }
+            }
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.worddrill.app.ui.practice
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -11,6 +12,7 @@ import com.worddrill.app.di.AppContainer
 import com.worddrill.app.di.AppDispatchers
 import com.worddrill.app.domain.model.Accent
 import com.worddrill.app.domain.model.AnswerRecord
+import com.worddrill.app.domain.model.KnownBehavior
 import com.worddrill.app.domain.model.PracticeMode
 import com.worddrill.app.domain.model.Word
 import com.worddrill.app.domain.model.WordFilter
@@ -18,10 +20,13 @@ import com.worddrill.app.domain.quiz.Confuse
 import com.worddrill.app.domain.quiz.PracticeQueue
 import com.worddrill.app.domain.quiz.QuizEngine
 import com.worddrill.app.domain.quiz.QuizItem
+import com.worddrill.app.domain.quiz.SpecialPracticeLoader
 import com.worddrill.app.domain.scheduler.ReviewRating
 import com.worddrill.app.domain.stats.AchievementDef
 import com.worddrill.app.util.TtsManager
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -82,9 +87,13 @@ data class PracticeSessionUiState(
     val records: List<AnswerRecord> = emptyList(),
     val newlyUnlocked: List<AchievementDef> = emptyList(),
     val snackMessage: String? = null,
-)
+    val undoCount: Int = 0,
+) {
+    val canUndo: Boolean get() = undoCount > 0
+}
 
 class PracticeSessionViewModel(
+    private val appContext: Context,
     private val settingsStore: SettingsStore,
     private val bookRepo: WordBookRepository,
     private val reviewRepo: ReviewRepository,
@@ -93,6 +102,15 @@ class PracticeSessionViewModel(
     private val dispatchers: AppDispatchers,
     private val onRefreshWidgets: () -> Unit = {},
 ) : ViewModel() {
+
+    private data class FlashcardUndoEntry(
+        val previousIndex: Int,
+        val item: QuizItem,
+        val wasRequeued: Boolean,
+        val wasRemoved: Boolean,
+        val addedRecord: Boolean,
+        val snapshotJob: Deferred<ReviewRepository.WordProgressSnapshot?>,
+    )
 
     private val _uiState = MutableStateFlow(PracticeSessionUiState())
     val uiState: StateFlow<PracticeSessionUiState> = _uiState.asStateFlow()
@@ -104,6 +122,7 @@ class PracticeSessionViewModel(
     private var itemShownAtMs = 0L
     private var buildJob: Job? = null
     private var lastUndoRecord: AnswerRecord? = null
+    private val undoStack = ArrayDeque<FlashcardUndoEntry>()
     private val pendingAnswerJobs = mutableListOf<Job>()
 
     private fun launchTrackedWrite(block: suspend () -> Unit) {
@@ -118,11 +137,32 @@ class PracticeSessionViewModel(
         pendingAnswerJobs.add(job)
     }
 
+    private fun <T> launchTrackedAsync(block: suspend () -> T): Deferred<T> {
+        lateinit var deferred: Deferred<T>
+        deferred = viewModelScope.async {
+            try {
+                block()
+            } finally {
+                pendingAnswerJobs.remove(deferred)
+            }
+        }
+        pendingAnswerJobs.add(deferred)
+        return deferred
+    }
+
+    private fun pushUndo(entry: FlashcardUndoEntry) {
+        if (undoStack.size >= MAX_UNDO_STEPS) {
+            undoStack.removeFirst()
+        }
+        undoStack.addLast(entry)
+    }
+
     fun start(launch: PracticeLaunch) {
         buildJob?.cancel()
         queue.reset(mutableListOf(), 0)
         requeuedIds.clear()
         records.clear()
+        undoStack.clear()
         lastUndoRecord = null
 
         val snap = settingsStore.snapshot()
@@ -134,7 +174,60 @@ class PracticeSessionViewModel(
             ttsEnabled = snap.ttsEnabled,
         )
 
+        val launchMode = when (launch) {
+            is PracticeLaunch.Standard -> launch.mode
+            is PracticeLaunch.DailyPackLaunch -> launch.mode
+            is PracticeLaunch.DueReview -> launch.mode
+            is PracticeLaunch.SpecificWords -> launch.mode
+        }
+
         buildJob = viewModelScope.launch {
+            if (launchMode == PracticeMode.PHRASE_DISTINCTION || launchMode == PracticeMode.RARE_MEANING) {
+                val targetBookId = when (launch) {
+                    is PracticeLaunch.Standard -> launch.bookId
+                    is PracticeLaunch.DailyPackLaunch -> launch.bookId
+                    is PracticeLaunch.DueReview -> launch.bookId
+                    is PracticeLaunch.SpecificWords -> null
+                }
+                val wordsByNorm = withContext(dispatchers.io) {
+                    val words = if (targetBookId != null) {
+                        bookRepo.wordsOfBooks(setOf(targetBookId))
+                    } else {
+                        bookRepo.allWords()
+                    }
+                    words.associateBy { Confuse.normalizeWord(it.text) }
+                }
+                sessionWordsByNorm = wordsByNorm
+                val count = when (launch) {
+                    is PracticeLaunch.Standard -> launch.count
+                    is PracticeLaunch.SpecificWords -> launch.wordIds.size.coerceIn(1, 50)
+                    else -> 20
+                }
+                val items = withContext(dispatchers.default) {
+                    if (launchMode == PracticeMode.PHRASE_DISTINCTION) {
+                        SpecialPracticeLoader.buildPhraseQuizItems(
+                            groups = SpecialPracticeLoader.loadPhraseGroups(appContext),
+                            count = count,
+                            wordsByNorm = wordsByNorm,
+                        )
+                    } else {
+                        SpecialPracticeLoader.buildRareMeaningQuizItems(
+                            entries = SpecialPracticeLoader.loadRareMeanings(appContext),
+                            count = count,
+                            wordsByNorm = wordsByNorm,
+                        )
+                    }
+                }
+                if (items.isEmpty()) {
+                    _uiState.update { it.copy(loading = false, emptyMessage = "题库加载失败，请稍后重试") }
+                    return@launch
+                }
+                queue.reset(items.toMutableList(), items.size)
+                queue.markBuilt()
+                showItemAt(0)
+                return@launch
+            }
+
             val (pool, mode, allowRichModes) = loadPool(launch)
             if (pool.isEmpty()) {
                 _uiState.update {
@@ -289,16 +382,18 @@ class PracticeSessionViewModel(
                 selfRated = null,
                 cardFlipped = false,
                 confusedWord = null,
+                undoCount = undoStack.size,
             )
         }
-        if (settingsStore.snapshot().ttsEnabled) {
+        if (settingsStore.snapshot().ttsEnabled && item.mode != PracticeMode.PHRASE_DISTINCTION) {
             ttsManager.speak(item.word.text)
         }
     }
 
     fun speakCurrent() {
         val item = _uiState.value.currentItem ?: return
-        speakText(item.word.text)
+        val target = if (item.mode == PracticeMode.PHRASE_DISTINCTION) item.answer else item.word.text
+        speakText(target)
     }
 
     fun speakText(text: String) {
@@ -374,17 +469,67 @@ class PracticeSessionViewModel(
         )
         records.add(record)
         lastUndoRecord = record
-        if (!remembered && requeuedIds.add(item.word.id)) {
+        val wasRequeued = if (!remembered && requeuedIds.add(item.word.id)) {
             queue.requeue(item)
+            true
+        } else {
+            false
         }
-        launchTrackedWrite {
-            reviewRepo.recordAnswer(item.word.id, item.mode, remembered, elapsed)
+        val directMaster = remembered && settingsStore.snapshot().knownBehavior != KnownBehavior.ENTER_REVIEW
+        val snapshotDeferred = launchTrackedAsync {
+            val snap = reviewRepo.recordAnswer(
+                wordId = item.word.id,
+                mode = item.mode,
+                correct = remembered,
+                elapsedMs = elapsed,
+                markDirectMastered = directMaster,
+            )
             onRefreshWidgets()
+            snap
         }
+        pushUndo(
+            FlashcardUndoEntry(
+                previousIndex = state.currentIndex,
+                item = item,
+                wasRequeued = wasRequeued,
+                wasRemoved = false,
+                addedRecord = true,
+                snapshotJob = snapshotDeferred,
+            ),
+        )
+        _uiState.update { it.copy(undoCount = undoStack.size) }
         handleNext(queue.next(state.currentIndex))
     }
 
+    /** 连续撤销闪卡操作（最多回退 10 步）：恢复队列、移除重排卡片并完整回滚数据库快照。 */
+    fun undoLastFlashcard() {
+        val entry = undoStack.removeLastOrNull() ?: return
+        if (entry.addedRecord && records.isNotEmpty()) {
+            records.removeAt(records.lastIndex)
+        }
+        if (entry.wasRequeued) {
+            queue.removeLastIfMatching(entry.item.word.id)
+            requeuedIds.remove(entry.item.word.id)
+        }
+        if (entry.wasRemoved) {
+            queue.insertAt(entry.previousIndex, entry.item)
+        }
+        val remaining = undoStack.size
+        _uiState.update {
+            it.copy(
+                undoCount = remaining,
+                snackMessage = if (remaining > 0) "已撤销上一张，还可再撤 $remaining 步" else "已撤销上一张",
+            )
+        }
+        showItemAt(entry.previousIndex)
+        launchTrackedWrite {
+            entry.snapshotJob.await()?.let { reviewRepo.restoreSnapshot(it) }
+            onRefreshWidgets()
+        }
+    }
+
     fun saveWordNote(wordId: Long, note: String) {
+        if (wordId <= 0L) return
         val trimmed = note.trim()
         val state = _uiState.value
         val item = state.currentItem
@@ -411,6 +556,37 @@ class PracticeSessionViewModel(
     fun markKnownAndSkip() {
         val state = _uiState.value
         val item = state.currentItem ?: return
+        if (item.word.id <= 0L) {
+            queue.removeAt(state.currentIndex)
+            handleNext(queue.next(state.currentIndex - 1))
+            return
+        }
+        if (item.flashcard) {
+            val snapshotDeferred = launchTrackedAsync {
+                val snap = reviewRepo.setKnownWithSnapshot(item.word.id, true)
+                onRefreshWidgets()
+                snap
+            }
+            pushUndo(
+                FlashcardUndoEntry(
+                    previousIndex = state.currentIndex,
+                    item = item,
+                    wasRequeued = false,
+                    wasRemoved = true,
+                    addedRecord = false,
+                    snapshotJob = snapshotDeferred,
+                ),
+            )
+            queue.removeAt(state.currentIndex)
+            _uiState.update {
+                it.copy(
+                    undoCount = undoStack.size,
+                    snackMessage = "「${item.word.text}」已标记为掌握，可点左上撤销",
+                )
+            }
+            handleNext(queue.next(state.currentIndex - 1))
+            return
+        }
         viewModelScope.launch {
             bookRepo.setKnown(item.word.id, true)
             onRefreshWidgets()
@@ -426,6 +602,7 @@ class PracticeSessionViewModel(
     fun toggleStar() {
         val state = _uiState.value
         val item = state.currentItem ?: return
+        if (item.word.id <= 0L) return
         val newStar = !item.word.starred
         val updated = item.copy(word = item.word.copy(starred = newStar))
         queue.replaceAt(state.currentIndex, updated)
@@ -438,7 +615,7 @@ class PracticeSessionViewModel(
     fun rateSelf(rating: ReviewRating) {
         val state = _uiState.value
         val item = state.currentItem ?: return
-        if (!state.answered) return
+        if (!state.answered || item.word.id <= 0L) return
         _uiState.update { it.copy(selfRated = rating) }
         viewModelScope.launch {
             reviewRepo.rateWord(item.word.id, rating)
@@ -482,8 +659,15 @@ class PracticeSessionViewModel(
             )
         }
 
+        val directMaster = correct && settingsStore.snapshot().knownBehavior == KnownBehavior.ALL_DIRECT_MASTER
         launchTrackedWrite {
-            reviewRepo.recordAnswer(item.word.id, item.mode, correct, elapsed)
+            reviewRepo.recordAnswer(
+                wordId = item.word.id,
+                mode = item.mode,
+                correct = correct,
+                elapsedMs = elapsed,
+                markDirectMastered = directMaster,
+            )
             onRefreshWidgets()
         }
     }
@@ -531,6 +715,7 @@ class PracticeSessionViewModel(
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             return PracticeSessionViewModel(
+                appContext = container.appContext,
                 settingsStore = container.settingsStore,
                 bookRepo = container.wordBookRepository,
                 reviewRepo = container.reviewRepository,
@@ -540,5 +725,9 @@ class PracticeSessionViewModel(
                 onRefreshWidgets = container::refreshWidgets,
             ) as T
         }
+    }
+
+    companion object {
+        const val MAX_UNDO_STEPS = 10
     }
 }

@@ -55,6 +55,7 @@ import com.worddrill.app.data.prefs.SettingsStore
 import com.worddrill.app.di.AppContainer
 import com.worddrill.app.domain.model.Accent
 import com.worddrill.app.domain.model.ColorSchemePreset
+import com.worddrill.app.domain.model.KnownBehavior
 import com.worddrill.app.domain.model.ThemeMode
 import com.worddrill.app.ui.MainUiState
 import com.worddrill.app.ui.components.AppBottomSheet
@@ -104,6 +105,7 @@ fun MineScreen(
     var showThemeDialog by remember { mutableStateOf(false) }
     var showPaletteSheet by remember { mutableStateOf(false) }
     var showGoalDialog by remember { mutableStateOf(false) }
+    var showKnownBehaviorSheet by remember { mutableStateOf(false) }
     var showQuotaDialog by remember { mutableStateOf(false) }
     var showExamDialog by remember { mutableStateOf(false) }
     var showRateDialog by remember { mutableStateOf(false) }
@@ -262,6 +264,21 @@ fun MineScreen(
                         trailingText = if (settings.examDate > 0L) settings.examName.ifBlank { "已设置" } else "未设置",
                         showChevron = true,
                         onClick = { showExamDialog = true },
+                    )
+                    SettingRowDivider()
+                    SettingRowItem(
+                        iconRes = R.drawable.ic_check_circle,
+                        iconTint = p.mint,
+                        iconBg = p.mintContainer,
+                        title = "“会 / 记得”处理方式",
+                        subtitle = settings.knownBehavior.subtitle,
+                        trailingText = when (settings.knownBehavior) {
+                            KnownBehavior.ENTER_REVIEW -> "进复习"
+                            KnownBehavior.FLASHCARD_DIRECT_MASTER -> "闪卡已掌握"
+                            KnownBehavior.ALL_DIRECT_MASTER -> "全部已掌握"
+                        },
+                        showChevron = true,
+                        onClick = { showKnownBehaviorSheet = true },
                     )
                     SettingRowDivider()
                     SettingRowItem(
@@ -690,6 +707,26 @@ fun MineScreen(
                     onClick = {
                         onSetDailyGoal(goal)
                         showGoalDialog = false
+                    },
+                )
+            }
+        }
+    }
+
+    if (showKnownBehaviorSheet) {
+        AppBottomSheet(
+            onDismissRequest = { showKnownBehaviorSheet = false },
+            title = "“会 / 记得”处理方式",
+            subtitle = "选择答对或闪卡右滑「记得」后，单词如何进入复习系统",
+        ) {
+            KnownBehavior.entries.forEach { behavior ->
+                SheetOptionCard(
+                    title = behavior.label,
+                    subtitle = behavior.subtitle,
+                    selected = settings.knownBehavior == behavior,
+                    onClick = {
+                        container.settingsStore.setKnownBehavior(behavior)
+                        showKnownBehaviorSheet = false
                     },
                 )
             }
