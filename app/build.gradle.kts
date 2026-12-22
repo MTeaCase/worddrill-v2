@@ -54,6 +54,10 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true
+            ndk {
+                // 仅保留 arm64-v8a，裁剪 x86/x86_64/armeabi-v7a 等多余原生库
+                abiFilters += listOf("arm64-v8a")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
