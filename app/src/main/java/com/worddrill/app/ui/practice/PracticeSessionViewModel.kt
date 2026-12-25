@@ -106,7 +106,6 @@ class PracticeSessionViewModel(
     private data class FlashcardUndoEntry(
         val previousIndex: Int,
         val item: QuizItem,
-        val wasRequeued: Boolean,
         val wasRemoved: Boolean,
         val addedRecord: Boolean,
         val snapshotJob: Deferred<ReviewRepository.WordProgressSnapshot?>,
@@ -151,9 +150,6 @@ class PracticeSessionViewModel(
     }
 
     private fun pushUndo(entry: FlashcardUndoEntry) {
-        if (undoStack.size >= MAX_UNDO_STEPS) {
-            undoStack.removeFirst()
-        }
         undoStack.addLast(entry)
     }
 
@@ -469,12 +465,6 @@ class PracticeSessionViewModel(
         )
         records.add(record)
         lastUndoRecord = record
-        val wasRequeued = if (!remembered && requeuedIds.add(item.word.id)) {
-            queue.requeue(item)
-            true
-        } else {
-            false
-        }
         val directMaster = remembered && settingsStore.snapshot().knownBehavior != KnownBehavior.ENTER_REVIEW
         val snapshotDeferred = launchTrackedAsync {
             val snap = reviewRepo.recordAnswer(
@@ -491,7 +481,6 @@ class PracticeSessionViewModel(
             FlashcardUndoEntry(
                 previousIndex = state.currentIndex,
                 item = item,
-                wasRequeued = wasRequeued,
                 wasRemoved = false,
                 addedRecord = true,
                 snapshotJob = snapshotDeferred,
@@ -501,15 +490,11 @@ class PracticeSessionViewModel(
         handleNext(queue.next(state.currentIndex))
     }
 
-    /** 连续撤销闪卡操作（最多回退 10 步）：恢复队列、移除重排卡片并完整回滚数据库快照。 */
+    /** 连续撤销闪卡操作（本轮不限步数）：恢复队列并完整回滚数据库快照。 */
     fun undoLastFlashcard() {
         val entry = undoStack.removeLastOrNull() ?: return
         if (entry.addedRecord && records.isNotEmpty()) {
             records.removeAt(records.lastIndex)
-        }
-        if (entry.wasRequeued) {
-            queue.removeLastIfMatching(entry.item.word.id)
-            requeuedIds.remove(entry.item.word.id)
         }
         if (entry.wasRemoved) {
             queue.insertAt(entry.previousIndex, entry.item)
@@ -571,7 +556,6 @@ class PracticeSessionViewModel(
                 FlashcardUndoEntry(
                     previousIndex = state.currentIndex,
                     item = item,
-                    wasRequeued = false,
                     wasRemoved = true,
                     addedRecord = false,
                     snapshotJob = snapshotDeferred,
@@ -725,9 +709,5 @@ class PracticeSessionViewModel(
                 onRefreshWidgets = container::refreshWidgets,
             ) as T
         }
-    }
-
-    companion object {
-        const val MAX_UNDO_STEPS = 10
     }
 }
