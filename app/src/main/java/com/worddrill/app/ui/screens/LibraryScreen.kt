@@ -293,7 +293,11 @@ fun LibraryScreen(
         ) {
             items(filteredWords, key = { it.id }) { word ->
                 val ipa = word.phonetic(settings.accent)
-                GlassCard(cornerRadius = 20.dp, onClick = { detailWord = word }) {
+                GlassCard(
+                    modifier = Modifier.animateItem(),
+                    cornerRadius = 20.dp,
+                    onClick = { detailWord = word },
+                ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()

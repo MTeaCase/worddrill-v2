@@ -5,10 +5,12 @@ on:
     branches: [main]
     paths-ignore:
       - "**.md"
+      - "!app/src/main/assets/**"
       - ".github/workflows/release.yml"
   pull_request:
     paths-ignore:
       - "**.md"
+      - "!app/src/main/assets/**"
   workflow_dispatch:
 
 concurrency:
@@ -53,8 +55,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.m2/repository/org/robolectric
-          key: robolectric-sdk34-${{ hashFiles('app/build.gradle.kts') }}
-          restore-keys: robolectric-sdk34-
+          key: robolectric-sdk36-${{ hashFiles('app/build.gradle.kts') }}
+          restore-keys: robolectric-sdk36-
 
       - name: Run unit tests and build debug APK
         run: |

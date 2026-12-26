@@ -455,14 +455,17 @@ private fun WordDrillShell(
                         ) {
                             composable(MainTab.PRACTICE.route) {
                                 PracticeScreen(
+                                    container = container,
                                     state = state,
                                     settings = settings,
                                     onSelectBook = vm::selectBook,
                                     onSelectMode = vm::selectMode,
+                                    onPracticeOrderChange = { container.settingsStore.setPracticeOrder(it) },
+                                    onSaveFeaturedModes = { container.settingsStore.setFeaturedModes(it) },
                                     onStartDailyPack = {
                                         launchPractice(PracticeLaunch.DailyPackLaunch(bookId, state.selectedMode))
                                     },
-                                    onStartPractice = { count, startOrd, endOrd, allowRepeat ->
+                                    onStartPractice = { count, startOrd, endOrd, allowRepeat, order, startLetter ->
                                         launchPractice(
                                             PracticeLaunch.Standard(
                                                 bookId = bookId,
@@ -471,6 +474,8 @@ private fun WordDrillShell(
                                                 startOrd = startOrd,
                                                 endOrd = endOrd,
                                                 allowRepeat = allowRepeat,
+                                                order = order,
+                                                startLetter = startLetter,
                                             ),
                                         )
                                     },
@@ -676,10 +681,11 @@ private fun WordDrillShell(
             container = container,
             selectedBook = state.selectedBook,
             defaultMode = state.selectedMode,
+            defaultOrder = settings.practiceOrder,
             ttsEnabled = settings.ttsEnabled,
             onDismiss = { showCustomQuizSheet = false },
-            onLaunch = { wordIds, mode ->
-                launchPractice(PracticeLaunch.SpecificWords(wordIds, mode))
+            onLaunch = { wordIds, mode, preserveOrder ->
+                launchPractice(PracticeLaunch.SpecificWords(wordIds, mode, preserveOrder = preserveOrder))
             },
         )
     }

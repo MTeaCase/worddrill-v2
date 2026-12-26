@@ -138,7 +138,7 @@ fun MistakesScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         items(items, key = { it.word.id }) { item ->
-                            GlassCard {
+                            GlassCard(modifier = Modifier.animateItem()) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()

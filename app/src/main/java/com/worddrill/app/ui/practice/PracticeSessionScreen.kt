@@ -228,13 +228,18 @@ fun PracticeSessionScreen(
                         animationSpec = tween(durationMillis = 260),
                         label = "sessionProgress",
                     )
+                    val progressColor by animateColorAsState(
+                        targetValue = if (targetProgress >= 1f) p.correct else p.brand,
+                        animationSpec = tween(durationMillis = 320),
+                        label = "sessionProgressColor",
+                    )
                     LinearProgressIndicator(
                         progress = { animatedProgress },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(6.dp)
                             .clip(RoundedCornerShape(3.dp)),
-                        color = p.brand,
+                        color = progressColor,
                         trackColor = p.surfaceVariant,
                     )
                     Spacer(Modifier.height(14.dp))
@@ -585,6 +590,20 @@ fun PracticeSessionScreen(
                                     }
                                 }
                             } else {
+                                val spellBorderColor by animateColorAsState(
+                                    targetValue = when {
+                                        state.answered && state.lastCorrect -> p.correct
+                                        state.answered && !state.lastCorrect -> p.wrong
+                                        else -> p.brand
+                                    },
+                                    animationSpec = tween(220),
+                                    label = "spellBorderColor",
+                                )
+                                val spellPopScale by animateFloatAsState(
+                                    targetValue = if (state.answered && state.lastCorrect) 1.02f else 1f,
+                                    animationSpec = spring(dampingRatio = 0.5f, stiffness = 420f),
+                                    label = "spellPopScale",
+                                )
                                 OutlinedTextField(
                                     value = state.spellInput,
                                     onValueChange = vm::updateSpellInput,
@@ -593,6 +612,8 @@ fun PracticeSessionScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .graphicsLayer {
+                                            scaleX = spellPopScale
+                                            scaleY = spellPopScale
                                             if (state.answered && !state.lastCorrect) {
                                                 translationX = wrongShakeX.value
                                             }
@@ -604,8 +625,11 @@ fun PracticeSessionScreen(
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedContainerColor = p.surface,
                                         unfocusedContainerColor = p.glassCard,
-                                        focusedBorderColor = p.brand,
-                                        unfocusedBorderColor = p.glassStroke,
+                                        focusedBorderColor = spellBorderColor,
+                                        unfocusedBorderColor = if (state.answered) spellBorderColor else p.glassStroke,
+                                        disabledBorderColor = spellBorderColor,
+                                        disabledContainerColor = if (state.answered && state.lastCorrect) p.correctBg.copy(alpha = 0.35f) else p.glassCard,
+                                        disabledTextColor = p.textPrimary,
                                     ),
                                 )
 

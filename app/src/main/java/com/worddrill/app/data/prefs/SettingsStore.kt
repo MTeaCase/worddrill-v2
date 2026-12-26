@@ -7,6 +7,8 @@ import com.worddrill.app.BuildConfig
 import com.worddrill.app.domain.model.Accent
 import com.worddrill.app.domain.model.ColorSchemePreset
 import com.worddrill.app.domain.model.KnownBehavior
+import com.worddrill.app.domain.model.PracticeMode
+import com.worddrill.app.domain.model.PracticeOrder
 import com.worddrill.app.domain.model.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -38,6 +40,8 @@ data class SettingsSnapshot(
     val backupIntervalHours: Int = SettingsStore.DEFAULT_BACKUP_INTERVAL,
     val backupKeepCount: Int = SettingsStore.DEFAULT_BACKUP_KEEP,
     val knownBehavior: KnownBehavior = KnownBehavior.ENTER_REVIEW,
+    val practiceOrder: PracticeOrder = PracticeOrder.SHUFFLE,
+    val featuredModes: List<PracticeMode> = SettingsStore.DEFAULT_FEATURED_MODES,
 )
 
 class SettingsStore(context: Context) {
@@ -147,6 +151,15 @@ class SettingsStore(context: Context) {
         update { putString(KEY_KNOWN_BEHAVIOR, behavior.name) }
     }
 
+    fun setPracticeOrder(order: PracticeOrder) {
+        update { putString(KEY_PRACTICE_ORDER, order.name) }
+    }
+
+    fun setFeaturedModes(modes: List<PracticeMode>) {
+        val clean = modes.distinct().ifEmpty { DEFAULT_FEATURED_MODES }
+        update { putString(KEY_FEATURED_MODES, clean.joinToString(",") { it.name }) }
+    }
+
     private fun update(block: SharedPreferences.Editor.() -> Unit) {
         prefs.edit().apply(block).apply()
         _state.value = readSnapshot()
@@ -168,6 +181,15 @@ class SettingsStore(context: Context) {
         val knownBehavior = prefs.getString(KEY_KNOWN_BEHAVIOR, null)
             ?.let { raw -> runCatching { KnownBehavior.valueOf(raw) }.getOrNull() }
             ?: KnownBehavior.ENTER_REVIEW
+        val practiceOrder = prefs.getString(KEY_PRACTICE_ORDER, null)
+            ?.let { raw -> runCatching { PracticeOrder.valueOf(raw) }.getOrNull() }
+            ?: PracticeOrder.SHUFFLE
+        val featuredModes = prefs.getString(KEY_FEATURED_MODES, null)
+            ?.split(',')
+            ?.mapNotNull { token -> runCatching { PracticeMode.valueOf(token.trim()) }.getOrNull() }
+            ?.distinct()
+            ?.takeIf { it.isNotEmpty() }
+            ?: DEFAULT_FEATURED_MODES
         val parseUrl = prefs.getString(KEY_SMART_URL, null)?.takeIf { it.isNotBlank() }
             ?: BuildConfig.SMART_PARSE_URL
 
@@ -198,6 +220,8 @@ class SettingsStore(context: Context) {
             backupKeepCount = prefs.getInt(KEY_BACKUP_KEEP, DEFAULT_BACKUP_KEEP)
                 .coerceIn(MIN_BACKUP_KEEP, MAX_BACKUP_KEEP),
             knownBehavior = knownBehavior,
+            practiceOrder = practiceOrder,
+            featuredModes = featuredModes,
         )
     }
 
@@ -227,6 +251,17 @@ class SettingsStore(context: Context) {
         private const val KEY_BACKUP_INTERVAL = "backup_interval_hours"
         private const val KEY_BACKUP_KEEP = "backup_keep"
         private const val KEY_KNOWN_BEHAVIOR = "known_behavior"
+        private const val KEY_PRACTICE_ORDER = "practice_order"
+        private const val KEY_FEATURED_MODES = "featured_modes"
+
+        val DEFAULT_FEATURED_MODES: List<PracticeMode> = listOf(
+            PracticeMode.FLASHCARD,
+            PracticeMode.CONFUSABLE,
+            PracticeMode.PHRASE_DISTINCTION,
+            PracticeMode.RARE_MEANING,
+            PracticeMode.EN_ZH,
+            PracticeMode.ZH_EN_SPELL,
+        )
 
         const val DEFAULT_GOAL = 30
         const val MIN_GOAL = 5

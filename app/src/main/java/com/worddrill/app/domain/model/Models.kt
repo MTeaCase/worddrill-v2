@@ -253,12 +253,18 @@ enum class QuizSourceScope(val label: String) {
     ALL("整本词库"),
 }
 
+enum class PracticeOrder(val label: String) {
+    SHUFFLE("随机"),
+    BOOK("词库序"),
+    ALPHABET("字母 A→Z"),
+}
+
 data class CustomQuizFilter(
     val bookId: Long,
     val source: QuizSourceScope = QuizSourceScope.UNLEARNED,
     val excludeKnown: Boolean = true,
     val posFilter: String = "",
-    val shuffleOrder: Boolean = true,
+    val order: PracticeOrder = PracticeOrder.SHUFFLE,
     val limit: Int = 20,
 )
 

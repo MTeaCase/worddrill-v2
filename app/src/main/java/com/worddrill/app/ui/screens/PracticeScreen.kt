@@ -6,6 +6,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -18,6 +22,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,6 +61,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -68,16 +74,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.worddrill.app.R
 import com.worddrill.app.data.prefs.SettingsSnapshot
+import com.worddrill.app.di.AppContainer
 import com.worddrill.app.domain.model.Book
 import com.worddrill.app.domain.model.PracticeMode
 import com.worddrill.app.domain.model.PracticeModeGroup
+import com.worddrill.app.domain.model.PracticeOrder
 import com.worddrill.app.domain.scheduler.ReviewScheduler
 import com.worddrill.app.ui.MainUiState
+import com.worddrill.app.ui.components.FeaturedModesSheet
 import com.worddrill.app.ui.components.GlassCard
 import com.worddrill.app.ui.components.HeroGradientCard
 import com.worddrill.app.ui.components.PillBadge
 import com.worddrill.app.ui.components.PillChoiceChip
-import com.worddrill.app.ui.components.SectionHeader
 import com.worddrill.app.ui.components.pressScale
 import com.worddrill.app.ui.theme.WordDrillDimens
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
@@ -101,20 +109,42 @@ private fun modeIconRes(mode: PracticeMode): Int = when (mode) {
 
 @Composable
 fun PracticeScreen(
+    container: AppContainer,
     state: MainUiState,
     settings: SettingsSnapshot,
     onSelectBook: (Book) -> Unit,
     onSelectMode: (PracticeMode) -> Unit,
+    onPracticeOrderChange: (PracticeOrder) -> Unit,
+    onSaveFeaturedModes: (List<PracticeMode>) -> Unit,
     onStartDailyPack: () -> Unit,
-    onStartPractice: (count: Int, startOrd: Int, endOrd: Int, allowRepeat: Boolean) -> Unit,
+    onStartPractice: (
+        count: Int,
+        startOrd: Int,
+        endOrd: Int,
+        allowRepeat: Boolean,
+        order: PracticeOrder,
+        startLetter: Char?,
+    ) -> Unit,
 ) {
     val p = WordDrillThemeTokens.palette
+    var ringStarted by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { ringStarted = true }
     val rawProgress = (state.summary.todayAnswered.toFloat() / state.summary.dailyGoal.coerceAtLeast(1))
         .coerceIn(0f, 1f)
-    val animatedProgress by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = rawProgress,
-        animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing),
+    val animatedProgress by animateFloatAsState(
+        targetValue = if (ringStarted) rawProgress else 0f,
+        animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
         label = "dailyGoalRing",
+    )
+    val animatedToday by animateIntAsState(
+        targetValue = if (ringStarted) state.summary.todayAnswered else 0,
+        animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+        label = "dailyGoalNum",
+    )
+    val animatedMastered by animateIntAsState(
+        targetValue = if (ringStarted) state.mastery.mastered else 0,
+        animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing),
+        label = "masteredNum",
     )
     val maxOrd = (state.selectedBook?.wordCount ?: 100).coerceAtLeast(1)
     var countText by remember { mutableStateOf("20") }
@@ -122,6 +152,16 @@ fun PracticeScreen(
     var startText by remember { mutableStateOf("") }
     var endText by remember { mutableStateOf("") }
     var allowRepeat by remember { mutableStateOf(false) }
+    var selectedLetter by remember { mutableStateOf<Char?>(null) }
+    var letterStats by remember { mutableStateOf<Map<Char, Pair<Int, Int>>>(emptyMap()) }
+    var showFeaturedEditor by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.selectedBook?.id, allowRepeat, settings.practiceOrder) {
+        val bid = state.selectedBook?.id ?: return@LaunchedEffect
+        if (settings.practiceOrder == PracticeOrder.ALPHABET) {
+            letterStats = container.wordBookRepository.letterCounts(bid, allowRepeat)
+        }
+    }
 
     val daysLeft = remember(settings.examDate) {
         if (settings.examDate <= 0L) 0 else {
@@ -130,16 +170,7 @@ fun PracticeScreen(
         }
     }
 
-    val featuredModes = remember {
-        listOf(
-            PracticeMode.FLASHCARD,
-            PracticeMode.CONFUSABLE,
-            PracticeMode.PHRASE_DISTINCTION,
-            PracticeMode.RARE_MEANING,
-            PracticeMode.EN_ZH,
-            PracticeMode.ZH_EN_SPELL,
-        )
-    }
+    val featuredModes = settings.featuredModes
     var selectedGroup by remember {
         mutableStateOf(
             if (state.selectedMode in featuredModes) PracticeModeGroup.FEATURED
@@ -300,7 +331,7 @@ fun PracticeScreen(
                         )
                     }
                     Text(
-                        text = "${state.summary.todayAnswered}/${state.summary.dailyGoal}",
+                        text = "$animatedToday/${state.summary.dailyGoal}",
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = p.heroText,
@@ -328,7 +359,7 @@ fun PracticeScreen(
                             .background(Color(0xFF5BD08E)),
                     )
                     Text(
-                        text = "已掌握 ${state.mastery.mastered} / ${state.mastery.total}",
+                        text = "已掌握 $animatedMastered / ${state.mastery.total}",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         color = p.heroSub,
@@ -375,7 +406,9 @@ fun PracticeScreen(
             val presets = listOf(10, 20, 30, 50)
             val currentCount = countText.toIntOrNull()
             val effectiveCount = (currentCount ?: 20).coerceIn(1, 200)
-            val hasRange = startText.isNotEmpty() || endText.isNotEmpty() || allowRepeat
+            val hasRange = startText.isNotEmpty() || endText.isNotEmpty() || allowRepeat ||
+                settings.practiceOrder != PracticeOrder.SHUFFLE ||
+                (settings.practiceOrder == PracticeOrder.ALPHABET && selectedLetter != null)
             val hasCustomFilter = currentCount !in presets || hasRange
 
             GlassCard(cornerRadius = 20.dp) {
@@ -412,13 +445,19 @@ fun PracticeScreen(
                         Text(
                             text = buildString {
                                 append(state.selectedMode.shortHint)
-                                if (hasRange) {
+                                if (settings.practiceOrder == PracticeOrder.ALPHABET) {
+                                    append(" · ")
+                                    append(if (selectedLetter != null) "字母 $selectedLetter" else "A→Z")
+                                } else if (settings.practiceOrder == PracticeOrder.BOOK) {
+                                    append(" · 词库序")
+                                }
+                                if (startText.isNotEmpty() || endText.isNotEmpty()) {
                                     append(" · ")
                                     append(startText.ifBlank { "1" })
                                     append("-")
                                     append(endText.ifBlank { "$maxOrd" })
-                                    if (allowRepeat) append(" · 可重复")
                                 }
+                                if (allowRepeat) append(" · 可重复")
                             },
                             fontSize = 11.5.sp,
                             color = p.textSecondary,
@@ -432,7 +471,8 @@ fun PracticeScreen(
                             val count = (countText.toIntOrNull() ?: 20).coerceIn(1, 200)
                             val s = (startText.toIntOrNull() ?: 1).coerceIn(1, maxOrd)
                             val e = (endText.toIntOrNull() ?: maxOrd).coerceIn(s, maxOrd)
-                            onStartPractice(count, s, e, allowRepeat)
+                            val letter = if (settings.practiceOrder == PracticeOrder.ALPHABET) selectedLetter else null
+                            onStartPractice(count, s, e, allowRepeat, settings.practiceOrder, letter)
                         },
                         interactionSource = startBtnInteraction,
                         modifier = Modifier
@@ -538,6 +578,86 @@ fun PracticeScreen(
                             )
                         }
 
+                        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Text(
+                                text = "出题顺序",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = p.textSecondary,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            ) {
+                                PracticeOrder.entries.forEach { orderItem ->
+                                    PillChoiceChip(
+                                        selected = settings.practiceOrder == orderItem,
+                                        label = orderItem.label,
+                                        onClick = { onPracticeOrderChange(orderItem) },
+                                    )
+                                }
+                            }
+                            if (
+                                settings.practiceOrder != PracticeOrder.SHUFFLE &&
+                                (state.selectedMode == PracticeMode.PHRASE_DISTINCTION ||
+                                    state.selectedMode == PracticeMode.RARE_MEANING)
+                            ) {
+                                Text(
+                                    text = "提示：词组辨析与熟词僻义使用独立题库，暂不按词序/字母序抽取",
+                                    fontSize = 11.sp,
+                                    color = p.accent,
+                                )
+                            }
+                        }
+
+                        AnimatedVisibility(
+                            visible = settings.practiceOrder == PracticeOrder.ALPHABET,
+                            enter = expandVertically(tween(200)) + fadeIn(tween(180)),
+                            exit = shrinkVertically(tween(160)) + fadeOut(tween(120)),
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                val selStats = selectedLetter?.let { letterStats[it] }
+                                val letterHint = when {
+                                    selectedLetter == null -> "全部字母按 A→Z 顺序连续抽取"
+                                    selStats == null -> "字母 $selectedLetter 开头"
+                                    selStats.first == 0 && !allowRepeat ->
+                                        "字母 $selectedLetter 已刷完（0 / ${selStats.second}），可开启重复抽取"
+                                    else -> "字母 $selectedLetter 开头 · 可用 ${selStats.first} / 共 ${selStats.second} 词"
+                                }
+                                Text(
+                                    text = letterHint,
+                                    fontSize = 11.5.sp,
+                                    color = p.textSecondary,
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    PillChoiceChip(
+                                        selected = selectedLetter == null,
+                                        label = "全部",
+                                        onClick = { selectedLetter = null },
+                                    )
+                                    ('A'..'Z').forEach { ch ->
+                                        val countPair = letterStats[ch]
+                                        val empty = countPair != null && countPair.first == 0
+                                        PillChoiceChip(
+                                            selected = selectedLetter == ch,
+                                            label = ch.toString(),
+                                            onClick = { selectedLetter = if (selectedLetter == ch) null else ch },
+                                            modifier = if (empty && selectedLetter != ch) {
+                                                Modifier.alpha(0.45f)
+                                            } else {
+                                                Modifier
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -564,11 +684,42 @@ fun PracticeScreen(
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionHeader(
-                title = "练习模式",
-                caption = "当前 · ${state.selectedMode.label}",
-                modifier = Modifier,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "练习模式",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.textPrimary,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "当前 · ${state.selectedMode.label}",
+                        fontSize = 12.sp,
+                        color = p.textSecondary,
+                    )
+                    Surface(
+                        onClick = { showFeaturedEditor = true },
+                        shape = RoundedCornerShape(50),
+                        color = p.brandSoft,
+                        border = BorderStroke(1.dp, p.brand.copy(alpha = 0.25f)),
+                    ) {
+                        Text(
+                            text = "编辑精选",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.brand,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -664,6 +815,19 @@ fun PracticeScreen(
                 }
             }
         }
+    }
+
+    if (showFeaturedEditor) {
+        FeaturedModesSheet(
+            current = featuredModes,
+            onDismiss = { showFeaturedEditor = false },
+            onSave = { next ->
+                onSaveFeaturedModes(next)
+                if (selectedGroup == PracticeModeGroup.FEATURED && state.selectedMode !in next) {
+                    onSelectMode(next.first())
+                }
+            },
+        )
     }
 }
 
@@ -792,7 +956,12 @@ private fun ModeGridCard(
                 }
                 AnimatedVisibility(
                     visible = selected,
-                    enter = scaleIn(tween(180)) + fadeIn(tween(160)),
+                    enter = scaleIn(
+                        animationSpec = spring(
+                            dampingRatio = 0.55f,
+                            stiffness = 420f,
+                        ),
+                    ) + fadeIn(tween(150)),
                     exit = scaleOut(tween(120)) + fadeOut(tween(120)),
                 ) {
                     Icon(

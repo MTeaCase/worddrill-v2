@@ -14,6 +14,7 @@ import com.worddrill.app.domain.model.Accent
 import com.worddrill.app.domain.model.AnswerRecord
 import com.worddrill.app.domain.model.KnownBehavior
 import com.worddrill.app.domain.model.PracticeMode
+import com.worddrill.app.domain.model.PracticeOrder
 import com.worddrill.app.domain.model.Word
 import com.worddrill.app.domain.model.WordFilter
 import com.worddrill.app.domain.quiz.Confuse
@@ -43,6 +44,8 @@ sealed interface PracticeLaunch {
         val endOrd: Int,
         val allowRepeat: Boolean,
         val filter: WordFilter = WordFilter.ALL,
+        val order: PracticeOrder = PracticeOrder.SHUFFLE,
+        val startLetter: Char? = null,
     ) : PracticeLaunch
 
     data class DailyPackLaunch(
@@ -59,6 +62,7 @@ sealed interface PracticeLaunch {
     data class SpecificWords(
         val wordIds: LongArray,
         val mode: PracticeMode,
+        val preserveOrder: Boolean = false,
     ) : PracticeLaunch
 }
 
@@ -246,6 +250,11 @@ class PracticeSessionViewModel(
             sessionWordsByNorm = allWords.associateBy { Confuse.normalizeWord(it.text) }
 
             val practicedIds = bookRepo.practicedWordIds()
+            val shouldShuffle = when (launch) {
+                is PracticeLaunch.Standard -> launch.order == PracticeOrder.SHUFFLE
+                is PracticeLaunch.SpecificWords -> !launch.preserveOrder
+                else -> true
+            }
             val selected = withContext(dispatchers.default) {
                 QuizEngine.selectWords(
                     pool = pool,
@@ -253,6 +262,7 @@ class PracticeSessionViewModel(
                     mode = mode,
                     allowRichModes = allowRichModes,
                     confusePool = confusePool,
+                    shuffle = shouldShuffle,
                 ).map { it to (it.id !in practicedIds) }
             }
 
@@ -322,6 +332,8 @@ class PracticeSessionViewModel(
                     count = launch.count,
                     allowRepeat = launch.allowRepeat,
                     filter = launch.filter,
+                    order = launch.order,
+                    startLetter = launch.startLetter,
                 )
                 Triple(words, launch.mode, allowRich)
             }

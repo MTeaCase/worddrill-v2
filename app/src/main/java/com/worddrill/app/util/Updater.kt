@@ -28,11 +28,8 @@ object Updater {
 
     fun shouldAutoCheck(context: Context): Boolean {
         if (Build.FINGERPRINT.contains("robolectric", ignoreCase = true)) return false
-        val prefs = prefs(context)
-        val last = prefs.getLong(KEY_LAST_CHECK, 0L)
-        if (System.currentTimeMillis() - last < SIX_HOURS) return false
-        prefs.edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply()
-        return true
+        val last = prefs(context).getLong(KEY_LAST_CHECK, 0L)
+        return System.currentTimeMillis() - last >= SIX_HOURS
     }
 
     fun isSkipped(context: Context, versionCode: Int): Boolean =
@@ -46,7 +43,11 @@ object Updater {
         val urls = updateUrls()
         if (urls.isEmpty()) return@withContext Result.failure(IllegalStateException("未配置更新地址"))
         val current = appVersionCode(context)
-        runCatching { fetch(urls, current) }
+        runCatching { fetch(urls, current) }.also { result ->
+            if (result.isSuccess && result.getOrNull() != null) {
+                prefs(context).edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply()
+            }
+        }
     }
 
     fun apkDir(context: Context): File? {

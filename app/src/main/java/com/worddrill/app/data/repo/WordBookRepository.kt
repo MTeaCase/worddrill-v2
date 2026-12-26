@@ -15,6 +15,7 @@ import com.worddrill.app.domain.model.Book
 import com.worddrill.app.domain.model.CustomQuizFilter
 import com.worddrill.app.domain.model.ImportResult
 import com.worddrill.app.domain.model.MistakeSort
+import com.worddrill.app.domain.model.PracticeOrder
 import com.worddrill.app.domain.model.QuizSourceScope
 import com.worddrill.app.domain.model.Word
 import com.worddrill.app.domain.model.WordFilter
@@ -243,6 +244,8 @@ class WordBookRepository(
         count: Int,
         allowRepeat: Boolean,
         filter: WordFilter = WordFilter.ALL,
+        order: PracticeOrder = PracticeOrder.SHUFFLE,
+        startLetter: Char? = null,
         require: (Word) -> Boolean = { true },
     ): List<Word> = withContext(dispatchers.io) {
         if (count <= 0 || filter == WordFilter.BLOCKED) return@withContext emptyList()
@@ -256,6 +259,7 @@ class WordBookRepository(
         }
         sb.append(" WHERE w.book_id = ? AND w.blocked = 0 AND w.known = 0")
         if (filter == WordFilter.STARRED) sb.append(" AND w.starred = 1")
+        val targetLetter = startLetter?.uppercaseChar()?.takeIf { it in 'A'..'Z' }
         val index = visibleIndex(db, bookId)
         val candidates = db.rawQuery(sb.toString(), args).use { it.toWords() }
             .map { row ->
@@ -263,6 +267,9 @@ class WordBookRepository(
                 if (ord == row.ord) row else row.copy(ord = ord)
             }
             .filter { it.ord in startOrd..endOrd }
+            .filter { word ->
+                targetLetter == null || word.text.trimStart().firstOrNull()?.uppercaseChar() == targetLetter
+            }
             .filter(require)
 
         val pool = if (filter == WordFilter.ALL && !allowRepeat) {
@@ -271,7 +278,42 @@ class WordBookRepository(
         } else {
             candidates
         }
-        pool.shuffled().take(count)
+        when (order) {
+            PracticeOrder.SHUFFLE -> pool.shuffled()
+            PracticeOrder.BOOK -> pool.sortedWith(compareBy<Word> { it.ord }.thenBy { it.id })
+            PracticeOrder.ALPHABET -> pool.sortedWith(
+                compareBy<Word> { it.text.trim().lowercase(java.util.Locale.ROOT) }.thenBy { it.id },
+            )
+        }.take(count)
+    }
+
+    /** 统计各首字母（A–Z）的总词数与当前可用词数（未学或全部），供首页 A–Z 字母条展示。 */
+    suspend fun letterCounts(
+        bookId: Long,
+        allowRepeat: Boolean,
+    ): Map<Char, Pair<Int, Int>> = withContext(dispatchers.io) {
+        val db = dbHelper.readableDatabase
+        val practiced = if (!allowRepeat) practicedIdsSync() else emptySet()
+        val totals = IntArray(26)
+        val avail = IntArray(26)
+        db.rawQuery(
+            "SELECT _id, word FROM words WHERE book_id = ? AND blocked = 0 AND known = 0",
+            arrayOf(bookId.toString()),
+        ).use { c ->
+            while (c.moveToNext()) {
+                val id = c.getLong(0)
+                val first = c.getString(1)?.trimStart()?.firstOrNull()?.uppercaseChar() ?: continue
+                val idx = first - 'A'
+                if (idx !in 0..25) continue
+                totals[idx]++
+                if (allowRepeat || id !in practiced) avail[idx]++
+            }
+        }
+        buildMap {
+            for (i in 0..25) {
+                put(('A' + i), avail[i] to totals[i])
+            }
+        }
     }
 
     /** 根据多维组合条件实时筛选可用于快速组卷的单词 ID 列表（保留词序或随机打乱）。 */
@@ -313,7 +355,10 @@ class WordBookRepository(
             )
             QuizSourceScope.WITH_NOTE -> sb.append(" AND trim(w.note) <> ''")
         }
-        sb.append(" ORDER BY w.ord ASC")
+        when (filter.order) {
+            PracticeOrder.ALPHABET -> sb.append(" ORDER BY w.word COLLATE NOCASE ASC, w._id ASC")
+            else -> sb.append(" ORDER BY w.ord ASC, w._id ASC")
+        }
 
         val matched = ArrayList<Long>(64)
         db.rawQuery(sb.toString(), args.toTypedArray()).use { c ->
@@ -325,7 +370,7 @@ class WordBookRepository(
                 }
             }
         }
-        if (filter.shuffleOrder) matched.shuffled() else matched
+        if (filter.order == PracticeOrder.SHUFFLE) matched.shuffled() else matched
     }
 
     suspend fun setStar(wordId: Long, starred: Boolean) = withContext(dispatchers.dbWrite) {
@@ -406,14 +451,6 @@ class WordBookRepository(
             ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
             var added = 0
             var skipped = 0
-            val exists = db.compileStatement("SELECT 1 FROM words WHERE book_id = ? AND lower(word) = lower(?) LIMIT 1")
-            val insert = db.compileStatement(
-                """
-                INSERT INTO words(book_id, ord, word, pos, meaning, starred, example,
-                                  phonetic_us, phonetic_uk, phrases, created_at)
-                VALUES(?,?,?,?,?,0,?,?,?,?,?)
-                """.trimIndent(),
-            )
             val enrichment = HashMap<String, Array<String>>()
             db.rawQuery(
                 """
@@ -434,30 +471,40 @@ class WordBookRepository(
                 }
             }
             val now = System.currentTimeMillis()
-            for (entry in entries) {
-                exists.clearBindings()
-                exists.bindLong(1, targetId)
-                exists.bindString(2, entry.word)
-                val dup = exists.simpleQueryForLongOrNull() != null
-                if (dup) {
-                    skipped++
-                    continue
+            db.compileStatement("SELECT 1 FROM words WHERE book_id = ? AND lower(word) = lower(?) LIMIT 1").use { exists ->
+                db.compileStatement(
+                    """
+                    INSERT INTO words(book_id, ord, word, pos, meaning, starred, example,
+                                      phonetic_us, phonetic_uk, phrases, created_at)
+                    VALUES(?,?,?,?,?,0,?,?,?,?,?)
+                    """.trimIndent(),
+                ).use { insert ->
+                    for (entry in entries) {
+                        exists.clearBindings()
+                        exists.bindLong(1, targetId)
+                        exists.bindString(2, entry.word)
+                        val dup = exists.simpleQueryForLongOrNull() != null
+                        if (dup) {
+                            skipped++
+                            continue
+                        }
+                        val extra = enrichment[entry.word.trim().lowercase()]
+                        ord++
+                        insert.clearBindings()
+                        insert.bindLong(1, targetId)
+                        insert.bindLong(2, ord.toLong())
+                        insert.bindString(3, entry.word)
+                        insert.bindString(4, Pos.normalize(entry.pos))
+                        insert.bindString(5, entry.meaning)
+                        insert.bindString(6, extra?.get(3) ?: "")
+                        insert.bindString(7, extra?.get(0) ?: "")
+                        insert.bindString(8, extra?.get(1) ?: "")
+                        insert.bindString(9, extra?.get(2) ?: "")
+                        insert.bindLong(10, now)
+                        insert.executeInsert()
+                        added++
+                    }
                 }
-                val extra = enrichment[entry.word.trim().lowercase()]
-                ord++
-                insert.clearBindings()
-                insert.bindLong(1, targetId)
-                insert.bindLong(2, ord.toLong())
-                insert.bindString(3, entry.word)
-                insert.bindString(4, Pos.normalize(entry.pos))
-                insert.bindString(5, entry.meaning)
-                insert.bindString(6, extra?.get(3) ?: "")
-                insert.bindString(7, extra?.get(0) ?: "")
-                insert.bindString(8, extra?.get(1) ?: "")
-                insert.bindString(9, extra?.get(2) ?: "")
-                insert.bindLong(10, now)
-                insert.executeInsert()
-                added++
             }
             db.setTransactionSuccessful()
             ImportResult(targetId, added, skipped)

@@ -33,6 +33,7 @@ import com.worddrill.app.di.AppContainer
 import com.worddrill.app.domain.model.Book
 import com.worddrill.app.domain.model.CustomQuizFilter
 import com.worddrill.app.domain.model.PracticeMode
+import com.worddrill.app.domain.model.PracticeOrder
 import com.worddrill.app.domain.model.QuizSourceScope
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
 
@@ -46,9 +47,10 @@ fun CustomQuizSheet(
     container: AppContainer,
     selectedBook: Book?,
     defaultMode: PracticeMode,
+    defaultOrder: PracticeOrder,
     ttsEnabled: Boolean,
     onDismiss: () -> Unit,
-    onLaunch: (wordIds: LongArray, mode: PracticeMode) -> Unit,
+    onLaunch: (wordIds: LongArray, mode: PracticeMode, preserveOrder: Boolean) -> Unit,
 ) {
     val p = WordDrillThemeTokens.palette
     val bookId = selectedBook?.id ?: 1L
@@ -57,7 +59,7 @@ fun CustomQuizSheet(
     var source by remember { mutableStateOf(QuizSourceScope.UNLEARNED) }
     var posFilter by remember { mutableStateOf("") }
     var excludeKnown by remember { mutableStateOf(true) }
-    var shuffleOrder by remember { mutableStateOf(true) }
+    var order by remember { mutableStateOf(defaultOrder) }
     var limit by remember { mutableIntStateOf(20) }
     val availableModes = remember(ttsEnabled, isBuiltin) {
         PracticeMode.entries.filter { m ->
@@ -78,7 +80,7 @@ fun CustomQuizSheet(
     var matchedIds by remember { mutableStateOf<List<Long>>(emptyList()) }
     var querying by remember { mutableStateOf(true) }
 
-    LaunchedEffect(bookId, source, posFilter, excludeKnown, shuffleOrder) {
+    LaunchedEffect(bookId, source, posFilter, excludeKnown, order) {
         querying = true
         matchedIds = container.wordBookRepository.filterQuizWordIds(
             CustomQuizFilter(
@@ -86,7 +88,7 @@ fun CustomQuizSheet(
                 source = source,
                 excludeKnown = excludeKnown,
                 posFilter = posFilter,
-                shuffleOrder = shuffleOrder,
+                order = order,
                 limit = limit,
             ),
         )
@@ -200,16 +202,23 @@ fun CustomQuizSheet(
                         }
                         Switch(checked = excludeKnown, onCheckedChange = { excludeKnown = it })
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("随机乱序出题", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = p.textPrimary)
-                            Text("关闭则按词库自然顺序推送", fontSize = 11.5.sp, color = p.textSecondary)
+                        Text("出题顺序", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = p.textPrimary)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        ) {
+                            PracticeOrder.entries.forEach { item ->
+                                PillChoiceChip(
+                                    selected = order == item,
+                                    label = item.label,
+                                    onClick = { order = item },
+                                )
+                            }
                         }
-                        Switch(checked = shuffleOrder, onCheckedChange = { shuffleOrder = it })
                     }
                 }
             }
@@ -227,7 +236,7 @@ fun CustomQuizSheet(
             onConfirm = {
                 val ids = targetIds.toLongArray()
                 onDismiss()
-                onLaunch(ids, mode)
+                onLaunch(ids, mode, order != PracticeOrder.SHUFFLE)
             },
         )
     }

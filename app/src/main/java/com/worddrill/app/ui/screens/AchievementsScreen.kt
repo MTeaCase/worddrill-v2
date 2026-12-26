@@ -1,5 +1,12 @@
 package com.worddrill.app.ui.screens
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,6 +30,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,6 +68,20 @@ fun AchievementsScreen(
 
     val unlockedCount = items.count { it.second > 0L }
     val fmt = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
+    var barStarted by remember { mutableStateOf(false) }
+    LaunchedEffect(items.isNotEmpty()) {
+        if (items.isNotEmpty()) barStarted = true
+    }
+    val shimmerTransition = rememberInfiniteTransition(label = "achShimmer")
+    val shimmerPhase by shimmerTransition.animateFloat(
+        initialValue = -0.3f,
+        targetValue = 1.3f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "achShimmerPhase",
+    )
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -93,9 +118,35 @@ fun AchievementsScreen(
 
                 items(items, key = { it.first.key }) { (def, unlockedAt) ->
                     val unlocked = unlockedAt > 0L
-                    val progress = if (unlocked) 1f else Achievements.progressOf(def, snapshot)
+                    val rawProgress = if (unlocked) 1f else Achievements.progressOf(def, snapshot)
+                    val progress by animateFloatAsState(
+                        targetValue = if (barStarted) rawProgress else 0f,
+                        animationSpec = tween(durationMillis = 560),
+                        label = "achBar",
+                    )
                     val curVal = Achievements.valueOf(def.metric, snapshot)
-                    GlassCard {
+                    GlassCard(
+                        modifier = if (unlocked) {
+                            Modifier.drawWithContent {
+                                drawContent()
+                                val x = size.width * shimmerPhase
+                                val band = size.width * 0.28f
+                                drawRect(
+                                    brush = Brush.linearGradient(
+                                        colors = listOf(
+                                            Color.Transparent,
+                                            Color.White.copy(alpha = 0.14f),
+                                            Color.Transparent,
+                                        ),
+                                        start = Offset(x - band, 0f),
+                                        end = Offset(x + band, size.height),
+                                    ),
+                                )
+                            }
+                        } else {
+                            Modifier
+                        },
+                    ) {
                         Column(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),

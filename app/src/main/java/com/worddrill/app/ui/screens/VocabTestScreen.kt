@@ -1,5 +1,14 @@
 package com.worddrill.app.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -83,11 +92,16 @@ fun VocabTestScreen(
 
                     finished -> {
                         val estimated = (totalPool * (knownCount.toFloat() / sample.size)).toInt()
+                        val animatedEstimated by animateIntAsState(
+                            targetValue = estimated,
+                            animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing),
+                            label = "vocabEstimateRoll",
+                        )
                         HeroGradientCard {
                             Text("估算词汇量", fontSize = 13.sp, color = p.heroSub)
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = "$estimated 词",
+                                text = "$animatedEstimated 词",
                                 fontSize = 36.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = p.heroText,
@@ -112,7 +126,11 @@ fun VocabTestScreen(
                     }
 
                     else -> {
-                        val word = sample[index]
+                        val animatedProgress by animateFloatAsState(
+                            targetValue = (index + 1f) / sample.size,
+                            animationSpec = tween(durationMillis = 240),
+                            label = "vocabTestProgress",
+                        )
                         Text(
                             text = "第 ${index + 1} / ${sample.size} 词 · 逐词判断是否认识",
                             fontSize = 13.sp,
@@ -120,30 +138,40 @@ fun VocabTestScreen(
                         )
                         Spacer(Modifier.height(8.dp))
                         LinearProgressIndicator(
-                            progress = { (index + 1f) / sample.size },
+                            progress = { animatedProgress },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(6.dp)
                                 .clip(RoundedCornerShape(3.dp)),
                         )
                         Spacer(Modifier.height(24.dp))
-                        GlassCard {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(28.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    text = word.text,
-                                    fontSize = 30.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = p.textPrimary,
-                                )
-                                val ipa = word.phonetic(container.settingsStore.snapshot().accent)
-                                if (ipa.isNotBlank()) {
-                                    PillBadge("/$ipa/", p.surfaceVariant, p.textSecondary)
+                        AnimatedContent(
+                            targetState = index,
+                            transitionSpec = {
+                                (fadeIn(tween(180)) + slideInHorizontally(tween(200)) { it / 12 })
+                                    .togetherWith(fadeOut(tween(110)))
+                            },
+                            label = "vocabTestWord",
+                        ) { targetIdx ->
+                            val word = sample.getOrNull(targetIdx) ?: sample[index]
+                            GlassCard {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(28.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = word.text,
+                                        fontSize = 30.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = p.textPrimary,
+                                    )
+                                    val ipa = word.phonetic(container.settingsStore.snapshot().accent)
+                                    if (ipa.isNotBlank()) {
+                                        PillBadge("/$ipa/", p.surfaceVariant, p.textSecondary)
+                                    }
                                 }
                             }
                         }

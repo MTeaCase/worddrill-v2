@@ -2,6 +2,8 @@ package com.worddrill.app.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -39,12 +41,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,6 +75,18 @@ fun AppBottomSheet(
 ) {
     val p = WordDrillThemeTokens.palette
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var contentShown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { contentShown = true }
+    val contentScale by animateFloatAsState(
+        targetValue = if (contentShown) 1f else 0.965f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+        label = "sheetContentScale",
+    )
+    val contentAlpha by animateFloatAsState(
+        targetValue = if (contentShown) 1f else 0f,
+        animationSpec = tween(durationMillis = 180),
+        label = "sheetContentAlpha",
+    )
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
@@ -90,6 +108,11 @@ fun AppBottomSheet(
         Column(
             modifier = modifier
                 .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = contentScale
+                    scaleY = contentScale
+                    alpha = contentAlpha
+                }
                 .navigationBarsPadding()
                 .imePadding()
                 .padding(horizontal = 20.dp)

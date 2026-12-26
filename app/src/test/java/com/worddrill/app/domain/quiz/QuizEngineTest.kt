@@ -70,4 +70,11 @@ class QuizEngineTest {
         assertEquals("adapt", confusableItem.answer)
         assertTrue(confusableItem.optionWords.any { it.text == "adopt" })
     }
+
+    @Test
+    fun selectWordsPreservesOrderWhenShuffleDisabled() {
+        val pool = sampleWords()
+        val ordered = QuizEngine.selectWords(pool, 4, PracticeMode.EN_ZH, shuffle = false)
+        assertEquals(pool.take(4).map { it.id }, ordered.map { it.id })
+    }
 }

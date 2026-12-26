@@ -18,7 +18,7 @@
 来自 GitHub 项目 **pluto0x0/word3500**
 （<https://github.com/pluto0x0/word3500>，MIT License，Copyright (c) 2019 pluto0x0）。
 
-本项目把它转换成 JSON 并规范化词头、拆分词性与释义，整理出 3793 条词条。
+本项目把它转换成 JSON 并规范化词头、拆分词性与释义，整理出 3846 条词条。
 原始数据准确性不做 100% 保证，仅供学习交流使用。
 
 ### 大学英语四级（CET-4）
@@ -26,7 +26,7 @@
 数据来自 GitHub 项目 **KyleBing/english-vocabulary**
 （<https://github.com/KyleBing/english-vocabulary>）。
 
-本应用取其中的「四级」词表，按单词去重合并后共 4543 条。
+本应用取其中的「四级」词表，按单词去重合并（并清理 `cigaret` 重复异体）后共 4542 条。
 
 ### 音标、例句与固定搭配
 

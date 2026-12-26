@@ -8,6 +8,7 @@ import com.worddrill.app.data.repo.WordBookRepository
 import com.worddrill.app.di.AppDispatchers
 import com.worddrill.app.domain.model.CustomQuizFilter
 import com.worddrill.app.domain.model.PracticeMode
+import com.worddrill.app.domain.model.PracticeOrder
 import com.worddrill.app.domain.model.QuizSourceScope
 import com.worddrill.app.domain.scheduler.ReviewScheduler
 import kotlinx.coroutines.test.runTest
@@ -75,23 +76,23 @@ class CustomQuizAndFlashcardMasteryTest {
         bookRepo.setKnown(wKnown.id, true)
 
         val starredExcluded = bookRepo.filterQuizWordIds(
-            CustomQuizFilter(book.id, QuizSourceScope.STARRED, excludeKnown = true, shuffleOrder = false),
+            CustomQuizFilter(book.id, QuizSourceScope.STARRED, excludeKnown = true, order = PracticeOrder.BOOK),
         )
         assertTrue(nounWord.id in starredExcluded)
         assertFalse(wKnown.id in starredExcluded)
 
         val starredIncluded = bookRepo.filterQuizWordIds(
-            CustomQuizFilter(book.id, QuizSourceScope.STARRED, excludeKnown = false, shuffleOrder = false),
+            CustomQuizFilter(book.id, QuizSourceScope.STARRED, excludeKnown = false, order = PracticeOrder.BOOK),
         )
         assertTrue(wKnown.id in starredIncluded)
 
         val withNote = bookRepo.filterQuizWordIds(
-            CustomQuizFilter(book.id, QuizSourceScope.WITH_NOTE, shuffleOrder = false),
+            CustomQuizFilter(book.id, QuizSourceScope.WITH_NOTE, order = PracticeOrder.BOOK),
         )
         assertEquals(listOf(wNote.id), withNote)
 
         val mistakes7d = bookRepo.filterQuizWordIds(
-            CustomQuizFilter(book.id, QuizSourceScope.MISTAKES_7D, shuffleOrder = false),
+            CustomQuizFilter(book.id, QuizSourceScope.MISTAKES_7D, order = PracticeOrder.BOOK),
         )
         assertTrue(wMistakeRecent.id in mistakes7d)
         assertTrue(wDifficult.id in mistakes7d)
@@ -99,21 +100,38 @@ class CustomQuizAndFlashcardMasteryTest {
         // Check cutoff excludes mistakes older than 7 days
         val futureNow = System.currentTimeMillis() + 8L * ReviewScheduler.DAY_MS
         val mistakesExpired = bookRepo.filterQuizWordIds(
-            CustomQuizFilter(book.id, QuizSourceScope.MISTAKES_7D, shuffleOrder = false),
+            CustomQuizFilter(book.id, QuizSourceScope.MISTAKES_7D, order = PracticeOrder.BOOK),
             now = futureNow,
         )
         assertTrue(mistakesExpired.isEmpty())
 
         val difficult = bookRepo.filterQuizWordIds(
-            CustomQuizFilter(book.id, QuizSourceScope.DIFFICULT, shuffleOrder = false),
+            CustomQuizFilter(book.id, QuizSourceScope.DIFFICULT, order = PracticeOrder.BOOK),
         )
         assertTrue(wDifficult.id in difficult)
 
         val unlearned = bookRepo.filterQuizWordIds(
-            CustomQuizFilter(book.id, QuizSourceScope.UNLEARNED, shuffleOrder = false),
+            CustomQuizFilter(book.id, QuizSourceScope.UNLEARNED, order = PracticeOrder.BOOK),
         )
         assertFalse(wMistakeRecent.id in unlearned)
         assertFalse(wKnown.id in unlearned)
         assertTrue(words[5].id in unlearned)
+
+        val alphaIds = bookRepo.filterQuizWordIds(
+            CustomQuizFilter(book.id, QuizSourceScope.ALL, excludeKnown = false, order = PracticeOrder.ALPHABET),
+        )
+        val alphaWords = bookRepo.wordsByIds(alphaIds.toLongArray()).map { it.text.lowercase() }
+        assertEquals(alphaWords.sorted(), alphaWords)
+        val pickedAlpha = bookRepo.pickWords(
+            bookId = book.id,
+            startOrd = 1,
+            endOrd = 100,
+            count = 10,
+            allowRepeat = true,
+            order = PracticeOrder.ALPHABET,
+            startLetter = nounWord.text.first(),
+        )
+        assertTrue(pickedAlpha.isNotEmpty())
+        assertTrue(pickedAlpha.all { it.text.first().equals(nounWord.text.first(), ignoreCase = true) })
     }
 }

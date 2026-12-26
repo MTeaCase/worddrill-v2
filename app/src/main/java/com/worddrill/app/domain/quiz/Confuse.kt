@@ -83,7 +83,7 @@ object Confuse {
             when {
                 match.value.startsWith("modal") -> "modal"
                 match.value == "vt" || match.value == "vi" -> "v"
-                match.value == "adv" || match.value == "adj" -> "ad"
+                match.value == "adv" || match.value == "adj" || match.value == "a" -> "ad"
                 match.value == "interj" -> "int"
                 else -> match.value
             }

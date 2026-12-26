@@ -6,7 +6,7 @@ import org.json.JSONArray
 
 object WordlistMigration {
 
-    const val VERSION = 1
+    const val VERSION = 2
 
     private const val PREFS = "wordlist"
     private const val KEY_VERSION = "version"
@@ -156,84 +156,103 @@ object WordlistMigration {
             if (newKey != oldKey) reverse[newKey] = oldKey
         }
 
-        val update = db.compileStatement(
+        db.compileStatement(
             """
             UPDATE words SET word = ?, pos = ?, meaning = ?, ord = ?, example = ?,
                              phonetic_us = ?, phonetic_uk = ?, phrases = ?
             WHERE _id = ?
             """.trimIndent(),
-        )
-        val insert = db.compileStatement(
-            """
-            INSERT INTO words(book_id, ord, word, pos, meaning, starred, blocked, known, example,
-                              phonetic_us, phonetic_uk, phrases, created_at)
-            VALUES(?,?,?,?,?,0,0,0,?,?,?,?,?)
-            """.trimIndent(),
-        )
-        val now = System.currentTimeMillis()
-        val used = HashSet<Long>()
+        ).use { update ->
+            db.compileStatement(
+                """
+                INSERT INTO words(book_id, ord, word, pos, meaning, starred, blocked, known, example,
+                                  phonetic_us, phonetic_uk, phrases, created_at)
+                VALUES(?,?,?,?,?,0,0,0,?,?,?,?,?)
+                """.trimIndent(),
+            ).use { insert ->
+                val now = System.currentTimeMillis()
+                val used = HashSet<Long>()
 
-        fun claim(key: String?): OldRow? {
-            if (key == null) return null
-            val queue = buckets[key] ?: return null
-            while (queue.isNotEmpty()) {
-                val row = queue.removeFirst()
-                if (row.id in used) continue
-                used.add(row.id)
-                return row
+                fun claim(key: String?): OldRow? {
+                    if (key == null) return null
+                    val queue = buckets[key] ?: return null
+                    while (queue.isNotEmpty()) {
+                        val row = queue.removeFirst()
+                        if (row.id in used) continue
+                        used.add(row.id)
+                        return row
+                    }
+                    return null
+                }
+
+                var ord = 0
+                for (entry in entries) {
+                    ord += 1
+                    val key = WordRenames.normalizeKey(entry.word)
+                    val exact = claim(key)
+                    val renamed = if (exact == null) claim(reverse[key]) else null
+                    val source = exact ?: renamed
+
+                    if (source == null) {
+                        insert.clearBindings()
+                        insert.bindLong(1, bookId)
+                        insert.bindLong(2, ord.toLong())
+                        insert.bindString(3, entry.word)
+                        insert.bindString(4, entry.pos)
+                        insert.bindString(5, entry.meaning)
+                        insert.bindString(6, entry.ex)
+                        insert.bindString(7, entry.us)
+                        insert.bindString(8, entry.uk)
+                        insert.bindString(9, entry.ph)
+                        insert.bindLong(10, now)
+                        insert.executeInsert()
+                        stats.inserted += 1
+                        continue
+                    }
+
+                    val nextExample = if (source.example.isBlank() || isBrokenExample(source.example)) {
+                        entry.ex
+                    } else {
+                        source.example
+                    }
+                    update.clearBindings()
+                    update.bindString(1, entry.word)
+                    update.bindString(2, entry.pos)
+                    update.bindString(3, entry.meaning)
+                    update.bindLong(4, ord.toLong())
+                    update.bindString(5, nextExample)
+                    update.bindString(6, entry.us.ifBlank { source.us })
+                    update.bindString(7, entry.uk.ifBlank { source.uk })
+                    update.bindString(8, entry.ph.ifBlank { source.ph })
+                    update.bindLong(9, source.id)
+                    update.executeUpdateDelete()
+                    if (renamed != null) stats.renamed += 1 else stats.reused += 1
+                }
+
+                val stale = rows.map { it.id }.filter { it !in used }
+                if (stale.isNotEmpty()) {
+                    for (chunk in stale.chunked(DELETE_BATCH)) {
+                        val placeholders = chunk.joinToString(",") { "?" }
+                        val args = chunk.map { it.toString() }.toTypedArray()
+                        db.execSQL("DELETE FROM practice_event WHERE word_id IN ($placeholders)", args)
+                        db.execSQL("DELETE FROM words WHERE _id IN ($placeholders)", args)
+                    }
+                    stats.removed += stale.size
+                }
             }
-            return null
-        }
-
-        var ord = 0
-        for (entry in entries) {
-            ord += 1
-            val key = WordRenames.normalizeKey(entry.word)
-            val exact = claim(key)
-            val renamed = if (exact == null) claim(reverse[key]) else null
-            val source = exact ?: renamed
-
-            if (source == null) {
-                insert.clearBindings()
-                insert.bindLong(1, bookId)
-                insert.bindLong(2, ord.toLong())
-                insert.bindString(3, entry.word)
-                insert.bindString(4, entry.pos)
-                insert.bindString(5, entry.meaning)
-                insert.bindString(6, entry.ex)
-                insert.bindString(7, entry.us)
-                insert.bindString(8, entry.uk)
-                insert.bindString(9, entry.ph)
-                insert.bindLong(10, now)
-                insert.executeInsert()
-                stats.inserted += 1
-                continue
-            }
-
-            update.clearBindings()
-            update.bindString(1, entry.word)
-            update.bindString(2, entry.pos)
-            update.bindString(3, entry.meaning)
-            update.bindLong(4, ord.toLong())
-            update.bindString(5, source.example.ifBlank { entry.ex })
-            update.bindString(6, entry.us.ifBlank { source.us })
-            update.bindString(7, entry.uk.ifBlank { source.uk })
-            update.bindString(8, entry.ph.ifBlank { source.ph })
-            update.bindLong(9, source.id)
-            update.executeUpdateDelete()
-            if (renamed != null) stats.renamed += 1 else stats.reused += 1
-        }
-
-        val stale = rows.map { it.id }.filter { it !in used }
-        if (stale.isNotEmpty()) {
-            for (chunk in stale.chunked(DELETE_BATCH)) {
-                val placeholders = chunk.joinToString(",") { "?" }
-                val args = chunk.map { it.toString() }.toTypedArray()
-                db.execSQL("DELETE FROM practice_event WHERE word_id IN ($placeholders)", args)
-                db.execSQL("DELETE FROM words WHERE _id IN ($placeholders)", args)
-            }
-            stats.removed += stale.size
         }
         return stats
+    }
+
+    private fun isBrokenExample(raw: String): Boolean {
+        val parts = raw.split("||")
+        if (parts.size != 2) return false
+        val en = parts[0].trim()
+        val zh = parts[1].trim()
+        if (en.isEmpty() || zh.isEmpty()) return true
+        if (en == zh) return true
+        val enHasCjk = en.any { it in '\u4e00'..'\u9fff' }
+        val zhHasLatin = zh.count { it in 'a'..'z' || it in 'A'..'Z' } >= 8
+        return enHasCjk && zhHasLatin
     }
 }

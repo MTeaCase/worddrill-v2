@@ -303,24 +303,25 @@ class WordDb(context: Context) : SQLiteOpenHelper(
             while (c.moveToNext()) rows.add(c.getLong(0) to (c.getString(1) ?: "").lowercase())
         }
 
-        val stmt = db.compileStatement(
-            """
-            UPDATE words SET phonetic_us = ?, phonetic_uk = ?, phrases = ?,
-                             example = CASE WHEN example = '' THEN ? ELSE example END
-            WHERE _id = ?
-            """.trimIndent(),
-        )
         db.beginTransaction()
         try {
-            for ((id, word) in rows) {
-                val o = data[word] ?: continue
-                stmt.clearBindings()
-                stmt.bindString(1, o.optString("us", ""))
-                stmt.bindString(2, o.optString("uk", ""))
-                stmt.bindString(3, o.optString("ph", ""))
-                stmt.bindString(4, o.optString("ex", ""))
-                stmt.bindLong(5, id)
-                stmt.executeUpdateDelete()
+            db.compileStatement(
+                """
+                UPDATE words SET phonetic_us = ?, phonetic_uk = ?, phrases = ?,
+                                 example = CASE WHEN example = '' THEN ? ELSE example END
+                WHERE _id = ?
+                """.trimIndent(),
+            ).use { stmt ->
+                for ((id, word) in rows) {
+                    val o = data[word] ?: continue
+                    stmt.clearBindings()
+                    stmt.bindString(1, o.optString("us", ""))
+                    stmt.bindString(2, o.optString("uk", ""))
+                    stmt.bindString(3, o.optString("ph", ""))
+                    stmt.bindString(4, o.optString("ex", ""))
+                    stmt.bindLong(5, id)
+                    stmt.executeUpdateDelete()
+                }
             }
             db.setTransactionSuccessful()
         } finally {

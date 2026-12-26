@@ -82,6 +82,7 @@ object QuizEngine {
         random: Random = Random.Default,
         allowRichModes: Boolean = true,
         confusePool: Confuse.Pool? = null,
+        shuffle: Boolean = true,
     ): List<Word> {
         if (pool.isEmpty() || count <= 0) return emptyList()
         val effectiveMode = when {
@@ -98,7 +99,8 @@ object QuizEngine {
             }
             else -> pool
         }
-        return usable.shuffled(random).distinctBy { it.id }.take(count)
+        val ordered = if (shuffle) usable.shuffled(random) else usable
+        return ordered.distinctBy { it.id }.take(count)
     }
 
     fun buildItems(
