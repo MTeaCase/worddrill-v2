@@ -247,7 +247,7 @@ private fun MiniActionPill(
         shape = RoundedCornerShape(8.dp),
         color = when {
             !enabled -> p.surfaceVariant.copy(alpha = 0.5f)
-            accent -> p.wrongSoft
+            accent -> p.wrongBg
             else -> p.surface
         },
         border = BorderStroke(1.dp, if (enabled) p.divider else p.divider.copy(alpha = 0.5f)),
