@@ -26,7 +26,7 @@ object ExampleClient {
 
     suspend fun fetch(bases: List<String>, word: String, meaning: String): Example =
         withContext(Dispatchers.IO) {
-            if (bases.isEmpty()) throw IllegalStateException("没有配置智能解析服务地址")
+            if (bases.isEmpty()) throw IllegalStateException("没有配置 AI 例句服务地址")
             var lastError: Exception? = null
             for (base in bases) {
                 try {
@@ -39,7 +39,7 @@ object ExampleClient {
         }
 
     private fun fetchOnce(target: String, word: String, meaning: String): Example {
-        if (target.isBlank()) throw IllegalStateException("没有配置智能解析服务地址")
+        if (target.isBlank()) throw IllegalStateException("没有配置 AI 例句服务地址")
         val payload = JSONObject().put("word", word).put("meaning", meaning).toString()
         val conn = (URL(target).openConnection() as HttpURLConnection).apply {
             connectTimeout = CONNECT_TIMEOUT

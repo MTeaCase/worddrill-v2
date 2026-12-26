@@ -60,7 +60,8 @@ object QuizEngine {
         allowRichModes: Boolean = true,
         varyDistractors: Boolean = true,
     ): List<QuizItem> {
-        val selected = selectWords(pool, count, mode, random, allowRichModes)
+        val confusePool = Confuse.Pool(allWords)
+        val selected = selectWords(pool, count, mode, random, allowRichModes, confusePool)
         if (selected.isEmpty()) return emptyList()
         return buildItems(
             words = selected,
@@ -70,6 +71,7 @@ object QuizEngine {
             ttsEnabled = ttsEnabled,
             allowRichModes = allowRichModes,
             varyDistractors = varyDistractors,
+            confusePool = confusePool,
         )
     }
 
@@ -266,6 +268,7 @@ object QuizEngine {
                     word = word,
                     prompt = "「${word.text}」的${form.label}",
                     answer = form.answer,
+                    accept = form.accept,
                     spell = true,
                     mode = mode,
                 )
@@ -414,7 +417,7 @@ object QuizEngine {
         } else if (given.startsWith(target)) {
             hints.add("多写了 ${given.length - target.length} 个字母")
         } else if (target == given + "e" || target == given + "d") {
-            hints.add("结尾少了一个字母")
+            hints.add("结尾少了 1 个字母")
         }
 
         confusionHint(target, given)?.let { hints.add(it) }

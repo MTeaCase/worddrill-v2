@@ -239,15 +239,15 @@ fun PracticeSessionScreen(
                     state.currentItem != null -> {
                         val current = state.currentItem!!
                         AnimatedContent(
-                            targetState = state.currentIndex to current.word.id,
+                            targetState = state.currentIndex to current,
                             modifier = Modifier.weight(1f),
                             transitionSpec = {
                                 (fadeIn(tween(190)) + slideInHorizontally(tween(210)) { it / 10 })
                                     .togetherWith(fadeOut(tween(110)))
                             },
+                            contentKey = { (idx, qItem) -> idx to qItem.word.id },
                             label = "questionTransition",
-                        ) { (_, _) ->
-                        val item = current
+                        ) { (_, item) ->
                         val ipa = item.word.phonetic(state.accent)
                         Column(
                             modifier = Modifier

@@ -75,7 +75,7 @@ object TtsPack {
         if (!isSupported()) return context.getString(R.string.tts_pack_unsupported)
         val installed = installedVersion(context)
         return when {
-            newest != null && newest.versionCode > installed -> context.getString(
+            installed > 0 && newest != null && newest.versionCode > installed -> context.getString(
                 R.string.tts_pack_outdated,
                 newest.versionName,
             )
@@ -137,12 +137,17 @@ object TtsPack {
 
     fun uninstall(activity: Activity): UninstallResult {
         val launched = runCatching {
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
             val status = PendingIntent.getBroadcast(
                 activity,
                 0,
                 Intent(activity, TtsPackUninstallReceiver::class.java)
                     .setAction(ACTION_UNINSTALL_STATUS),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                flags,
             )
             activity.packageManager.packageInstaller.uninstall(ENGINE_PACKAGE, status.intentSender)
             true

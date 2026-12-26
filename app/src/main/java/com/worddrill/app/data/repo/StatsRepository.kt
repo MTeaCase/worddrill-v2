@@ -95,7 +95,7 @@ class StatsRepository(
             """
             SELECT COUNT(*) FROM review r
             JOIN words w ON w._id = r.word_id
-            WHERE r.due_at <= ? AND w.blocked = 0$bookClause
+            WHERE r.due_at <= ? AND w.blocked = 0 AND w.known = 0$bookClause
             """.trimIndent(),
             args,
         ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
@@ -145,7 +145,7 @@ class StatsRepository(
         dbHelper.readableDatabase.rawQuery(
             """
             SELECT r.due_at FROM review r JOIN words w ON w._id = r.word_id
-            WHERE r.due_at <= ? AND w.blocked = 0$bookClause
+            WHERE r.due_at <= ? AND w.blocked = 0 AND w.known = 0$bookClause
             """.trimIndent(),
             args,
         ).use { c ->
@@ -219,7 +219,14 @@ class StatsRepository(
         val practiced = db.rawQuery("SELECT COUNT(*) FROM practice_log", null).use { c ->
             if (c.moveToFirst()) c.getInt(0) else 0
         }
-        val mastered = db.rawQuery("SELECT COUNT(*) FROM review WHERE level >= 5", null).use { c ->
+        val mastered = db.rawQuery(
+            """
+            SELECT COUNT(*) FROM words w
+            LEFT JOIN review r ON r.word_id = w._id
+            WHERE w.blocked = 0 AND (w.known = 1 OR COALESCE(r.level, 0) >= 5)
+            """.trimIndent(),
+            null,
+        ).use { c ->
             if (c.moveToFirst()) c.getInt(0) else 0
         }
         val fast = db.rawQuery(

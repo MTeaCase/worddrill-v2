@@ -4,7 +4,25 @@ import com.worddrill.app.domain.model.Word
 
 object WordForms {
 
-    data class FormQuestion(val label: String, val answer: String)
+    data class FormQuestion(
+        val label: String,
+        val answer: String,
+        val accept: List<String> = emptyList(),
+    )
+
+    private val IRREGULAR_PAST_ALT = mapOf(
+        "be" to listOf("were"),
+        "burn" to listOf("burned"),
+        "learn" to listOf("learned"),
+        "light" to listOf("lighted"),
+    )
+
+    private val STRESS_FINAL_DOUBLING = setOf(
+        "admit", "commit", "compel", "confer", "control", "defer", "deter",
+        "emit", "equip", "excel", "expel", "fulfil", "incur", "infer", "occur",
+        "omit", "patrol", "permit", "prefer", "propel", "rebel", "recur",
+        "refer", "regret", "remit", "repel", "submit", "transfer", "transmit",
+    )
 
     private val IRREGULAR_PAST = mapOf(
         "be" to "was", "bear" to "bore", "beat" to "beat", "become" to "became",
@@ -45,15 +63,18 @@ object WordForms {
     fun questionFor(word: Word): FormQuestion? {
         val base = word.text.trim().lowercase()
         if (base.isEmpty() || base.any { !it.isLetter() }) return null
-        return when {
-            word.pos.trim().lowercase().startsWith("v") ->
-                pastForm(base)?.let { FormQuestion("过去式", it) }
-
-            word.pos.trim().lowercase().startsWith("n") ->
-                IRREGULAR_PLURAL[base]?.let { FormQuestion("复数", it) }
-
-            else -> null
+        val posTokens = Regex("[a-z]+").findAll(word.pos.lowercase()).map { it.value }.toSet()
+        val isVerb = "v" in posTokens || "vt" in posTokens || "vi" in posTokens
+        val isNoun = "n" in posTokens
+        if (isVerb) {
+            pastForm(base)?.let {
+                return FormQuestion("过去式", it, IRREGULAR_PAST_ALT[base].orEmpty())
+            }
         }
+        if (isNoun) {
+            IRREGULAR_PLURAL[base]?.let { return FormQuestion("复数", it) }
+        }
+        return null
     }
 
     fun pastForm(base: String): String? {
@@ -63,7 +84,8 @@ object WordForms {
         return when {
             base.endsWith("e") -> base + "d"
             base.endsWith("y") && !isVowel(base[base.length - 2]) -> base.dropLast(1) + "ied"
-            isDoubling(base) -> base + base.last() + "ed"
+            base.endsWith("ic") -> base + "ked"
+            base in STRESS_FINAL_DOUBLING || isDoubling(base) -> base + base.last() + "ed"
             else -> base + "ed"
         }
     }

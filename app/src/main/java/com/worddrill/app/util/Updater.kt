@@ -78,7 +78,7 @@ object Updater {
             val known = best
             if (known == null || info.versionCode > known.versionCode) best = info
         }
-        lastError?.let { throw it }
+        if (best == null) lastError?.let { throw it }
         return best
     }
 

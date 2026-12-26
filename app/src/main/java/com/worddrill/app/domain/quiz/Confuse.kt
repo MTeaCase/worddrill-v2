@@ -26,7 +26,7 @@ object Confuse {
             .filter { it.norm.isNotEmpty() && isValidEntry(it) }
             .groupBy { it.norm[0] }
         private val byTail2: Map<String, List<Entry>> = entries
-            .filter { it.norm.length >= 4 && isValidEntry(it) }
+            .filter { it.norm.length >= 3 && isValidEntry(it) }
             .groupBy { it.norm.takeLast(2) }
 
         fun entryOf(word: Word): Entry? = byId[word.id] ?: byNorm[normalizeWord(word.text)]
@@ -36,7 +36,7 @@ object Confuse {
                 return entries.filter { it.word.id != target.word.id && it.norm != target.norm && isValidEntry(it) }
             }
             val first = target.norm.firstOrNull()
-            val tail = if (target.norm.length >= 4) target.norm.takeLast(2) else null
+            val tail = if (target.norm.length >= 3) target.norm.takeLast(2) else null
             val seen = HashSet<Long>()
             val out = ArrayList<Entry>()
             if (first != null) {

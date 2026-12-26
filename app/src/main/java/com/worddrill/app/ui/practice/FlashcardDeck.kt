@@ -120,12 +120,6 @@ fun FlashcardDeck(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .graphicsLayer {
-                        translationX = offsetX.value
-                        rotationZ = (offsetX.value / 28f).coerceIn(-12f, 12f)
-                        rotationY = flipAngle
-                        cameraDistance = 12f * density.density
-                    }
                     .pointerInput(item.word.id, currentIndex) {
                         detectHorizontalDragGestures(
                             onDragEnd = {
@@ -153,6 +147,12 @@ fun FlashcardDeck(
                                 }
                             },
                         )
+                    }
+                    .graphicsLayer {
+                        translationX = offsetX.value
+                        rotationZ = (offsetX.value / 28f).coerceIn(-12f, 12f)
+                        rotationY = flipAngle
+                        cameraDistance = 12f * density.density
                     },
             ) {
                 Surface(
@@ -218,7 +218,7 @@ fun FlashcardDeck(
                                     },
                             ) {
                                 PillBadge(
-                                    text = "忘了 · 稍后再刷",
+                                    text = "忘了 · 加入复习",
                                     containerColor = p.wrongBg,
                                     contentColor = p.wrong,
                                     iconRes = R.drawable.ic_close,

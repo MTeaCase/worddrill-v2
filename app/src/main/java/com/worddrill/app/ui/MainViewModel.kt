@@ -62,13 +62,16 @@ class MainViewModel(
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     private var searchJob: Job? = null
+    private var refreshJob: Job? = null
 
     init {
         refreshAll()
     }
 
     fun refreshAll() {
-        viewModelScope.launch {
+        refreshJob?.cancel()
+        searchJob?.cancel()
+        refreshJob = viewModelScope.launch {
             val snap = settingsStore.snapshot()
             val books = bookRepo.books()
             val selected = books.firstOrNull { it.id == snap.selectedBookId } ?: books.firstOrNull()

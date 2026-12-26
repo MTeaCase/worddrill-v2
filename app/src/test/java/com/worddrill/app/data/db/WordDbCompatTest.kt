@@ -70,9 +70,12 @@ class WordDbCompatTest {
         assertTrue(json.contains("worddrill-backup"))
         assertTrue(json.contains("词根助记：test"))
         val restored = backupRepo.replaceFromBackupJson(json)
-        assertTrue(restored.contains("导入完成"))
+        assertTrue(restored.contains("恢复完成"))
         val restoredNote = bookRepo.wordsByIds(longArrayOf(w1.id)).first().note
         assertEquals("词根助记：test", restoredNote)
+
+        // Synthetic negative wordId must not trigger FK crash
+        reviewRepo.rateWord(-101L, com.worddrill.app.domain.scheduler.ReviewRating.FORGOT)
 
         val pack = reviewRepo.dailyPack(books[0].id, 20, 30, 10)
         assertEquals(20, pack.fresh.size)

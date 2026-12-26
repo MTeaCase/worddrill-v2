@@ -24,6 +24,7 @@ class TtsManager(
     private var missingAccent = false
     private var lastFallback: String? = null
 
+    @Synchronized
     fun speak(text: String, onError: ((String) -> Unit)? = null) {
         val snap = settingsStore.snapshot()
         if (!snap.ttsEnabled) return
@@ -45,7 +46,6 @@ class TtsManager(
             return
         }
 
-        if (!ready) configure(current)
         if (ready) {
             speakNow(current, clean, onError)
         } else {
@@ -54,6 +54,7 @@ class TtsManager(
         }
     }
 
+    @Synchronized
     fun speakIgnoringToggle(text: String, onError: ((String) -> Unit)? = null) {
         val clean = text.trim()
         if (clean.isEmpty()) return
@@ -69,20 +70,22 @@ class TtsManager(
             createEngine()
             return
         }
-        if (!ready) configure(current)
-        if (ready) speakNow(current, clean, onError)
-        else {
+        if (ready) {
+            speakNow(current, clean, onError)
+        } else {
             pendingText = clean
             pendingError = onError
         }
     }
 
+    @Synchronized
     fun refreshEngine() {
         resetEngine()
         failed = null
         ready = false
     }
 
+    @Synchronized
     fun refreshVoice() {
         appliedAccent = null
         appliedRate = -1f
@@ -151,6 +154,7 @@ class TtsManager(
         }
     }
 
+    @Synchronized
     private fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
             engine?.let { configure(it) }

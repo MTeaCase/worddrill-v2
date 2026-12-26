@@ -1,7 +1,6 @@
 package com.worddrill.app.ui.screens
 
 import android.Manifest
-import android.content.Intent
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -19,9 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -31,8 +28,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -41,13 +40,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.worddrill.app.BuildConfig
 import com.worddrill.app.R
 import com.worddrill.app.data.prefs.SettingsSnapshot
@@ -114,7 +117,9 @@ fun MineScreen(
     var showTtsPackSheet by remember { mutableStateOf(false) }
     var ttsNewest by remember { mutableStateOf<TtsPack.Info?>(null) }
     var ttsPackLabel by remember { mutableStateOf(TtsPack.label(context, null)) }
+    var backupCount by remember { mutableIntStateOf(0) }
     var showBackupManage by remember { mutableStateOf(false) }
+    var showRestoreBackupConfirm by remember { mutableStateOf(false) }
     var showClearLogConfirm by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
     var showHelpDialog by remember { mutableStateOf(false) }
@@ -122,7 +127,19 @@ fun MineScreen(
     var docBody by remember { mutableStateOf("") }
     var pendingExportJson by remember { mutableStateOf("") }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, ttsNewest) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                ttsPackLabel = TtsPack.label(context, ttsNewest)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     LaunchedEffect(Unit) {
+        backupCount = withContext(Dispatchers.IO) { container.autoBackup.count() }
         if (TtsPack.isSupported()) {
             val newest = TtsPack.newest(context, force = false)
             ttsNewest = newest
@@ -149,8 +166,9 @@ fun MineScreen(
         if (uri == null || pendingExportJson.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
             runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(pendingExportJson.toByteArray(Charsets.UTF_8))
+                val out = requireNotNull(context.contentResolver.openOutputStream(uri)) { "无法写入目标文件" }
+                out.use { stream ->
+                    stream.write(pendingExportJson.toByteArray(Charsets.UTF_8))
                 }
             }.onSuccess {
                 onNotice("备份已导出")
@@ -374,7 +392,7 @@ fun MineScreen(
                             iconTint = p.brand,
                             iconBg = p.brandContainer,
                             title = "使用离线语音",
-                            subtitle = "独立语音包 com.worddrill.tts",
+                            subtitle = "使用独立离线语音引擎朗读，断网可用",
                             trailingContent = {
                                 Switch(
                                     checked = settings.offlineTtsEnabled,
@@ -417,7 +435,7 @@ fun MineScreen(
                         iconTint = p.accent,
                         iconBg = p.warmBg,
                         title = "每日复习提醒",
-                        subtitle = if (settings.reminderEnabled) "每天 ${settings.reminderHour}:00 检查提醒" else "固定时间提醒到期复习",
+                        subtitle = if (settings.reminderEnabled) "每天 ${settings.reminderHour}:00 检查提醒（点击修改时间）" else "固定时间提醒到期复习",
                         onClick = { if (settings.reminderEnabled) showReminderHourDialog = true },
                         trailingContent = {
                             Switch(
@@ -472,7 +490,7 @@ fun MineScreen(
                         iconTint = p.mint,
                         iconBg = p.mintContainer,
                         title = "自动备份与快照",
-                        subtitle = "当前本地保留 ${container.autoBackup.count()} 份快照",
+                        subtitle = "当前本地保留 $backupCount 份快照",
                         showChevron = true,
                         onClick = { showBackupManage = true },
                     )
@@ -611,6 +629,10 @@ fun MineScreen(
             container = container,
             initialNewest = ttsNewest,
             onDismiss = { showTtsPackSheet = false },
+            onNewestLoaded = { loaded ->
+                ttsNewest = loaded
+                ttsPackLabel = TtsPack.label(context, loaded)
+            },
             onStateChanged = { ttsPackLabel = TtsPack.label(context, ttsNewest) },
             onNotice = onNotice,
         )
@@ -666,7 +688,7 @@ fun MineScreen(
     if (showThemeDialog) {
         AppBottomSheet(
             onDismissRequest = { showThemeDialog = false },
-            title = "主题外观",
+            title = "深浅外观",
             subtitle = "切换浅色、深色或跟随系统外观",
         ) {
             ThemeMode.entries.forEach { mode ->
@@ -910,7 +932,7 @@ fun MineScreen(
         AppBottomSheet(
             onDismissRequest = { showBackupManage = false },
             title = "自动备份管理",
-            subtitle = "最近快照：$lastStr（共 ${container.autoBackup.count()} 份）",
+            subtitle = "最近快照：$lastStr（共 $backupCount 份）",
         ) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -927,7 +949,7 @@ fun MineScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("启用自动备份", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = p.textPrimary)
-                        Text("每日自动保留本地轻量进度快照", fontSize = 12.sp, color = p.textSecondary)
+                        Text("定时自动保留本地轻量进度快照（默认每 6 小时）", fontSize = 12.sp, color = p.textSecondary)
                     }
                     Switch(
                         checked = settings.autoBackupEnabled,
@@ -942,6 +964,7 @@ fun MineScreen(
                 onClick = {
                     scope.launch {
                         val ok = container.autoBackup.snapshotNow()
+                        backupCount = withContext(Dispatchers.IO) { container.autoBackup.count() }
                         onNotice(if (ok) "已保存本地快照" else "快照失败")
                         showBackupManage = false
                     }
@@ -952,17 +975,8 @@ fun MineScreen(
                 subtitle = "将用最新快照覆盖当前学习状态",
                 selected = false,
                 onClick = {
-                    val latest = container.autoBackup.latest()
-                    if (latest == null) {
-                        onNotice("暂无可用自动备份")
-                    } else {
-                        scope.launch {
-                            val msg = container.backupRepository.replaceFromBackupJson(latest)
-                            onRefreshAll()
-                            onNotice("已覆盖恢复：$msg")
-                            showBackupManage = false
-                        }
-                    }
+                    showBackupManage = false
+                    showRestoreBackupConfirm = true
                 },
             )
             SheetOptionCard(
@@ -971,9 +985,12 @@ fun MineScreen(
                 selected = false,
                 destructive = true,
                 onClick = {
-                    container.autoBackup.clearAll()
-                    onNotice("已清除全部备份快照")
-                    showBackupManage = false
+                    scope.launch {
+                        withContext(Dispatchers.IO) { container.autoBackup.clearAll() }
+                        backupCount = 0
+                        onNotice("已清除全部备份快照")
+                        showBackupManage = false
+                    }
                 },
             )
             SheetActionRow(
@@ -983,6 +1000,31 @@ fun MineScreen(
                 onConfirm = { showBackupManage = false },
             )
         }
+    }
+
+    if (showRestoreBackupConfirm) {
+        AppConfirmSheet(
+            title = "从最近自动备份恢复？",
+            message = "将用最新本地快照覆盖当前所有学习进度、错题、星标与自建词库，操作不可撤销。",
+            confirmLabel = "确认覆盖恢复",
+            destructive = true,
+            onDismiss = { showRestoreBackupConfirm = false },
+            onConfirm = {
+                showRestoreBackupConfirm = false
+                scope.launch {
+                    runCatching {
+                        val latest = withContext(Dispatchers.IO) { container.autoBackup.latest() }
+                            ?: throw IllegalStateException("暂无可用自动备份")
+                        container.backupRepository.replaceFromBackupJson(latest)
+                    }.onSuccess { msg ->
+                        onRefreshAll()
+                        onNotice(msg)
+                    }.onFailure { err ->
+                        onNotice("恢复失败：${err.message}")
+                    }
+                }
+            },
+        )
     }
 
     if (showClearLogConfirm) {
@@ -1006,7 +1048,7 @@ fun MineScreen(
     if (showHelpDialog) {
         AppTextSheet(
             title = "使用帮助",
-            subtitle = "WordDrill 功能与快捷键指南",
+            subtitle = "学习包、复习机制与题型说明",
             body = context.getString(R.string.help_body),
             onDismiss = { showHelpDialog = false },
         )

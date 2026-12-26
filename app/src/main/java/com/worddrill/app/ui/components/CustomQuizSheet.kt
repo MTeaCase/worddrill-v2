@@ -59,7 +59,22 @@ fun CustomQuizSheet(
     var excludeKnown by remember { mutableStateOf(true) }
     var shuffleOrder by remember { mutableStateOf(true) }
     var limit by remember { mutableIntStateOf(20) }
-    var mode by remember { mutableStateOf(defaultMode) }
+    val availableModes = remember(ttsEnabled, isBuiltin) {
+        PracticeMode.entries.filter { m ->
+            m != PracticeMode.PHRASE_DISTINCTION &&
+                m != PracticeMode.RARE_MEANING &&
+                (!m.needsTts || ttsEnabled) &&
+                (isBuiltin || (m != PracticeMode.EX_SPELL && m != PracticeMode.FORM))
+        }
+    }
+    var mode by remember {
+        mutableStateOf(if (defaultMode in availableModes) defaultMode else availableModes.firstOrNull() ?: PracticeMode.EN_ZH)
+    }
+    LaunchedEffect(availableModes) {
+        if (mode !in availableModes) {
+            mode = availableModes.firstOrNull() ?: PracticeMode.EN_ZH
+        }
+    }
     var matchedIds by remember { mutableStateOf<List<Long>>(emptyList()) }
     var querying by remember { mutableStateOf(true) }
 
@@ -133,12 +148,6 @@ fun CustomQuizSheet(
             }
 
             Text("组卷题型", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.textSecondary)
-            val availableModes = remember(ttsEnabled, isBuiltin) {
-                PracticeMode.entries.filter { m ->
-                    (!m.needsTts || ttsEnabled) &&
-                        (isBuiltin || (m != PracticeMode.EX_SPELL && m != PracticeMode.FORM))
-                }
-            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -156,13 +165,15 @@ fun CustomQuizSheet(
 
             Text("抽取题量", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.textSecondary)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 listOf(10, 20, 30, 50, 100).forEach { cnt ->
                     PillChoiceChip(
                         selected = limit == cnt,
-                        label = "${cnt}词",
+                        label = "$cnt 词",
                         onClick = { limit = cnt },
                     )
                 }

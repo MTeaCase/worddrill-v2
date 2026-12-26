@@ -14,7 +14,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * SQLite 存储：与 1.x 系列完全同构（库名 worddrill.db、VERSION = 10），
+ * SQLite 存储：与 1.x 系列完全同构（库名 worddrill.db、VERSION = 11），
  * 保证 1.x 用户覆盖安装 2.0 时全部词库、错题、星标、复习排期与打卡记录无缝继承。
  */
 class WordDb(context: Context) : SQLiteOpenHelper(
@@ -145,7 +145,9 @@ class WordDb(context: Context) : SQLiteOpenHelper(
 
     override fun onOpen(db: SQLiteDatabase) {
         super.onOpen(db)
-        WordlistMigration.maybeMigrate(appContext, db)
+        if (!db.isReadOnly) {
+            WordlistMigration.maybeMigrate(appContext, db)
+        }
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -255,27 +257,28 @@ class WordDb(context: Context) : SQLiteOpenHelper(
         val arr = JSONArray(json)
         db.beginTransaction()
         try {
-            val stmt = db.compileStatement(
+            db.compileStatement(
                 """
                 INSERT INTO words(book_id, ord, word, pos, meaning, starred, example,
                                   phonetic_us, phonetic_uk, phrases, created_at)
                 VALUES(?,?,?,?,?,0,?,?,?,?,?)
                 """.trimIndent(),
-            )
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                stmt.clearBindings()
-                stmt.bindLong(1, bookId)
-                stmt.bindLong(2, (i + 1).toLong())
-                stmt.bindString(3, o.getString("w"))
-                stmt.bindString(4, o.optString("pos", ""))
-                stmt.bindString(5, o.getString("m"))
-                stmt.bindString(6, o.optString("ex", ""))
-                stmt.bindString(7, o.optString("us", ""))
-                stmt.bindString(8, o.optString("uk", ""))
-                stmt.bindString(9, o.optString("ph", ""))
-                stmt.bindLong(10, now)
-                stmt.executeInsert()
+            ).use { stmt ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    stmt.clearBindings()
+                    stmt.bindLong(1, bookId)
+                    stmt.bindLong(2, (i + 1).toLong())
+                    stmt.bindString(3, o.getString("w"))
+                    stmt.bindString(4, o.optString("pos", ""))
+                    stmt.bindString(5, o.getString("m"))
+                    stmt.bindString(6, o.optString("ex", ""))
+                    stmt.bindString(7, o.optString("us", ""))
+                    stmt.bindString(8, o.optString("uk", ""))
+                    stmt.bindString(9, o.optString("ph", ""))
+                    stmt.bindLong(10, now)
+                    stmt.executeInsert()
+                }
             }
             db.setTransactionSuccessful()
         } finally {

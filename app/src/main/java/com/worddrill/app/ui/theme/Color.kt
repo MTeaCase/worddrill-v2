@@ -1,7 +1,7 @@
 package com.worddrill.app.ui.theme
 
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import com.worddrill.app.domain.model.ColorSchemePreset
 
@@ -312,4 +312,4 @@ fun paletteFor(preset: ColorSchemePreset, dark: Boolean): WordDrillPalette = whe
     ColorSchemePreset.VIOLET_AURORA -> if (dark) VioletDarkPalette else VioletLightPalette
 }
 
-val LocalWordDrillPalette = staticCompositionLocalOf { LightWordDrillPalette }
+val LocalWordDrillPalette = compositionLocalOf { LightWordDrillPalette }

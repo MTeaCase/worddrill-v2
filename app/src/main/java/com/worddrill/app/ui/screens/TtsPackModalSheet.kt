@@ -44,6 +44,7 @@ fun TtsPackModalSheet(
     container: AppContainer,
     initialNewest: TtsPack.Info?,
     onDismiss: () -> Unit,
+    onNewestLoaded: (TtsPack.Info?) -> Unit = {},
     onStateChanged: () -> Unit,
     onNotice: (String) -> Unit,
 ) {
@@ -55,6 +56,7 @@ fun TtsPackModalSheet(
     var newest by remember { mutableStateOf(initialNewest) }
     var mode by remember { mutableStateOf(TtsPack.mode(context, initialNewest)) }
     var downloading by remember { mutableStateOf(false) }
+    var downloadCancelled by remember { mutableStateOf(false) }
     var progress by remember { mutableIntStateOf(0) }
     var statusText by remember { mutableStateOf("") }
     var activeDownloader by remember { mutableStateOf<ApkDownloader?>(null) }
@@ -66,7 +68,9 @@ fun TtsPackModalSheet(
 
     LaunchedEffect(Unit) {
         if (newest == null) {
-            newest = TtsPack.newest(context, force = false)
+            val loaded = TtsPack.newest(context, force = true)
+            newest = loaded
+            onNewestLoaded(loaded)
             refreshMode()
         }
     }
@@ -88,8 +92,10 @@ fun TtsPackModalSheet(
                     "离线语音包目前只提供 64 位（arm64）版本，这台设备装不了；可以继续用系统语音。"
                 TtsPack.SheetMode.NO_MANIFEST ->
                     "连不上语音包清单服务器，请检查网络后重试。"
-                TtsPack.SheetMode.NOT_INSTALLED ->
-                    "装上之后，单词朗读由本机模型合成，完全不联网（美式 / 英式双发音，约 40MB）。"
+                TtsPack.SheetMode.NOT_INSTALLED -> {
+                    val sizeHint = newest?.size?.takeIf { it > 0L }?.let { ApkDownloader.formatSize(it) } ?: "约 42MB"
+                    "装上之后，单词朗读由本机模型合成，完全不联网（美式 / 英式双发音，$sizeHint）。"
+                }
                 TtsPack.SheetMode.INSTALLED ->
                     "当前已安装 v$installedName。打开「使用离线语音」后，朗读由本机模型合成。"
                 TtsPack.SheetMode.UPDATE ->
@@ -108,8 +114,10 @@ fun TtsPackModalSheet(
                 Text(statusText, fontSize = 12.sp, color = p.textSecondary)
                 OutlinedButton(
                     onClick = {
+                        downloadCancelled = true
                         activeDownloader?.cancel()
                         downloading = false
+                        onNotice("已取消下载")
                     },
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("取消下载") }
@@ -119,7 +127,9 @@ fun TtsPackModalSheet(
                         Button(
                             onClick = {
                                 scope.launch {
-                                    newest = TtsPack.newest(context, force = true)
+                                    val loaded = TtsPack.newest(context, force = true)
+                                    newest = loaded
+                                    onNewestLoaded(loaded)
                                     refreshMode()
                                 }
                             },
@@ -141,6 +151,7 @@ fun TtsPackModalSheet(
                                     val file = File(dir, "WordDrill-tts-engine.apk")
                                     val dl = ApkDownloader(info.url, file)
                                     activeDownloader = dl
+                                    downloadCancelled = false
                                     downloading = true
                                     statusText = "正在连接…"
                                     scope.launch {
@@ -158,6 +169,7 @@ fun TtsPackModalSheet(
                                             }
                                         }
                                         downloading = false
+                                        if (downloadCancelled) return@launch
                                         res.onSuccess { apk ->
                                             val err = ApkInstaller.verify(context, apk, info.md5, info.versionCode, TtsPack.ENGINE_PACKAGE)
                                             if (err != null) {
@@ -169,8 +181,10 @@ fun TtsPackModalSheet(
                                                     onNotice("下载完成，正在拉起系统安装程序…")
                                                     onStateChanged()
                                                 }
-                                                ApkInstaller.InstallResult.NeedsPermission ->
-                                                    onNotice("请在系统设置允许「安装未知应用」后继续")
+                                                ApkInstaller.InstallResult.NeedsPermission -> {
+                                                    ApkInstaller.openUnknownSourcesSettings(activity)
+                                                    onNotice("请在系统设置允许「安装未知应用」后返回继续")
+                                                }
                                                 is ApkInstaller.InstallResult.Failed -> onNotice(ir.message)
                                             }
                                         }.onFailure { err ->

@@ -81,8 +81,9 @@ fun MistakesScreen(
         if (uri == null || pendingCsv.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
             runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(pendingCsv.toByteArray(Charsets.UTF_8))
+                val out = requireNotNull(context.contentResolver.openOutputStream(uri)) { "无法写入目标文件" }
+                out.use { stream ->
+                    stream.write(pendingCsv.toByteArray(Charsets.UTF_8))
                 }
             }.onSuccess {
                 onNotice("已导出 ${items.size} 个错题")
@@ -103,7 +104,7 @@ fun MistakesScreen(
                     trailing = if (items.isNotEmpty()) {
                         {
                             Row {
-                                TextButton(onClick = { showCsvDialog = true }) { Text("导出CSV") }
+                                TextButton(onClick = { showCsvDialog = true }) { Text("导出 CSV") }
                                 TextButton(onClick = { showClearDialog = true }) { Text("清空", color = p.wrong) }
                             }
                         }

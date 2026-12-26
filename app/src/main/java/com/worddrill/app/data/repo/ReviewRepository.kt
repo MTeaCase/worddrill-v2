@@ -153,33 +153,36 @@ class ReviewRepository(
 
     suspend fun progressFor(wordIds: LongArray): Map<Long, WordProgress> = withContext(dispatchers.io) {
         if (wordIds.isEmpty()) return@withContext emptyMap()
-        val placeholders = wordIds.joinToString(",") { "?" }
-        val sql = """
-            SELECT p.word_id, p.times, p.last_at,
-                   COALESCE(r.level, 0), COALESCE(r.due_at, 0), COALESCE(r.lapses, 0),
-                   COALESCE(m.wrong, 0), COALESCE(m.mode, ''), COALESCE(m.streak, 0)
-            FROM practice_log p
-            LEFT JOIN review r ON r.word_id = p.word_id
-            LEFT JOIN mistakes m ON m.word_id = p.word_id
-            WHERE p.word_id IN ($placeholders)
-        """.trimIndent()
-        val args = wordIds.map { it.toString() }.toTypedArray()
-        dbHelper.readableDatabase.rawQuery(sql, args).use { c ->
-            val map = HashMap<Long, WordProgress>(wordIds.size)
-            while (c.moveToNext()) {
-                map[c.getLong(0)] = WordProgress(
-                    times = c.getInt(1),
-                    lastAt = c.getLong(2),
-                    level = c.getInt(3),
-                    dueAt = c.getLong(4),
-                    lapses = c.getInt(5),
-                    wrong = c.getInt(6),
-                    lastMode = c.getString(7) ?: "",
-                    streak = c.getInt(8),
-                )
+        val map = HashMap<Long, WordProgress>(wordIds.size)
+        val db = dbHelper.readableDatabase
+        wordIds.toList().chunked(500).forEach { chunk ->
+            val placeholders = chunk.joinToString(",") { "?" }
+            val sql = """
+                SELECT p.word_id, p.times, p.last_at,
+                       COALESCE(r.level, 0), COALESCE(r.due_at, 0), COALESCE(r.lapses, 0),
+                       COALESCE(m.wrong, 0), COALESCE(m.mode, ''), COALESCE(m.streak, 0)
+                FROM practice_log p
+                LEFT JOIN review r ON r.word_id = p.word_id
+                LEFT JOIN mistakes m ON m.word_id = p.word_id
+                WHERE p.word_id IN ($placeholders)
+            """.trimIndent()
+            val args = chunk.map { it.toString() }.toTypedArray()
+            db.rawQuery(sql, args).use { c ->
+                while (c.moveToNext()) {
+                    map[c.getLong(0)] = WordProgress(
+                        times = c.getInt(1),
+                        lastAt = c.getLong(2),
+                        level = c.getInt(3),
+                        dueAt = c.getLong(4),
+                        lapses = c.getInt(5),
+                        wrong = c.getInt(6),
+                        lastMode = c.getString(7) ?: "",
+                        streak = c.getInt(8),
+                    )
+                }
             }
-            map
         }
+        map
     }
 
     suspend fun dueReviewWords(
@@ -192,7 +195,7 @@ class ReviewRepository(
         val sql = """
             SELECT $WORD_COLUMNS
             FROM review r JOIN words w ON w._id = r.word_id
-            WHERE r.due_at <= ? AND w.blocked = 0$bookClause
+            WHERE r.due_at <= ? AND w.blocked = 0 AND w.known = 0$bookClause
             ORDER BY r.level ASC, r.due_at ASC
             LIMIT $limit
         """.trimIndent()
@@ -512,6 +515,7 @@ class ReviewRepository(
     }
 
     suspend fun rateWord(wordId: Long, rating: ReviewRating) = withContext(dispatchers.dbWrite) {
+        if (wordId <= 0L) return@withContext
         val db = dbHelper.writableDatabase
         val known = db.rawQuery("SELECT known FROM words WHERE _id = ?", arrayOf(wordId.toString()))
             .use { if (it.moveToFirst()) it.getInt(0) == 1 else false }

@@ -27,10 +27,11 @@ WordDrill（以下简称"本应用"）是一款运行于 Android 平台的离线
 1.4 您在应用内形成的全部学习数据仅存储于您的设备本地（详见第二条），我们无法读取、无法获取，也无法将其
 转移至任何服务器。
 
-1.5 本应用仅声明下列权限与声明：`INTERNET`（检查更新、下载安装包、AI 文本处理）、
-`REQUEST_INSTALL_PACKAGES`（应用内安装更新包）、`POST_NOTIFICATIONS`（发送本地复习提醒），
-以及用于查询系统语音引擎的 Android 11 可见性声明。**本应用不申请存储、相机、麦克风、通讯录、位置、
-短信等权限**；复习提醒所需的到期词数在设备本地计算，通知内容不上传、不推送。
+1.5 本应用仅声明下列权限与声明：`INTERNET`（检查更新、下载安装包、离线语音包清单与下载、AI 文本处理）、
+`REQUEST_INSTALL_PACKAGES`（应用内安装更新包与离线语音包）、`REQUEST_DELETE_PACKAGES`（在应用内卸载独立离线语音包）、
+`POST_NOTIFICATIONS`（发送本地复习提醒），以及用于查询系统语音引擎与独立离线语音包（`com.worddrill.tts`）的
+Android 11 可见性声明（`<queries>`）。**本应用不申请存储、相机、麦克风、通讯录、位置、短信等权限**；
+复习提醒所需的到期词数在设备本地计算，通知内容不上传、不推送。
 
 ## 二、本地存储的信息
 
@@ -52,7 +53,7 @@ WordDrill（以下简称"本应用"）是一款运行于 Android 平台的离线
 
 ## 三、需要联网的情形
 
-本应用为离线应用。除下列三种情形外，本应用不进行任何网络通信：
+本应用为离线应用。除下列四种情形外，本应用不进行任何网络通信：
 
 3.1 **检查版本更新**
 
@@ -73,7 +74,12 @@ WordDrill（以下简称"本应用"）是一款运行于 Android 平台的离线
 传输内容为该词条的**单词与释义**；未开启该开关时，本应用不会为生成例句发起任何网络请求。
 上述两种情形的具体处理规则见第四条。
 
-3.4 上述网络请求均通过 HTTPS 加密传输。与互联网服务的通行做法一致，接收请求的服务方可能记录您的 IP 地址、
+3.4 **离线语音包清单检查与下载（可选）**
+
+当您进入「我的」页面或打开「离线语音包」管理弹窗时，本应用会向语音包清单地址发起 HTTPS 请求（节流间隔 2 小时，
+仅携带应用版本号，不包含个人信息或设备标识）；仅在您主动点击下载/更新时，才从文件托管服务下载独立的离线语音包 APK。
+
+3.5 上述网络请求均通过 HTTPS 加密传输。与互联网服务的通行做法一致，接收请求的服务方可能记录您的 IP 地址、
 设备类型、请求时间等访问日志，此类日志由相应服务方依其自身规则管理。
 
 ## 四、智能解析功能的信息处理
@@ -184,9 +190,10 @@ GitHub Issues：https://github.com/SpeakerC/worddrill/issues
 |---|---|
 | 版本检查与更新包下载 | `app/src/main/java/com/worddrill/app/util/Updater.kt`、`ApkDownloader.kt` |
 | 更新包安装 | `app/src/main/java/com/worddrill/app/util/ApkInstaller.kt` |
-| 智能解析客户端 | `app/src/main/java/com/worddrill/app/util/SmartParser.kt` |
+| 离线语音包检查与管理 | `app/src/main/java/com/worddrill/app/util/TtsPack.kt` |
+| 智能解析与 AI 例句客户端 | `app/src/main/java/com/worddrill/app/util/SmartParser.kt`、`ExampleClient.kt` |
 | 智能解析中转服务 | `edgeone/smart-parse.js`（主）、`netlify/functions/smart-parse.js`（回退） |
 | 权限声明 | `app/src/main/AndroidManifest.xml` |
-| 本地数据存储 | `app/src/main/java/com/worddrill/app/data/WordDb.kt`、`WordRepository.kt` |
+| 本地数据存储 | `app/src/main/java/com/worddrill/app/data/db/WordDb.kt`、`data/repo/*Repository.kt`、`data/prefs/SettingsStore.kt` |
 
 如您发现本应用的实际行为与本政策不符，欢迎通过上述渠道反馈，我们将及时核实并更正。

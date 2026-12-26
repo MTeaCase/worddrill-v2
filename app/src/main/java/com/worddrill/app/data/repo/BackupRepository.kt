@@ -66,7 +66,7 @@ class BackupRepository(
 
         val mistakes = JSONArray()
         db.rawQuery(
-            "SELECT w.word, m.wrong, m.mode, m.last_at FROM mistakes m JOIN words w ON w._id = m.word_id",
+            "SELECT w.word, m.wrong, m.mode, m.last_at, m.streak FROM mistakes m JOIN words w ON w._id = m.word_id",
             null,
         ).use { c ->
             while (c.moveToNext()) {
@@ -76,6 +76,7 @@ class BackupRepository(
                         put("wrong", c.getInt(1))
                         put("mode", c.getString(2))
                         put("lastAt", c.getLong(3))
+                        put("streak", c.getInt(4))
                     },
                 )
             }
@@ -116,7 +117,7 @@ class BackupRepository(
 
         val review = JSONArray()
         db.rawQuery(
-            "SELECT w.word, r.level, r.due_at, r.last_at, r.lapses FROM review r JOIN words w ON w._id = r.word_id",
+            "SELECT w.word, r.level, r.due_at, r.last_at, r.lapses, r.ease FROM review r JOIN words w ON w._id = r.word_id",
             null,
         ).use { c ->
             while (c.moveToNext()) {
@@ -127,6 +128,7 @@ class BackupRepository(
                         put("dueAt", c.getLong(2))
                         put("lastAt", c.getLong(3))
                         put("lapses", c.getInt(4))
+                        put("ease", c.getDouble(5))
                     },
                 )
             }
@@ -162,11 +164,24 @@ class BackupRepository(
             }
         }
         root.put("notes", notes)
+
+        val achievements = JSONArray()
+        db.rawQuery("SELECT key, unlocked_at FROM achievements", null).use { c ->
+            while (c.moveToNext()) {
+                achievements.put(
+                    JSONObject().apply {
+                        put("key", c.getString(0))
+                        put("unlockedAt", c.getLong(1))
+                    },
+                )
+            }
+        }
+        root.put("achievements", achievements)
         root.toString()
     }
 
     suspend fun importBackupJson(text: String): String = withContext(dispatchers.dbWrite) {
-        importBackupJsonSync(dbHelper.writableDatabase, text)
+        importBackupJsonSync(dbHelper.writableDatabase, text, isReplace = false)
     }
 
     suspend fun replaceFromBackupJson(text: String): String = withContext(dispatchers.dbWrite) {
@@ -178,9 +193,10 @@ class BackupRepository(
             db.execSQL("DELETE FROM mistakes")
             db.execSQL("DELETE FROM review")
             db.execSQL("DELETE FROM daily")
+            db.execSQL("DELETE FROM achievements")
             db.execSQL("UPDATE words SET starred = 0, blocked = 0, known = 0, note = ''")
             db.execSQL("DELETE FROM books WHERE builtin = 0")
-            val summary = importBackupJsonSync(db, text)
+            val summary = importBackupJsonSync(db, text, isReplace = true)
             db.setTransactionSuccessful()
             summary
         } finally {
@@ -188,7 +204,7 @@ class BackupRepository(
         }
     }
 
-    private fun importBackupJsonSync(db: SQLiteDatabase, text: String): String {
+    private fun importBackupJsonSync(db: SQLiteDatabase, text: String, isReplace: Boolean): String {
         val root = JSONObject(text)
         require(root.optString("format") == BACKUP_FORMAT) { "不是 WordDrill 的备份文件" }
 
@@ -201,25 +217,27 @@ class BackupRepository(
         var mergedPractice = 0
         var mergedKnown = 0
         var mergedBlocked = 0
+        var mergedNotes = 0
 
         db.beginTransaction()
         try {
-            val existingBooks = bookRepo.booksSync().associateBy { it.name }
+            val existingBooks = bookRepo.booksSync().associateBy { it.name.trim() }.toMutableMap()
             val bookArray = root.optJSONArray("books") ?: JSONArray()
             for (i in 0 until bookArray.length()) {
                 val bookJson = bookArray.getJSONObject(i)
-                val name = bookJson.optString("name").ifBlank { "导入词库" }
+                val name = bookJson.optString("name").trim().ifBlank { "导入词库" }
                 var bookId = existingBooks[name]?.id ?: -1L
                 if (bookId < 0) {
                     bookId = db.insertOrThrow(
                         "books",
                         null,
                         ContentValues().apply {
-                            put("name", name.trim())
+                            put("name", name)
                             put("builtin", 0)
                             put("created_at", System.currentTimeMillis())
                         },
                     )
+                    existingBooks[name] = com.worddrill.app.domain.model.Book(bookId, name, false, 0)
                     addedBooks++
                 }
                 val words = bookJson.optJSONArray("words") ?: JSONArray()
@@ -258,21 +276,43 @@ class BackupRepository(
                     }
                     if (wordId > 0) {
                         if (w.optBoolean("star", false)) {
-                            db.execSQL("UPDATE words SET starred = 1 WHERE _id = ? AND starred = 0", arrayOf<Any>(wordId))
-                            mergedStars++
+                            val updated = db.update(
+                                "words",
+                                ContentValues().apply { put("starred", 1) },
+                                "_id = ? AND starred = 0",
+                                arrayOf(wordId.toString()),
+                            )
+                            if (updated > 0) mergedStars++
                         }
                         if (w.optBoolean("block", false)) {
-                            db.execSQL("UPDATE words SET blocked = 1 WHERE _id = ?", arrayOf<Any>(wordId))
+                            val updated = db.update(
+                                "words",
+                                ContentValues().apply { put("blocked", 1) },
+                                "_id = ? AND blocked = 0",
+                                arrayOf(wordId.toString()),
+                            )
+                            if (updated > 0) mergedBlocked++
                         }
                         if (w.optBoolean("known", false)) {
-                            db.execSQL("UPDATE words SET known = 1 WHERE _id = ?", arrayOf<Any>(wordId))
+                            val updated = db.update(
+                                "words",
+                                ContentValues().apply { put("known", 1) },
+                                "_id = ? AND known = 0",
+                                arrayOf(wordId.toString()),
+                            )
                             db.execSQL("DELETE FROM review WHERE word_id = ?", arrayOf<Any>(wordId))
                             db.execSQL("DELETE FROM mistakes WHERE word_id = ?", arrayOf<Any>(wordId))
-                            mergedKnown++
+                            if (updated > 0) mergedKnown++
                         }
                         val note = w.optString("note", "").trim()
                         if (note.isNotEmpty()) {
-                            db.execSQL("UPDATE words SET note = ? WHERE _id = ? AND note = ''", arrayOf<Any>(note, wordId))
+                            val updated = db.update(
+                                "words",
+                                ContentValues().apply { put("note", note) },
+                                "_id = ? AND note = ''",
+                                arrayOf(wordId.toString()),
+                            )
+                            if (updated > 0) mergedNotes++
                         }
                     }
                 }
@@ -282,11 +322,13 @@ class BackupRepository(
             for (i in 0 until starred.length()) {
                 val key = WordRenames.canonical(appContext, starred.optString(i))
                 if (key.isEmpty()) continue
-                db.execSQL(
-                    "UPDATE words SET starred = 1 WHERE lower(word) = lower(?) AND starred = 0",
-                    arrayOf<Any>(key),
+                val updated = db.update(
+                    "words",
+                    ContentValues().apply { put("starred", 1) },
+                    "lower(word) = lower(?) AND starred = 0",
+                    arrayOf(key),
                 )
-                mergedStars++
+                if (updated > 0) mergedStars++
             }
 
             val mistakes = root.optJSONArray("mistakes") ?: JSONArray()
@@ -297,15 +339,25 @@ class BackupRepository(
                 val wrong = m.optInt("wrong", 1)
                 val mode = m.optString("mode", PracticeMode.EN_ZH.name)
                 val lastAt = m.optLong("lastAt", System.currentTimeMillis())
+                val streak = m.optInt("streak", 0)
                 val ids = findWordIds(db, key)
                 for (id in ids) {
                     val current = db.rawQuery(
-                        "SELECT wrong, last_at FROM mistakes WHERE word_id = ?",
+                        "SELECT wrong, last_at, streak FROM mistakes WHERE word_id = ?",
                         arrayOf(id.toString()),
-                    ).use { if (it.moveToFirst()) it.getInt(0) to it.getLong(1) else 0 to 0L }
+                    ).use {
+                        if (it.moveToFirst()) Triple(it.getInt(0), it.getLong(1), it.getInt(2))
+                        else Triple(0, 0L, 0)
+                    }
                     db.execSQL(
-                        "INSERT OR REPLACE INTO mistakes(word_id, mode, wrong, last_at) VALUES(?,?,?,?)",
-                        arrayOf<Any>(id, mode, maxOf(current.first, wrong), maxOf(current.second, lastAt)),
+                        "INSERT OR REPLACE INTO mistakes(word_id, mode, wrong, last_at, streak) VALUES(?,?,?,?,?)",
+                        arrayOf<Any>(
+                            id,
+                            mode,
+                            maxOf(current.first, wrong),
+                            maxOf(current.second, lastAt),
+                            maxOf(current.third, streak),
+                        ),
                     )
                     mergedMistakes++
                 }
@@ -338,14 +390,16 @@ class BackupRepository(
                     val has = db.rawQuery("SELECT 1 FROM review WHERE word_id = ?", arrayOf(id.toString()))
                         .use { it.moveToFirst() }
                     if (has) continue
+                    val ease = r.optDouble("ease", 2.5).takeIf { !it.isNaN() && it > 0.0 } ?: 2.5
                     db.execSQL(
-                        "INSERT INTO review(word_id, level, due_at, last_at, lapses) VALUES(?,?,?,?,?)",
+                        "INSERT INTO review(word_id, level, due_at, last_at, lapses, ease) VALUES(?,?,?,?,?,?)",
                         arrayOf<Any>(
                             id,
                             r.optInt("level", 0),
                             r.optLong("dueAt", System.currentTimeMillis()),
                             r.optLong("lastAt", System.currentTimeMillis()),
                             r.optInt("lapses", 0),
+                            ease,
                         ),
                     )
                     mergedReview++
@@ -376,7 +430,12 @@ class BackupRepository(
             for (i in 0 until knownWords.length()) {
                 val key = WordRenames.canonical(appContext, knownWords.optString(i))
                 if (key.isEmpty()) continue
-                db.execSQL("UPDATE words SET known = 1 WHERE lower(word) = lower(?)", arrayOf<Any>(key))
+                val updated = db.update(
+                    "words",
+                    ContentValues().apply { put("known", 1) },
+                    "lower(word) = lower(?) AND known = 0",
+                    arrayOf(key),
+                )
                 db.execSQL(
                     "DELETE FROM review WHERE word_id IN (SELECT _id FROM words WHERE lower(word) = lower(?))",
                     arrayOf<Any>(key),
@@ -385,15 +444,20 @@ class BackupRepository(
                     "DELETE FROM mistakes WHERE word_id IN (SELECT _id FROM words WHERE lower(word) = lower(?))",
                     arrayOf<Any>(key),
                 )
-                mergedKnown++
+                if (updated > 0) mergedKnown++
             }
 
             val blockedWords = root.optJSONArray("blocked") ?: JSONArray()
             for (i in 0 until blockedWords.length()) {
                 val key = WordRenames.canonical(appContext, blockedWords.optString(i))
                 if (key.isEmpty()) continue
-                db.execSQL("UPDATE words SET blocked = 1 WHERE lower(word) = lower(?)", arrayOf<Any>(key))
-                mergedBlocked++
+                val updated = db.update(
+                    "words",
+                    ContentValues().apply { put("blocked", 1) },
+                    "lower(word) = lower(?) AND blocked = 0",
+                    arrayOf(key),
+                )
+                if (updated > 0) mergedBlocked++
             }
 
             val notesArray = root.optJSONArray("notes") ?: JSONArray()
@@ -402,9 +466,24 @@ class BackupRepository(
                 val key = WordRenames.canonical(appContext, n.optString("w"))
                 val noteText = n.optString("note", "").trim()
                 if (key.isEmpty() || noteText.isEmpty()) continue
+                val updated = db.update(
+                    "words",
+                    ContentValues().apply { put("note", noteText) },
+                    "lower(word) = lower(?) AND note = ''",
+                    arrayOf(key),
+                )
+                if (updated > 0) mergedNotes++
+            }
+
+            val achievementsArray = root.optJSONArray("achievements") ?: JSONArray()
+            for (i in 0 until achievementsArray.length()) {
+                val a = achievementsArray.optJSONObject(i) ?: continue
+                val key = a.optString("key", "").trim()
+                if (key.isEmpty()) continue
+                val unlockedAt = a.optLong("unlockedAt", System.currentTimeMillis())
                 db.execSQL(
-                    "UPDATE words SET note = ? WHERE lower(word) = lower(?) AND note = ''",
-                    arrayOf<Any>(noteText, key),
+                    "INSERT OR IGNORE INTO achievements(key, unlocked_at) VALUES(?, ?)",
+                    arrayOf<Any>(key, unlockedAt),
                 )
             }
             db.setTransactionSuccessful()
@@ -412,9 +491,12 @@ class BackupRepository(
             db.endTransaction()
         }
 
-        return "导入完成：新增词库 $addedBooks 个、单词 $addedWords 个；合并星标 $mergedStars 个、" +
+        val action = if (isReplace) "恢复完成" else "导入完成"
+        val verb = if (isReplace) "已恢复" else "合并"
+        val notesPart = if (mergedNotes > 0) "、笔记 $mergedNotes 条" else ""
+        return "$action：新增词库 $addedBooks 个、单词 $addedWords 个；${verb}星标 $mergedStars 个、" +
             "错题 $mergedMistakes 条、打卡 $mergedDays 天、复习 $mergedReview 条、" +
-            "练习记录 $mergedPractice 条、已掌握 $mergedKnown 个、已屏蔽 $mergedBlocked 个"
+            "练习记录 $mergedPractice 条、已掌握 $mergedKnown 个、已屏蔽 $mergedBlocked 个$notesPart"
     }
 
     private fun findWordIds(db: SQLiteDatabase, word: String): List<Long> =

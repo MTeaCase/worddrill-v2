@@ -25,7 +25,7 @@ data class AchievementSnapshot(
 object Achievements {
 
     val ALL = listOf(
-        AchievementDef("first_word", "首个单词", "练会 1 个单词", AchievementMetric.PRACTICED_WORDS, 1),
+        AchievementDef("first_word", "首个单词", "练过 1 个单词", AchievementMetric.PRACTICED_WORDS, 1),
         AchievementDef("words_100", "100 词", "练过 100 个单词", AchievementMetric.PRACTICED_WORDS, 100),
         AchievementDef("words_500", "500 词", "练过 500 个单词", AchievementMetric.PRACTICED_WORDS, 500),
         AchievementDef("streak_3", "连续 3 天", "连续打卡 3 天", AchievementMetric.STREAK, 3),

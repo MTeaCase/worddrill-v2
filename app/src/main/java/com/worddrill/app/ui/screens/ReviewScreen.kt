@@ -274,14 +274,14 @@ fun ReviewScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         MasteryLegendPill("学习中 ${m.learning}", p.brand, p.surfaceVariant, Modifier.weight(1f))
-                        MasteryLegendPill("未学 ${m.untouched}", p.textHint, p.surfaceVariant, Modifier.weight(1f))
+                        MasteryLegendPill("新词 ${m.fresh}", p.textHint, p.surfaceVariant, Modifier.weight(1f))
                     }
                 }
             }
         }
 
         Column {
-            SectionHeader(title = "复习与词本")
+            SectionHeader(title = "复习与词库")
             GlassCard {
                 SettingRowItem(
                     iconRes = R.drawable.ic_error_outline,

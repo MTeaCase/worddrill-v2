@@ -105,7 +105,7 @@ fun WordDrillBackdrop(
     )
 }
 
-/** 液态玻璃卡片：半透明表面 + 1dp 高光描边 + 轻柔环境阴影。 */
+/** 液态玻璃卡片：半透明表面 + 1dp 高光描边（无阴影光晕）。 */
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,

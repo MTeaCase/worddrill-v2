@@ -49,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -145,30 +146,17 @@ fun PracticeScreen(
             else PracticeModeGroup.ALL,
         )
     }
-    val visibleModes = remember(selectedGroup) {
-        when (selectedGroup) {
-            PracticeModeGroup.FEATURED -> featuredModes
-            PracticeModeGroup.CHOICE -> listOf(
-                PracticeMode.EN_ZH,
-                PracticeMode.ZH_EN,
-                PracticeMode.LISTEN_ZH,
-                PracticeMode.CONFUSABLE,
-                PracticeMode.PHRASE_DISTINCTION,
-                PracticeMode.RARE_MEANING,
-            )
-            PracticeModeGroup.SPELL -> listOf(
-                PracticeMode.ZH_EN_SPELL,
-                PracticeMode.LISTEN_SPELL,
-                PracticeMode.EX_SPELL,
-                PracticeMode.FORM,
-            )
-            PracticeModeGroup.ALL -> PracticeMode.entries
-        }
-    }
-
     val packCtaInteraction = remember { MutableInteractionSource() }
     val startBtnInteraction = remember { MutableInteractionSource() }
     val isBuiltin = state.selectedBook?.builtin != false
+
+    LaunchedEffect(isBuiltin, settings.ttsEnabled, state.selectedMode) {
+        val invalid = (!isBuiltin && (state.selectedMode == PracticeMode.EX_SPELL || state.selectedMode == PracticeMode.FORM)) ||
+            (!settings.ttsEnabled && state.selectedMode.needsTts)
+        if (invalid) {
+            onSelectMode(PracticeMode.EN_ZH)
+        }
+    }
 
     Column(
         modifier = Modifier

@@ -221,7 +221,7 @@ enum class PracticeMode(
     FLASHCARD("闪卡快刷", "点卡翻面看释义例句，左滑忘 / 右滑过", "点卡翻面 · 左滑忘右滑过", PracticeModeGroup.FEATURED),
     CONFUSABLE("易混词辨析", "专练形近易混词，答错弹出双词对比", "双词对比 · 专克形近词", PracticeModeGroup.CHOICE),
     PHRASE_DISTINCTION("词组辨析", "同根易混短语 4 选 1，答后展开全组对比", "同族短语 · 语境辨析", PracticeModeGroup.CHOICE),
-    RARE_MEANING("熟词僻义", "结合例句专考高频熟词的不常见释义", "语境选义 · 熟词生义", PracticeModeGroup.CHOICE),
+    RARE_MEANING("熟词僻义", "结合例句专考高频熟词的不常见释义", "语境选义 · 熟词僻义", PracticeModeGroup.CHOICE),
     EN_ZH("英译汉", "看英文，从四个中文释义中选", "看英文 · 选中文释义", PracticeModeGroup.CHOICE),
     ZH_EN("汉译英", "看中文，从四个英文单词中选", "看中文 · 选英文单词", PracticeModeGroup.CHOICE),
     ZH_EN_SPELL("单词默写", "看中文，自己拼写英文", "看中文 · 拼写英文", PracticeModeGroup.SPELL),
@@ -229,7 +229,7 @@ enum class PracticeMode(
     LISTEN_ZH("听音选义", "听发音，从四个中文释义中选", "听发音 · 选中文释义", PracticeModeGroup.CHOICE),
     EX_SPELL("例句填词", "看中文句意，把例句里挖掉的词填上", "读语境 · 例句填空", PracticeModeGroup.SPELL),
     FORM("词形变化", "填过去式，或常见名词的复数", "变时态 · 练单复数", PracticeModeGroup.SPELL),
-    MIXED("混合题型", "多种题型混着来，同一个词每次都是同一题", "多题型 · 综合训练", PracticeModeGroup.FEATURED);
+    MIXED("混合题型", "多种题型混着来，同一个词固定对应同一题型", "多题型 · 综合训练", PracticeModeGroup.FEATURED);
 
     val needsTts: Boolean
         get() = this == LISTEN_SPELL || this == LISTEN_ZH
@@ -247,8 +247,8 @@ enum class QuizSourceScope(val label: String) {
     UNLEARNED("仅未学新词"),
     STARRED("仅星标"),
     MISTAKES_ALL("全部错题"),
-    MISTAKES_7D("近7天错题"),
-    DIFFICULT("难词低熟练"),
+    MISTAKES_7D("近 7 天错题"),
+    DIFFICULT("低熟练难词"),
     WITH_NOTE("带助记笔记"),
     ALL("整本词库"),
 }

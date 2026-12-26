@@ -2,6 +2,8 @@ package com.worddrill.app.ui.practice
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,6 +35,7 @@ import com.worddrill.app.ui.components.SectionHeader
 import com.worddrill.app.ui.theme.WordDrillDimens
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ResultScreen(
     records: List<AnswerRecord>,
@@ -45,7 +48,8 @@ fun ResultScreen(
     val correct = records.count { it.correct }
     val fast = records.count { QuizEngine.isFast(it.elapsedMs, it.correct) }
     val accuracy = if (total == 0) 0 else correct * 100 / total
-    val wrongRecords = records.filter { !it.correct }.distinctBy { it.wordId }
+    val wrongRecords = records.filter { !it.correct }.distinctBy { it.wordId to it.answer }
+    val retryableWrongIds = wrongRecords.map { it.wordId }.filter { it > 0L }.distinct()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -113,7 +117,7 @@ fun ResultScreen(
 
                 if (wrongRecords.isNotEmpty()) {
                     item { SectionHeader(title = "本轮错题", caption = "${wrongRecords.size} 词") }
-                    items(wrongRecords, key = { it.wordId }) { r ->
+                    items(wrongRecords, key = { "${it.wordId}_${it.answer}" }) { r ->
                         GlassCard(cornerRadius = 18.dp) {
                             Column(
                                 modifier = Modifier.padding(16.dp),
@@ -126,9 +130,12 @@ fun ResultScreen(
                                     color = p.textPrimary,
                                 )
                                 Text(r.meaning, fontSize = 13.sp, color = p.textSecondary)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    PillBadge("你的作答: ${r.userAnswer}", p.wrongBg, p.wrong)
-                                    PillBadge("正确: ${r.answer}", p.correctBg, p.correct)
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    PillBadge("你的作答：${r.userAnswer}", p.wrongBg, p.wrong)
+                                    PillBadge("正确：${r.answer}", p.correctBg, p.correct)
                                 }
                             }
                         }
@@ -141,9 +148,9 @@ fun ResultScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        if (wrongRecords.isNotEmpty()) {
+                        if (retryableWrongIds.isNotEmpty()) {
                             OutlinedButton(
-                                onClick = { onRetryWrong(wrongRecords.map { it.wordId }.toLongArray()) },
+                                onClick = { onRetryWrong(retryableWrongIds.toLongArray()) },
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(52.dp),

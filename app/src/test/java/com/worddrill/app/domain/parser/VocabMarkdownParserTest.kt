@@ -25,5 +25,15 @@ class VocabMarkdownParserTest {
 
         assertEquals("adj.&adv.", Pos.normalize("a./ad."))
         assertTrue(Pos.matchesFilter("vt.", "v"))
+
+        val altHeader = """
+            | 单词 | 词性 | 释义 |
+            | --- | --- | --- |
+            | Word | POS | Meaning |
+            | apple | n. | 苹果 |
+        """.trimIndent()
+        val altParsed = VocabMarkdownParser.parse(altHeader)
+        assertEquals(1, altParsed.size)
+        assertEquals("apple", altParsed[0].word)
     }
 }

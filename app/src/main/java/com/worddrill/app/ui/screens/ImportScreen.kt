@@ -65,11 +65,12 @@ fun ImportScreen(
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
 
-    var bookName by remember { mutableStateOf("自组词汇库") }
+    var bookName by remember { mutableStateOf("自建词库") }
     var targetExistingBookId by remember { mutableStateOf<Long?>(null) }
     var rawText by remember { mutableStateOf(initialSharedText.orEmpty()) }
     var parsedEntries by remember { mutableStateOf<List<VocabEntry>>(emptyList()) }
     var aiParsing by remember { mutableStateOf(false) }
+    var importing by remember { mutableStateOf(false) }
     var aiProgressText by remember { mutableStateOf("") }
     var showAiConfirm by remember { mutableStateOf(false) }
 
@@ -256,25 +257,34 @@ fun ImportScreen(
                 item {
                     Button(
                         onClick = {
+                            if (importing) return@Button
+                            importing = true
                             scope.launch {
-                                val res = container.wordBookRepository.importEntries(
-                                    bookId = targetExistingBookId,
-                                    newBookName = if (targetExistingBookId == null) bookName else null,
-                                    entries = parsedEntries,
-                                )
-                                onImported(
-                                    res.bookId,
-                                    "已导入 ${res.added} 个单词" + if (res.skipped > 0) "（跳过重复 ${res.skipped} 个）" else "",
-                                )
+                                runCatching {
+                                    container.wordBookRepository.importEntries(
+                                        bookId = targetExistingBookId,
+                                        newBookName = if (targetExistingBookId == null) bookName.trim().ifBlank { "自建词库" } else null,
+                                        entries = parsedEntries,
+                                    )
+                                }.onSuccess { res ->
+                                    onImported(
+                                        res.bookId,
+                                        "已导入 ${res.added} 个单词" + if (res.skipped > 0) "（跳过重复 ${res.skipped} 个）" else "",
+                                    )
+                                }.onFailure { err ->
+                                    onNotice("导入失败：${err.message}")
+                                }
+                                importing = false
                             }
                         },
-                        enabled = parsedEntries.isNotEmpty() && !aiParsing,
+                        enabled = parsedEntries.isNotEmpty() && !aiParsing && !importing &&
+                            (targetExistingBookId != null || bookName.isNotBlank()),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(52.dp),
                         shape = RoundedCornerShape(26.dp),
                     ) {
-                        Text("保存导入 (${parsedEntries.size})")
+                        Text(if (importing) "正在导入…" else "保存导入 (${parsedEntries.size})")
                     }
                 }
     }

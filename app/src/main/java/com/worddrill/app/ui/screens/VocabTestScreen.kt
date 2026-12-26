@@ -43,17 +43,20 @@ fun VocabTestScreen(
     onBack: () -> Unit,
 ) {
     val p = WordDrillThemeTokens.palette
+    var loading by remember { mutableStateOf(true) }
     var sample by remember { mutableStateOf<List<Word>>(emptyList()) }
     var totalPool by remember { mutableIntStateOf(0) }
     var index by remember { mutableIntStateOf(0) }
     var knownCount by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(bookId) {
+        loading = true
         val words = container.wordBookRepository.words(bookId, limit = 5000)
         totalPool = words.size
         sample = words.shuffled().take(30)
         index = 0
         knownCount = 0
+        loading = false
     }
 
     val finished = sample.isNotEmpty() && index >= sample.size
@@ -66,6 +69,12 @@ fun VocabTestScreen(
                 SubScreenTopBar(title = "词汇量自测", onBack = onBack)
 
                 when {
+                    loading -> {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("正在抽取测试词…", color = p.textSecondary)
+                        }
+                    }
+
                     sample.isEmpty() -> {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text("当前词库暂无足够词条", color = p.textSecondary)

@@ -41,35 +41,46 @@ class ApkDownloader(
             val total = conn.contentLengthLong
             val dir = target.parentFile
             if (dir != null && !dir.exists() && !dir.mkdirs()) throw IOException("无法创建下载目录")
-            if (target.exists() && !target.delete()) throw IOException("无法清理旧文件")
+            val tmp = File(dir, "${target.name}.tmp")
+            if (tmp.exists()) tmp.delete()
 
             var done = 0L
             var lastPercent = -2
             var lastEmit = 0L
-            conn.inputStream.use { input ->
-                target.outputStream().use { out ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        if (cancelled) throw IOException("已取消下载")
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        out.write(buffer, 0, read)
-                        done += read
-                        val percent = if (total > 0) ((done * 100) / total).toInt() else -1
-                        val now = System.currentTimeMillis()
-                        if (percent != lastPercent || now - lastEmit > 200) {
-                            lastPercent = percent
-                            lastEmit = now
-                            onProgress(percent, done, total)
+            try {
+                conn.inputStream.use { input ->
+                    tmp.outputStream().use { out ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            if (cancelled) throw IOException("已取消下载")
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            out.write(buffer, 0, read)
+                            done += read
+                            val percent = if (total > 0) ((done * 100) / total).toInt().coerceIn(0, 100) else -1
+                            val now = System.currentTimeMillis()
+                            if (percent != lastPercent || now - lastEmit > 200) {
+                                lastPercent = percent
+                                lastEmit = now
+                                onProgress(percent, done, total)
+                            }
                         }
+                        out.flush()
                     }
-                    out.flush()
                 }
+                if (cancelled) throw IOException("已取消下载")
+                if (total > 0 && done != total) throw IOException("下载不完整（$done/$total 字节）")
+                if (done <= 0L) throw IOException("下载内容为空")
+                if (target.exists() && !target.delete()) throw IOException("无法清理旧文件")
+                if (!tmp.renameTo(target)) {
+                    tmp.copyTo(target, overwrite = true)
+                    tmp.delete()
+                }
+                return done
+            } catch (e: Throwable) {
+                runCatching { tmp.delete() }
+                throw e
             }
-            if (cancelled) throw IOException("已取消下载")
-            if (total > 0 && done != total) throw IOException("下载不完整（$done/$total 字节）")
-            if (done <= 0L) throw IOException("下载内容为空")
-            return done
         } finally {
             runCatching { conn.disconnect() }
             connection = null

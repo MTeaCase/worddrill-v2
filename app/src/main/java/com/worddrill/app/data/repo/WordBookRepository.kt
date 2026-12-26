@@ -165,10 +165,14 @@ class WordBookRepository(
 
     suspend fun wordsByIds(ids: LongArray): List<Word> = withContext(dispatchers.io) {
         if (ids.isEmpty()) return@withContext emptyList()
-        val placeholders = ids.joinToString(",") { "?" }
-        val sql = "SELECT $WORD_COLUMNS FROM words w WHERE w.blocked = 0 AND w._id IN ($placeholders)"
-        val byId = dbHelper.readableDatabase.rawQuery(sql, ids.map { it.toString() }.toTypedArray()).use { c ->
-            c.toWords().associateBy { it.id }
+        val byId = HashMap<Long, Word>(ids.size)
+        val db = dbHelper.readableDatabase
+        ids.toList().chunked(500).forEach { chunk ->
+            val placeholders = chunk.joinToString(",") { "?" }
+            val sql = "SELECT $WORD_COLUMNS FROM words w WHERE w.blocked = 0 AND w._id IN ($placeholders)"
+            db.rawQuery(sql, chunk.map { it.toString() }.toTypedArray()).use { c ->
+                c.toWords().forEach { byId[it.id] = it }
+            }
         }
         ids.toList().mapNotNull { byId[it] }
     }

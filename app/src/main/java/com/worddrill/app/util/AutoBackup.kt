@@ -49,10 +49,13 @@ class AutoBackup(
                 val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
                 val target = File(dir, "$PREFIX$stamp.json")
                 val tmp = File(dir, "$PREFIX$stamp.json.tmp")
-                tmp.writeText(json)
-                if (!tmp.renameTo(target)) {
-                    runCatching { tmp.copyTo(target, overwrite = true) }
-                    tmp.delete()
+                try {
+                    tmp.writeText(json)
+                    if (!tmp.renameTo(target)) {
+                        tmp.copyTo(target, overwrite = true)
+                    }
+                } finally {
+                    if (tmp.exists()) tmp.delete()
                 }
                 trim(dir, settingsStore.snapshot().backupKeepCount)
             }

@@ -287,6 +287,8 @@ private fun SimpleBarChart(
                     text = "$label(${values.getOrElse(idx) { 0 }})",
                     fontSize = 10.sp,
                     color = labelColor,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }

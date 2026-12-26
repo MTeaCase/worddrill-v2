@@ -3,6 +3,7 @@ package com.worddrill.app.util
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
@@ -29,9 +30,17 @@ object TextFiles {
 
     fun read(context: Context, uri: Uri): String {
         val bytes = context.contentResolver.openInputStream(uri)?.use { stream ->
-            val buffer = stream.readBytes()
-            require(buffer.size <= MAX_BYTES) { "文件超过 4 MB，请拆分后导入" }
-            buffer
+            val out = ByteArrayOutputStream()
+            val chunk = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val n = stream.read(chunk)
+                if (n < 0) break
+                total += n
+                require(total <= MAX_BYTES) { "文件超过 4 MB，请拆分后导入" }
+                out.write(chunk, 0, n)
+            }
+            out.toByteArray()
         } ?: throw IllegalArgumentException("无法读取这个文件")
         require(bytes.isNotEmpty()) { "文件是空的" }
         return decode(bytes)

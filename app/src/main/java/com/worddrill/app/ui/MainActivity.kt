@@ -540,14 +540,27 @@ private fun WordDrillShell(
                                 PracticeSessionScreen(
                                     vm = sessionVm,
                                     onBack = {
-                                        vm.refreshAll()
-                                        navController.popBackStack()
+                                        if (!navController.popBackStack()) {
+                                            navController.navigate(MainTab.PRACTICE.route) {
+                                                popUpTo(0) { inclusive = true }
+                                            }
+                                        }
                                     },
                                     onRetryWrong = { wrongIds ->
-                                        val retry = PracticeLaunch.SpecificWords(wrongIds, state.selectedMode)
-                                        pendingLaunch = retry
+                                        val lastMode = when (val cur = pendingLaunch) {
+                                            is PracticeLaunch.Standard -> cur.mode
+                                            is PracticeLaunch.DailyPackLaunch -> cur.mode
+                                            is PracticeLaunch.DueReview -> cur.mode
+                                            is PracticeLaunch.SpecificWords -> cur.mode
+                                            null -> state.selectedMode
+                                        }
+                                        val retryMode = if (lastMode == PracticeMode.PHRASE_DISTINCTION || lastMode == PracticeMode.RARE_MEANING) {
+                                            PracticeMode.EN_ZH
+                                        } else {
+                                            lastMode
+                                        }
+                                        pendingLaunch = PracticeLaunch.SpecificWords(wrongIds, retryMode)
                                         pendingLaunchSeq += 1
-                                        sessionVm.start(retry)
                                     },
                                 )
                             }
@@ -556,10 +569,7 @@ private fun WordDrillShell(
                                 MistakesScreen(
                                     container = container,
                                     bookId = bookId,
-                                    onBack = {
-                                        vm.refreshAll()
-                                        navController.popBackStack()
-                                    },
+                                    onBack = { navController.popBackStack() },
                                     onPracticeWords = { ids ->
                                         launchPractice(PracticeLaunch.SpecificWords(ids, PracticeMode.EN_ZH))
                                     },
@@ -571,10 +581,7 @@ private fun WordDrillShell(
                                 LearnedScreen(
                                     container = container,
                                     bookId = bookId,
-                                    onBack = {
-                                        vm.refreshAll()
-                                        navController.popBackStack()
-                                    },
+                                    onBack = { navController.popBackStack() },
                                     onNotice = vm::showNotice,
                                 )
                             }
@@ -585,10 +592,7 @@ private fun WordDrillShell(
                                     filter = WordFilter.STARRED,
                                     container = container,
                                     bookId = bookId,
-                                    onBack = {
-                                        vm.refreshAll()
-                                        navController.popBackStack()
-                                    },
+                                    onBack = { navController.popBackStack() },
                                     onPracticeWords = { ids ->
                                         launchPractice(PracticeLaunch.SpecificWords(ids, state.selectedMode))
                                     },
@@ -601,10 +605,7 @@ private fun WordDrillShell(
                                     filter = WordFilter.BLOCKED,
                                     container = container,
                                     bookId = bookId,
-                                    onBack = {
-                                        vm.refreshAll()
-                                        navController.popBackStack()
-                                    },
+                                    onBack = { navController.popBackStack() },
                                 )
                             }
 
@@ -612,7 +613,13 @@ private fun WordDrillShell(
                                 ReportScreen(
                                     container = container,
                                     bookId = bookId,
-                                    onBack = { navController.popBackStack() },
+                                    onBack = {
+                                        if (!navController.popBackStack()) {
+                                            navController.navigate(MainTab.PRACTICE.route) {
+                                                popUpTo(0) { inclusive = true }
+                                            }
+                                        }
+                                    },
                                 )
                             }
 
@@ -636,12 +643,22 @@ private fun WordDrillShell(
                                     container = container,
                                     books = state.books,
                                     initialSharedText = initialSharedText,
-                                    onBack = { navController.popBackStack() },
+                                    onBack = {
+                                        if (!navController.popBackStack()) {
+                                            navController.navigate(MainTab.PRACTICE.route) {
+                                                popUpTo(0) { inclusive = true }
+                                            }
+                                        }
+                                    },
                                     onImported = { importedBookId, msg ->
                                         container.settingsStore.setSelectedBookId(importedBookId)
                                         vm.refreshAll()
                                         vm.showNotice(msg)
-                                        navController.popBackStack()
+                                        if (!navController.popBackStack()) {
+                                            navController.navigate(MainTab.PRACTICE.route) {
+                                                popUpTo(0) { inclusive = true }
+                                            }
+                                        }
                                     },
                                     onNotice = vm::showNotice,
                                 )

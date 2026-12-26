@@ -56,10 +56,12 @@ object VocabMarkdownParser {
             .trim()
 
     private fun isHeader(cells: List<String>): Boolean {
-        val joined = cells.joinToString("")
-        return joined.contains("英文") && (joined.contains("汉语") || joined.contains("中文"))
+        val joined = cells.joinToString("").lowercase()
+        val hasWordCol = joined.contains("英文") || joined.contains("单词") || joined.contains("词汇") || joined.contains("word")
+        val hasMeaningCol = joined.contains("汉语") || joined.contains("中文") || joined.contains("释义") || joined.contains("翻译") || joined.contains("meaning")
+        return hasWordCol && hasMeaningCol
     }
 
     private fun isValidWord(word: String): Boolean =
-        word.isNotBlank() && word.any { it.isLetter() } && !word.contains("|")
+        word.isNotBlank() && word.any { it in 'a'..'z' || it in 'A'..'Z' } && !word.contains("|")
 }

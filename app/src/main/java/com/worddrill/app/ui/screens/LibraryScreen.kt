@@ -91,6 +91,7 @@ fun LibraryScreen(
     var showFilterSheet by remember { mutableStateOf(false) }
     var showManageDialog by remember { mutableStateOf(false) }
     var showRedeployConfirm by remember { mutableStateOf(false) }
+    var deletingBook by remember { mutableStateOf<Book?>(null) }
     var storageLabel by remember { mutableStateOf("") }
     var detailWord by remember { mutableStateOf<Word?>(null) }
     var editingNoteWord by remember { mutableStateOf<Word?>(null) }
@@ -469,7 +470,9 @@ fun LibraryScreen(
                                     ExampleClient.fetch(container.settingsStore.smartParseUrls(), w.text, w.meaning)
                                 }.onSuccess { ex ->
                                     container.wordBookRepository.setExample(w.id, ex.en, ex.zh)
-                                    detailWord = w.copy(example = "${ex.en}||${ex.zh}")
+                                    if (detailWord?.id == w.id) {
+                                        detailWord = detailWord?.copy(example = "${ex.en}||${ex.zh}")
+                                    }
                                     onRefreshAll()
                                 }.onFailure { err ->
                                     onNotice("例句生成失败：${err.message}")
@@ -647,12 +650,7 @@ fun LibraryScreen(
                             }
                             if (!b.builtin) {
                                 TextButton(
-                                    onClick = {
-                                        scope.launch {
-                                            container.wordBookRepository.deleteBook(b.id)
-                                            onRefreshAll()
-                                        }
-                                    },
+                                    onClick = { deletingBook = b },
                                 ) { Text("删除", color = p.wrong, fontWeight = FontWeight.SemiBold) }
                             } else {
                                 PillBadge(
@@ -681,6 +679,25 @@ fun LibraryScreen(
                 onConfirm = { showManageDialog = false },
             )
         }
+    }
+
+    if (deletingBook != null) {
+        val targetBook = deletingBook!!
+        AppConfirmSheet(
+            title = "删除「${targetBook.name}」？",
+            message = "将删除该自建词库及其全部 ${targetBook.wordCount} 个词条与学习记录，无法撤销。",
+            confirmLabel = "确认删除",
+            destructive = true,
+            onDismiss = { deletingBook = null },
+            onConfirm = {
+                deletingBook = null
+                scope.launch {
+                    container.wordBookRepository.deleteBook(targetBook.id)
+                    onRefreshAll()
+                    onNotice("已删除词库「${targetBook.name}」")
+                }
+            },
+        )
     }
 
     if (showRedeployConfirm) {

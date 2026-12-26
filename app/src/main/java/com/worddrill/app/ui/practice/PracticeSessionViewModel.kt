@@ -120,7 +120,6 @@ class PracticeSessionViewModel(
     private var sessionWordsByNorm: Map<String, Word> = emptyMap()
     private var itemShownAtMs = 0L
     private var buildJob: Job? = null
-    private var lastUndoRecord: AnswerRecord? = null
     private val undoStack = ArrayDeque<FlashcardUndoEntry>()
     private val pendingAnswerJobs = mutableListOf<Job>()
 
@@ -159,7 +158,6 @@ class PracticeSessionViewModel(
         requeuedIds.clear()
         records.clear()
         undoStack.clear()
-        lastUndoRecord = null
 
         val snap = settingsStore.snapshot()
         _uiState.value = PracticeSessionUiState(
@@ -464,7 +462,6 @@ class PracticeSessionViewModel(
             elapsedMs = elapsed,
         )
         records.add(record)
-        lastUndoRecord = record
         val directMaster = remembered && settingsStore.snapshot().knownBehavior != KnownBehavior.ENTER_REVIEW
         val snapshotDeferred = launchTrackedAsync {
             val snap = reviewRepo.recordAnswer(
@@ -565,21 +562,21 @@ class PracticeSessionViewModel(
             _uiState.update {
                 it.copy(
                     undoCount = undoStack.size,
-                    snackMessage = "「${item.word.text}」已标记为掌握，可点左上撤销",
+                    snackMessage = "「${item.word.text}」已标记为掌握，可点右上撤销",
                 )
             }
             handleNext(queue.next(state.currentIndex - 1))
             return
         }
-        viewModelScope.launch {
+        queue.removeAt(state.currentIndex)
+        _uiState.update {
+            it.copy(snackMessage = "「${item.word.text}」已标记为掌握，不再抽取")
+        }
+        val next = queue.next(state.currentIndex - 1)
+        handleNext(next)
+        launchTrackedWrite {
             bookRepo.setKnown(item.word.id, true)
             onRefreshWidgets()
-            queue.removeAt(state.currentIndex)
-            _uiState.update {
-                it.copy(snackMessage = "「${item.word.text}」已标记为掌握，不再抽取")
-            }
-            val next = queue.next(state.currentIndex - 1)
-            handleNext(next)
         }
     }
 
@@ -625,7 +622,6 @@ class PracticeSessionViewModel(
             elapsedMs = elapsed,
         )
         records.add(record)
-        lastUndoRecord = record
 
         if (!correct && requeuedIds.add(item.word.id)) {
             queue.requeue(item)

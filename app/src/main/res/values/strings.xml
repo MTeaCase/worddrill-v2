@@ -248,7 +248,7 @@
     <string name="import_ai_progress">正在整理第 %1$d/%2$d 段…</string>
     <string name="import_ai_start">开始整理</string>
     <string name="import_ai_done">已整理 %1$d 条，核对后保存导入</string>
-    <string name="import_ai_confirm">内容将发送至 AI 服务（商汤日日新）整理为纯文本，仅用于本次转换，不保存在本机。\n\n服务地址：%1$s</string>
+    <string name="import_ai_confirm">内容将发送至 AI 服务（商汤日日新）整理为纯文本，仅用于本次转换，不保存在服务器。\n\n服务地址：%1$s</string>
 
     <!-- 更新 -->
     <string name="update_title">检查更新</string>
@@ -321,11 +321,11 @@
     <string name="about">关于</string>
     <string name="about_version">版本 %1$s</string>
     <string name="about_version_placeholder">版本 1.1.0</string>
-    <string name="about_summary">看单词、记释义、练拼写、听发音\n内置高中 3500 词，支持导入自建词表</string>
+    <string name="about_summary">看单词、记释义、练拼写、听发音\n内置高中 3500 词与大学英语四级，支持导入自建词表</string>
     <string name="about_developer_label">开发者</string>
     <string name="about_developer_value">zlt mtc</string>
     <string name="about_vocab_label">词库</string>
-    <string name="about_vocab_value">内置「高中 3500 词」，支持导入自建词表</string>
+    <string name="about_vocab_value">内置「高中 3500 词」「大学英语四级」，支持导入自建词表</string>
     <string name="about_data_label">数据</string>
     <string name="about_data_value">数据保存在本机，不收集个人信息</string>
     <string name="about_note">仅供学习交流使用，请勿用于商业用途。内置词库来自开源项目，准确性不做保证。</string>
@@ -339,7 +339,7 @@
     <string name="undo_ai_replaced">已用 AI 结果替换</string>
     <string name="settings_help">使用帮助</string>
     <string name="help_title">使用帮助</string>
-    <string name="help_body">一、学习包\n按当日配额组合「到期复习」「错题」「未练习的新词」，一次开始。配额在「我的 → 每日学习包题量」中调整。\n\n二、复习等级\n每次答对升一级，间隔依次为 1、2、4、7、15、30、60 天；答错归零，次日重来。等级达到 5 级视为掌握。开启「答完题后自评」后，可按认识 / 模糊 / 忘了调整排期。\n\n三、题型\n英译汉、汉译英、单词默写、听音拼写、听音选义、例句填词、词形变化、混合题型。混合模式在同一轮内轮换题型，同一个单词题型固定。\n\n四、操作\n练习页长按可加星标；答题页点扬声器重听；词表长按屏蔽；「我的」中可导出备份。</string>
+    <string name="help_body">一、学习包\n按当日配额组合「到期复习」「错题」「未练习的新词」，一次开始。配额在「我的 → 每日学习包题量」中调整。\n\n二、复习等级\n每次答对升一级，间隔依次为 1、2、4、7、15、30、60 天；答错归零，次日重来。等级达到 5 级视为掌握。开启「答完题后自评」后，可按认识 / 模糊 / 忘了调整排期；也可在「我的 → 练习」中设置“会 / 记得”直接标为已掌握。\n\n三、题型（共 12 种）\n闪卡快刷、混合题型、英译汉、汉译英、易混词辨析、词组辨析、熟词僻义、听音选义、单词默写、听音拼写、例句填词、词形变化。混合模式在同一轮内轮换题型，同一个单词题型固定。\n\n四、操作\n闪卡点卡翻面、左滑忘右滑过，右上按钮支持本轮不限步撤销；答题页点星标收藏、点扬声器重听；词库点词条查看详情、编辑助记笔记或屏蔽；「我的」中可切换 5 套配色方案与导出备份。</string>
 
     <!-- 离线语音包（独立安装的 TTS 引擎 com.worddrill.tts） -->
     <string name="settings_tts_pack">离线语音包</string>
@@ -360,7 +360,7 @@
     <string name="tts_pack_uninstall_failed">未找到系统卸载界面</string>
     <string name="tts_pack_installing">下载完成，正在打开安装程序…</string>
     <string name="tts_pack_size">安装包 %1$s，装完即可离线朗读，之后不再需要网络。</string>
-    <string name="tts_pack_message_not_installed">离线语音包是一个独立的小 App（约 47MB），内置美式、英式两个发音模型，装完就脱离系统 TTS。\n\n装好后它会出现在系统的「文字转语音」列表里，回到这里打开「使用离线语音」即可。</string>
+    <string name="tts_pack_message_not_installed">离线语音包是一个独立的小 App（约 42MB），内置美式、英式两个发音模型，装完就脱离系统 TTS。\n\n装好后它会出现在系统的「文字转语音」列表里，回到这里打开「使用离线语音」即可。</string>
     <string name="tts_pack_message_installed">当前已安装 %1$s。\n\n打开「使用离线语音」后，单词朗读由本机模型合成，不再依赖系统 TTS；关掉则照旧用系统语音。</string>
     <string name="tts_pack_message_outdated">发现新版本 %1$s，可以直接覆盖更新，已下载的模型会保留。</string>
     <string name="tts_pack_message_unsupported">离线语音包目前只提供 64 位（arm64）版本，这台设备装不了。\n\n可以继续使用系统语音，或在系统设置里给「文字转语音」安装英语语音数据。</string>
@@ -373,11 +373,11 @@
     <string name="tts_pack_sheet_body_update">可以覆盖更新到 %1$s，已下载的模型会保留。</string>
     <string name="tts_pack_feature_offline">断网也能读，不依赖系统语音</string>
     <string name="tts_pack_feature_voices">美式 / 英式双发音，跟口音设置走</string>
-    <string name="tts_pack_feature_size">约 47MB，首次使用时解包一次</string>
+    <string name="tts_pack_feature_size">约 42MB，首次使用时解包一次</string>
     <string name="tts_pack_close">关闭</string>
     <string name="tts_pack_retry">重新检查</string>
     <string name="tts_pack_confirm_uninstall_title">卸载离线语音包？</string>
-    <string name="tts_pack_confirm_uninstall_message">卸载后单词朗读会退回系统语音，已下载的 47MB 模型会一起删除。之后想用可以再下载。</string>
+    <string name="tts_pack_confirm_uninstall_message">卸载后单词朗读会退回系统语音，已下载的 42MB 模型会一起删除。之后想用可以再下载。</string>
     <string name="tts_pack_uninstalled">已卸载离线语音包，朗读已切回系统语音</string>
     <string name="tts_pack_uninstall_manual">没有找到系统卸载界面，已打开应用信息页，请在那里点「卸载」</string>
     <string name="tts_pack_download_hint">下载完成后会拉起系统安装程序</string>
@@ -387,7 +387,7 @@
     <string name="settings_hero_unit">词</string>
     <string name="settings_hero_stats">连续 %1$d 天打卡 · 待复习 %2$d 词</string>
 
-    <!-- 2x2 桌面微件 -->
+    <!-- 2x2 桌面小组件 -->
     <string name="widget_name">今日进度与闪卡</string>
-    <string name="widget_2x2_description">透明磨砂风 2×2 微件：展示今日目标圆环进度、待复习词数与连续打卡天数，点击直达学习包或闪卡</string>
+    <string name="widget_2x2_description">透明磨砂风 2×2 桌面小组件：展示今日目标圆环进度、待复习词数与连续打卡天数，点击直达学习包或闪卡</string>
 </resources>
