@@ -30,8 +30,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -80,9 +82,23 @@ fun FlashcardDeck(
     val density = LocalDensity.current
     val swipeThresholdPx = with(density) { 105.dp.toPx() }
     val flingDistancePx = with(density) { 460.dp.toPx() }
+    var lastIndex by remember { mutableIntStateOf(currentIndex) }
+    val isUndoReturn = currentIndex < lastIndex
+    LaunchedEffect(currentIndex) { lastIndex = currentIndex }
 
     key(item.word.id, currentIndex) {
-        val offsetX = remember { Animatable(0f) }
+        val offsetX = remember { Animatable(if (isUndoReturn) -swipeThresholdPx * 1.4f else 0f) }
+        LaunchedEffect(Unit) {
+            if (isUndoReturn) {
+                offsetX.animateTo(
+                    0f,
+                    animationSpec = spring(
+                        dampingRatio = 0.82f,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
+                )
+            }
+        }
         var swipingOut by remember { mutableStateOf(false) }
         var showConfusableCard by remember(item.word.id) { mutableStateOf(false) }
 
@@ -119,8 +135,29 @@ fun FlashcardDeck(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth()
-                    .pointerInput(item.word.id, currentIndex) {
+                    .fillMaxWidth(),
+            ) {
+                val absProgress = abs(dragProgress)
+                Surface(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val s = 0.94f + 0.06f * absProgress
+                            scaleX = s
+                            scaleY = s
+                            translationY = 12.dp.toPx() * (1f - absProgress)
+                            alpha = 0.42f + 0.36f * absProgress
+                        },
+                    shape = RoundedCornerShape(26.dp),
+                    color = p.glassCard,
+                    border = BorderStroke(1.dp, p.glassStroke),
+                    shadowElevation = 0.dp,
+                ) {}
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(item.word.id, currentIndex) {
                         detectHorizontalDragGestures(
                             onDragEnd = {
                                 if (swipingOut) return@detectHorizontalDragGestures
@@ -226,6 +263,7 @@ fun FlashcardDeck(
                             }
                         }
                     }
+                }
                 }
             }
 

@@ -28,12 +28,17 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.ui.res.painterResource
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -220,12 +225,24 @@ fun ReviewScreen(
                     )
                 }
 
+                var barRevealed by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { barRevealed = true }
+                val barRevealScale by animateFloatAsState(
+                    targetValue = if (barRevealed) 1f else 0f,
+                    animationSpec = tween(durationMillis = 560, easing = FastOutSlowInEasing),
+                    label = "masteryBarReveal",
+                )
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(10.dp)
                         .clip(RoundedCornerShape(5.dp))
-                        .background(p.surfaceVariant),
+                        .background(p.surfaceVariant)
+                        .graphicsLayer {
+                            transformOrigin = TransformOrigin(0f, 0.5f)
+                            scaleX = barRevealScale
+                        },
                 ) {
                     if (masteredWeight > 0.001f) {
                         Box(

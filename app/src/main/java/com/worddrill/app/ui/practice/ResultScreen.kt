@@ -1,6 +1,11 @@
 package com.worddrill.app.ui.practice
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -19,8 +24,14 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -72,20 +83,63 @@ fun ResultScreen(
                 }
 
                 item {
-                    HeroGradientCard {
-                        Text("本轮正确率", fontSize = 13.sp, color = p.heroSub)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "$accuracy%",
-                            fontSize = 40.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = p.heroText,
+                    val accAnim = remember(accuracy) { Animatable(0f) }
+                    val celebrate = accuracy >= 90 || newlyUnlocked.isNotEmpty()
+                    val sparkleProgress = remember(accuracy, newlyUnlocked.size) { Animatable(0f) }
+                    LaunchedEffect(accuracy, newlyUnlocked.size) {
+                        accAnim.snapTo(0f)
+                        accAnim.animateTo(
+                            accuracy.toFloat(),
+                            animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
                         )
-                        Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            PillBadge("共 $total 题", Color.White.copy(alpha = 0.18f), p.heroText)
-                            PillBadge("答对 $correct 题", Color.White.copy(alpha = 0.18f), p.heroText)
-                            PillBadge("秒答 $fast 题", Color.White.copy(alpha = 0.18f), p.heroText)
+                    }
+                    LaunchedEffect(celebrate) {
+                        if (celebrate) {
+                            sparkleProgress.snapTo(0f)
+                            sparkleProgress.animateTo(
+                                1f,
+                                animationSpec = tween(durationMillis = 1250, easing = FastOutSlowInEasing),
+                            )
+                        }
+                    }
+
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        HeroGradientCard {
+                            Text("本轮正确率", fontSize = 13.sp, color = p.heroSub)
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "${accAnim.value.toInt()}%",
+                                fontSize = 40.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = p.heroText,
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                PillBadge("共 $total 题", Color.White.copy(alpha = 0.18f), p.heroText)
+                                PillBadge("答对 $correct 题", Color.White.copy(alpha = 0.18f), p.heroText)
+                                PillBadge("秒答 $fast 题", Color.White.copy(alpha = 0.18f), p.heroText)
+                            }
+                        }
+                        if (celebrate && sparkleProgress.value > 0f && sparkleProgress.value < 1f) {
+                            val t = sparkleProgress.value
+                            val alpha = (1f - t).coerceIn(0f, 1f)
+                            Canvas(modifier = Modifier.matchParentSize()) {
+                                val cx = size.width * 0.78f
+                                val cy = size.height * 0.34f
+                                val colors = listOf(Color.White, Color(0xFFFFE082), Color(0xFF80DEEA), Color(0xFFA5D6A7))
+                                for (i in 0 until 16) {
+                                    val angle = (i * 22.5 + 11.0) * PI / 180.0
+                                    val dist = (26.dp.toPx() + (i % 3) * 22.dp.toPx()) * t
+                                    val px = cx + (cos(angle) * dist).toFloat()
+                                    val py = cy + (sin(angle) * dist).toFloat() + 14.dp.toPx() * t * t
+                                    val radius = (3.6.dp.toPx() - (i % 2) * 1.dp.toPx()) * (1f - 0.45f * t)
+                                    drawCircle(
+                                        color = colors[i % colors.size].copy(alpha = alpha * 0.85f),
+                                        radius = radius.coerceAtLeast(1f),
+                                        center = Offset(px, py),
+                                    )
+                                }
+                            }
                         }
                     }
                 }

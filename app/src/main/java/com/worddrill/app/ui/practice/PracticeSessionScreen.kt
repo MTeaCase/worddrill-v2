@@ -3,13 +3,18 @@ package com.worddrill.app.ui.practice
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -51,6 +56,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -58,6 +64,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -145,19 +154,69 @@ fun PracticeSessionScreen(
                         )
                     }
                     if (state.totalPlanned > 0) {
-                        PillBadge(
-                            text = "${(state.currentIndex + 1).coerceAtMost(state.totalPlanned)} / ${state.totalPlanned}",
-                            containerColor = p.brandContainer,
-                            contentColor = p.brand,
-                        )
+                        val displayNum = (state.currentIndex + 1).coerceAtMost(state.totalPlanned)
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = p.brandContainer,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                AnimatedContent(
+                                    targetState = displayNum,
+                                    transitionSpec = {
+                                        val dir = if (targetState >= initialState) 1 else -1
+                                        (slideInVertically(tween(180)) { dir * it / 2 } + fadeIn(tween(150)))
+                                            .togetherWith(slideOutVertically(tween(140)) { -dir * it / 2 } + fadeOut(tween(120)))
+                                    },
+                                    label = "progressNumRoll",
+                                ) { num ->
+                                    Text(
+                                        text = "$num",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = p.brand,
+                                    )
+                                }
+                                Text(
+                                    text = " / ${state.totalPlanned}",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = p.brand,
+                                )
+                            }
+                        }
                     }
                     state.currentItem?.takeIf { it.word.id > 0L }?.let { item ->
-                        FrostedCircleButton(
-                            iconRes = if (item.word.starred) R.drawable.ic_star_filled else R.drawable.ic_star_outline,
-                            contentDescription = "星标",
-                            onClick = vm::toggleStar,
-                            tint = if (item.word.starred) p.star else p.textSecondary,
-                        )
+                        val starScale = remember { Animatable(1f) }
+                        LaunchedEffect(item.word.id, item.word.starred) {
+                            if (item.word.starred) {
+                                starScale.snapTo(0.78f)
+                                starScale.animateTo(
+                                    1f,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = Spring.StiffnessMedium,
+                                    ),
+                                )
+                            } else {
+                                starScale.snapTo(1f)
+                            }
+                        }
+                        Box(
+                            modifier = Modifier.graphicsLayer {
+                                scaleX = starScale.value
+                                scaleY = starScale.value
+                            },
+                        ) {
+                            FrostedCircleButton(
+                                iconRes = if (item.word.starred) R.drawable.ic_star_filled else R.drawable.ic_star_outline,
+                                contentDescription = "星标",
+                                onClick = vm::toggleStar,
+                                tint = if (item.word.starred) p.star else p.textSecondary,
+                            )
+                        }
                     }
                 }
 
@@ -324,8 +383,25 @@ fun PracticeSessionScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         if (item.mode != PracticeMode.PHRASE_DISTINCTION || state.answered) {
+                                            var speakPulseSeq by remember(item.word.id) { mutableIntStateOf(0) }
+                                            val speakScale = remember { Animatable(1f) }
+                                            LaunchedEffect(speakPulseSeq) {
+                                                if (speakPulseSeq > 0) {
+                                                    speakScale.snapTo(1.24f)
+                                                    speakScale.animateTo(
+                                                        1f,
+                                                        animationSpec = spring(
+                                                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                            stiffness = Spring.StiffnessMedium,
+                                                        ),
+                                                    )
+                                                }
+                                            }
                                             Surface(
-                                                onClick = vm::speakCurrent,
+                                                onClick = {
+                                                    speakPulseSeq++
+                                                    vm.speakCurrent()
+                                                },
                                                 shape = RoundedCornerShape(50),
                                                 color = p.brandSoft,
                                             ) {
@@ -338,7 +414,12 @@ fun PracticeSessionScreen(
                                                         painter = painterResource(R.drawable.ic_volume_up),
                                                         contentDescription = "朗读",
                                                         tint = p.brand,
-                                                        modifier = Modifier.size(16.dp),
+                                                        modifier = Modifier
+                                                            .size(16.dp)
+                                                            .graphicsLayer {
+                                                                scaleX = speakScale.value
+                                                                scaleY = speakScale.value
+                                                            },
                                                     )
                                                     Text(
                                                         text = "朗读发音",
@@ -367,6 +448,29 @@ fun PracticeSessionScreen(
                                                 )
                                             }
                                         }
+                                    }
+                                }
+                            }
+
+                            val haptic = LocalHapticFeedback.current
+                            val wrongShakeX = remember(state.currentIndex, item.word.id) { Animatable(0f) }
+                            val correctPopScale = remember(state.currentIndex, item.word.id) { Animatable(1f) }
+                            LaunchedEffect(state.answered, state.lastCorrect, state.currentIndex) {
+                                if (state.answered) {
+                                    if (!state.lastCorrect) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        for (dx in listOf(-14f, 12f, -8f, 5f, 0f)) {
+                                            wrongShakeX.animateTo(dx, tween(50))
+                                        }
+                                    } else {
+                                        correctPopScale.snapTo(1.035f)
+                                        correctPopScale.animateTo(
+                                            1f,
+                                            spring(
+                                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                stiffness = Spring.StiffnessMedium,
+                                            ),
+                                        )
                                     }
                                 }
                             }
@@ -414,6 +518,15 @@ fun PracticeSessionScreen(
                                         interactionSource = optionInteraction,
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .graphicsLayer {
+                                                if (state.answered && isPicked && !isCorrectOpt) {
+                                                    translationX = wrongShakeX.value
+                                                }
+                                                if (state.answered && isCorrectOpt && state.lastCorrect) {
+                                                    scaleX = correctPopScale.value
+                                                    scaleY = correctPopScale.value
+                                                }
+                                            }
                                             .then(if (!state.answered) Modifier.pressScale(optionInteraction, 0.985f) else Modifier),
                                         shape = RoundedCornerShape(18.dp),
                                         color = bg,
@@ -477,7 +590,13 @@ fun PracticeSessionScreen(
                                     onValueChange = vm::updateSpellInput,
                                     enabled = !state.answered,
                                     singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .graphicsLayer {
+                                            if (state.answered && !state.lastCorrect) {
+                                                translationX = wrongShakeX.value
+                                            }
+                                        },
                                     shape = RoundedCornerShape(18.dp),
                                     placeholder = { Text("在这里输入英文", color = p.textHint) },
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),

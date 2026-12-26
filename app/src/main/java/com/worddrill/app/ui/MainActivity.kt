@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -735,72 +736,90 @@ private fun FloatingGlassDock(
             border = BorderStroke(1.dp, p.glassStroke),
             shadowElevation = 10.dp,
         ) {
-            Row(
+            val tabs = MainTab.entries
+            val selectedIdx = tabs.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
+            val animatedIdx by animateFloatAsState(
+                targetValue = selectedIdx.toFloat(),
+                animationSpec = spring(
+                    dampingRatio = 0.78f,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+                label = "dockIndicatorSlide",
+            )
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 6.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
             ) {
-                MainTab.entries.forEach { tab ->
-                    val selected = currentRoute == tab.route
-                    val interactionSource = remember { MutableInteractionSource() }
-                    val capsuleBg by animateColorAsState(
-                        targetValue = if (selected) p.brandContainer.copy(alpha = 0.88f) else Color.Transparent,
-                        animationSpec = tween(200),
-                        label = "dockCapsuleBg",
-                    )
-                    val contentTint by animateColorAsState(
-                        targetValue = if (selected) p.brand else p.textSecondary,
-                        animationSpec = tween(180),
-                        label = "dockTint",
-                    )
-                    val iconScale by animateFloatAsState(
-                        targetValue = if (selected) 1.12f else 1f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMedium,
-                        ),
-                        label = "dockIconScale",
-                    )
-
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .pressScale(interactionSource, 0.93f)
-                            .clip(RoundedCornerShape(26.dp))
-                            .background(capsuleBg)
-                            .clickable(
-                                interactionSource = interactionSource,
-                                indication = null,
-                                onClick = { onSelectTab(tab) },
+                val slotWidth = maxWidth / tabs.size
+                Box(
+                    modifier = Modifier
+                        .width(slotWidth)
+                        .fillMaxHeight()
+                        .graphicsLayer {
+                            translationX = animatedIdx * slotWidth.toPx()
+                        }
+                        .clip(RoundedCornerShape(26.dp))
+                        .background(p.brandContainer.copy(alpha = 0.92f)),
+                )
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    tabs.forEach { tab ->
+                        val selected = currentRoute == tab.route
+                        val interactionSource = remember { MutableInteractionSource() }
+                        val contentTint by animateColorAsState(
+                            targetValue = if (selected) p.brand else p.textSecondary,
+                            animationSpec = tween(180),
+                            label = "dockTint",
+                        )
+                        val iconScale by animateFloatAsState(
+                            targetValue = if (selected) 1.12f else 1f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMedium,
                             ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
+                            label = "dockIconScale",
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .pressScale(interactionSource, 0.93f)
+                                .clip(RoundedCornerShape(26.dp))
+                                .clickable(
+                                    interactionSource = interactionSource,
+                                    indication = null,
+                                    onClick = { onSelectTab(tab) },
+                                ),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Icon(
-                                painter = painterResource(tab.iconRes),
-                                contentDescription = tab.label,
-                                tint = contentTint,
-                                modifier = Modifier
-                                    .size(21.dp)
-                                    .graphicsLayer {
-                                        scaleX = iconScale
-                                        scaleY = iconScale
-                                    },
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = tab.label,
-                                fontSize = 11.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                color = contentTint,
-                                maxLines = 1,
-                            )
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(
+                                    painter = painterResource(tab.iconRes),
+                                    contentDescription = tab.label,
+                                    tint = contentTint,
+                                    modifier = Modifier
+                                        .size(21.dp)
+                                        .graphicsLayer {
+                                            scaleX = iconScale
+                                            scaleY = iconScale
+                                        },
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = tab.label,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = contentTint,
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                 }

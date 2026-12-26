@@ -1,5 +1,8 @@
 package com.worddrill.app.ui.screens
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -249,6 +252,11 @@ private fun SimpleBarChart(
     labelColor: Color,
 ) {
     val maxVal = (values.maxOrNull() ?: 0).coerceAtLeast(1)
+    val growth = remember(values) { Animatable(0f) }
+    LaunchedEffect(values) {
+        growth.snapTo(0f)
+        growth.animateTo(1f, animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing))
+    }
     Column(modifier = Modifier.padding(16.dp)) {
         Canvas(
             modifier = Modifier
@@ -266,7 +274,7 @@ private fun SimpleBarChart(
                     size = Size(barWidth, size.height),
                     cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
                 )
-                val barHeight = (value.toFloat() / maxVal) * size.height
+                val barHeight = (value.toFloat() / maxVal) * size.height * growth.value
                 if (barHeight > 0f) {
                     drawRoundRect(
                         color = barColor,
