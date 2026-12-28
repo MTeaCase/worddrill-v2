@@ -1,5 +1,11 @@
 package com.worddrill.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -205,7 +211,11 @@ fun LibraryScreen(
                 )
             },
             trailingIcon = {
-                if (state.libraryQuery.isNotEmpty()) {
+                AnimatedVisibility(
+                    visible = state.libraryQuery.isNotEmpty(),
+                    enter = scaleIn(tween(150)) + fadeIn(tween(140)),
+                    exit = scaleOut(tween(110)) + fadeOut(tween(100)),
+                ) {
                     IconButton(onClick = { onSearchChange("") }) {
                         Icon(
                             painter = painterResource(R.drawable.ic_close),

@@ -86,6 +86,7 @@ class MainViewModel(
                     newLimit = snap.newQuota,
                     reviewLimit = snap.reviewQuota,
                     mistakeLimit = snap.mistakeQuota,
+                    activeMistakesOnly = snap.keepMistakesPermanently,
                 )
             } else {
                 DailyPack()

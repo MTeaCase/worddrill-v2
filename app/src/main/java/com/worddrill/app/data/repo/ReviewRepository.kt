@@ -220,6 +220,7 @@ class ReviewRepository(
         reviewLimit: Int,
         mistakeLimit: Int,
         now: Long = System.currentTimeMillis(),
+        activeMistakesOnly: Boolean = false,
     ): DailyPack = withContext(dispatchers.io) {
         val db = dbHelper.readableDatabase
         val due = if (reviewLimit <= 0) {
@@ -239,10 +240,11 @@ class ReviewRepository(
         val mistakes = if (mistakeLimit <= 0) {
             emptyList()
         } else {
+            val activeClause = if (activeMistakesOnly) " AND m.streak < $MISTAKE_STREAK_TO_CLEAR" else ""
             val rows = db.rawQuery(
                 """
                 SELECT w._id FROM mistakes m JOIN words w ON w._id = m.word_id
-                WHERE w.book_id = ? AND w.blocked = 0 AND w.known = 0
+                WHERE w.book_id = ? AND w.blocked = 0 AND w.known = 0$activeClause
                 ORDER BY m.wrong DESC, m.last_at DESC
                 """.trimIndent(),
                 arrayOf(bookId.toString()),
@@ -275,6 +277,7 @@ class ReviewRepository(
         correct: Boolean,
         elapsedMs: Long = 0L,
         markDirectMastered: Boolean = false,
+        keepMistakes: Boolean = false,
     ): WordProgressSnapshot? = withContext(dispatchers.dbWrite) {
         val db = dbHelper.writableDatabase
         val now = System.currentTimeMillis()
@@ -310,17 +313,21 @@ class ReviewRepository(
             if (directMaster) {
                 db.execSQL("UPDATE words SET known = 1 WHERE _id = ?", arrayOf<Any>(wordId))
                 db.delete("review", "word_id = ?", arrayOf(wordId.toString()))
-                db.delete("mistakes", "word_id = ?", arrayOf(wordId.toString()))
+                if (!keepMistakes) {
+                    db.delete("mistakes", "word_id = ?", arrayOf(wordId.toString()))
+                }
             } else if (!known) {
                 if (correct) {
                     db.execSQL(
                         "UPDATE mistakes SET streak = streak + 1 WHERE word_id = ?",
                         arrayOf<Any>(wordId),
                     )
-                    db.execSQL(
-                        "DELETE FROM mistakes WHERE word_id = ? AND streak >= $MISTAKE_STREAK_TO_CLEAR",
-                        arrayOf<Any>(wordId),
-                    )
+                    if (!keepMistakes) {
+                        db.execSQL(
+                            "DELETE FROM mistakes WHERE word_id = ? AND streak >= $MISTAKE_STREAK_TO_CLEAR",
+                            arrayOf<Any>(wordId),
+                        )
+                    }
                 } else {
                     db.execSQL(
                         """
@@ -514,7 +521,11 @@ class ReviewRepository(
         )
     }
 
-    suspend fun rateWord(wordId: Long, rating: ReviewRating) = withContext(dispatchers.dbWrite) {
+    suspend fun rateWord(
+        wordId: Long,
+        rating: ReviewRating,
+        keepMistakes: Boolean = false,
+    ) = withContext(dispatchers.dbWrite) {
         if (wordId <= 0L) return@withContext
         val db = dbHelper.writableDatabase
         val known = db.rawQuery("SELECT known FROM words WHERE _id = ?", arrayOf(wordId.toString()))
@@ -554,10 +565,12 @@ class ReviewRepository(
                     "UPDATE mistakes SET streak = streak + 1 WHERE word_id = ?",
                     arrayOf<Any>(wordId),
                 )
-                db.execSQL(
-                    "DELETE FROM mistakes WHERE word_id = ? AND streak >= $MISTAKE_STREAK_TO_CLEAR",
-                    arrayOf<Any>(wordId),
-                )
+                if (!keepMistakes) {
+                    db.execSQL(
+                        "DELETE FROM mistakes WHERE word_id = ? AND streak >= $MISTAKE_STREAK_TO_CLEAR",
+                        arrayOf<Any>(wordId),
+                    )
+                }
             }
             db.setTransactionSuccessful()
         } finally {
@@ -567,6 +580,21 @@ class ReviewRepository(
 
     suspend fun removeMistake(wordId: Long) = withContext(dispatchers.dbWrite) {
         dbHelper.writableDatabase.delete("mistakes", "word_id = ?", arrayOf(wordId.toString()))
+    }
+
+    /** 撤销误删错题时恢复原错题记录（含错误次数、连对进度与最近错误时间）。 */
+    suspend fun restoreMistake(
+        wordId: Long,
+        mode: String,
+        wrong: Int,
+        lastAt: Long,
+        streak: Int,
+    ) = withContext(dispatchers.dbWrite) {
+        if (wordId <= 0L) return@withContext
+        dbHelper.writableDatabase.execSQL(
+            "INSERT OR REPLACE INTO mistakes(word_id, mode, wrong, last_at, streak) VALUES(?,?,?,?,?)",
+            arrayOf<Any>(wordId, mode, wrong.coerceAtLeast(1), lastAt, streak.coerceAtLeast(0)),
+        )
     }
 
     suspend fun clearMistakes(bookId: Long? = null) = withContext(dispatchers.dbWrite) {

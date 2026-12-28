@@ -9,6 +9,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,8 +44,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -57,6 +60,7 @@ import com.worddrill.app.domain.quiz.QuizItem
 import com.worddrill.app.ui.components.ConfusableComparisonCard
 import com.worddrill.app.ui.components.PillBadge
 import com.worddrill.app.ui.components.WordNoteBanner
+import com.worddrill.app.ui.components.pressScale
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -80,8 +84,12 @@ fun FlashcardDeck(
     val p = WordDrillThemeTokens.palette
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
     val swipeThresholdPx = with(density) { 105.dp.toPx() }
     val flingDistancePx = with(density) { 460.dp.toPx() }
+    val forgotInteraction = remember { MutableInteractionSource() }
+    val flipInteraction = remember { MutableInteractionSource() }
+    val knowInteraction = remember { MutableInteractionSource() }
     var lastIndex by remember { mutableIntStateOf(currentIndex) }
     val isUndoReturn = currentIndex < lastIndex
     LaunchedEffect(currentIndex) { lastIndex = currentIndex }
@@ -100,6 +108,7 @@ fun FlashcardDeck(
             }
         }
         var swipingOut by remember { mutableStateOf(false) }
+        var crossedThreshold by remember { mutableStateOf(false) }
         var showConfusableCard by remember(item.word.id) { mutableStateOf(false) }
 
         val flipAngle by animateFloatAsState(
@@ -180,7 +189,13 @@ fun FlashcardDeck(
                             },
                             onHorizontalDrag = { _, dragAmount ->
                                 if (!swipingOut) {
-                                    scope.launch { offsetX.snapTo(offsetX.value + dragAmount) }
+                                    val nextX = offsetX.value + dragAmount
+                                    val nowCrossed = abs(nextX) >= swipeThresholdPx
+                                    if (nowCrossed && !crossedThreshold) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                    crossedThreshold = nowCrossed
+                                    scope.launch { offsetX.snapTo(nextX) }
                                 }
                             },
                         )
@@ -193,7 +208,10 @@ fun FlashcardDeck(
                     },
             ) {
                 Surface(
-                    onClick = onFlip,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onFlip()
+                    },
                     modifier = Modifier.fillMaxSize(),
                     shape = RoundedCornerShape(26.dp),
                     color = p.glassCard,
@@ -275,10 +293,15 @@ fun FlashcardDeck(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Surface(
-                    onClick = { triggerSwipe(false) },
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        triggerSwipe(false)
+                    },
+                    interactionSource = forgotInteraction,
                     modifier = Modifier
                         .weight(1f)
-                        .height(52.dp),
+                        .height(52.dp)
+                        .pressScale(forgotInteraction, 0.95f),
                     shape = RoundedCornerShape(26.dp),
                     color = p.wrongBg,
                     border = BorderStroke(1.dp, p.wrong.copy(alpha = 0.25f)),
@@ -295,8 +318,14 @@ fun FlashcardDeck(
                 }
 
                 Surface(
-                    onClick = onFlip,
-                    modifier = Modifier.height(52.dp),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onFlip()
+                    },
+                    interactionSource = flipInteraction,
+                    modifier = Modifier
+                        .height(52.dp)
+                        .pressScale(flipInteraction, 0.95f),
                     shape = RoundedCornerShape(26.dp),
                     color = p.glassCard,
                     border = BorderStroke(1.dp, p.glassStroke),
@@ -316,10 +345,15 @@ fun FlashcardDeck(
                 }
 
                 Surface(
-                    onClick = { triggerSwipe(true) },
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        triggerSwipe(true)
+                    },
+                    interactionSource = knowInteraction,
                     modifier = Modifier
                         .weight(1f)
-                        .height(52.dp),
+                        .height(52.dp)
+                        .pressScale(knowInteraction, 0.95f),
                     shape = RoundedCornerShape(26.dp),
                     color = p.correct,
                     shadowElevation = 0.dp,

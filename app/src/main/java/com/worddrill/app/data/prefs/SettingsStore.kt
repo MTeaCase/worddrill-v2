@@ -42,6 +42,7 @@ data class SettingsSnapshot(
     val knownBehavior: KnownBehavior = KnownBehavior.ENTER_REVIEW,
     val practiceOrder: PracticeOrder = PracticeOrder.SHUFFLE,
     val featuredModes: List<PracticeMode> = SettingsStore.DEFAULT_FEATURED_MODES,
+    val keepMistakesPermanently: Boolean = false,
 )
 
 class SettingsStore(context: Context) {
@@ -160,6 +161,10 @@ class SettingsStore(context: Context) {
         update { putString(KEY_FEATURED_MODES, clean.joinToString(",") { it.name }) }
     }
 
+    fun setKeepMistakesPermanently(enabled: Boolean) {
+        update { putBoolean(KEY_KEEP_MISTAKES_PERMANENTLY, enabled) }
+    }
+
     private fun update(block: SharedPreferences.Editor.() -> Unit) {
         prefs.edit().apply(block).apply()
         _state.value = readSnapshot()
@@ -222,6 +227,7 @@ class SettingsStore(context: Context) {
             knownBehavior = knownBehavior,
             practiceOrder = practiceOrder,
             featuredModes = featuredModes,
+            keepMistakesPermanently = prefs.getBoolean(KEY_KEEP_MISTAKES_PERMANENTLY, false),
         )
     }
 
@@ -253,6 +259,7 @@ class SettingsStore(context: Context) {
         private const val KEY_KNOWN_BEHAVIOR = "known_behavior"
         private const val KEY_PRACTICE_ORDER = "practice_order"
         private const val KEY_FEATURED_MODES = "featured_modes"
+        private const val KEY_KEEP_MISTAKES_PERMANENTLY = "keep_mistakes_permanently"
 
         val DEFAULT_FEATURED_MODES: List<PracticeMode> = listOf(
             PracticeMode.FLASHCARD,

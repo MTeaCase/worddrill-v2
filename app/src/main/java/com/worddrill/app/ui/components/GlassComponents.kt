@@ -31,6 +31,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -116,15 +117,22 @@ fun GlassCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(cornerRadius)
+    val cardInteraction = remember { MutableInteractionSource() }
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.pressScale(cardInteraction, 0.98f) else Modifier),
         shape = shape,
         color = containerColor,
         border = BorderStroke(1.dp, borderColor),
         shadowElevation = 0.dp,
     ) {
         val columnMod = if (onClick != null) {
-            Modifier.clickable(onClick = onClick)
+            Modifier.clickable(
+                interactionSource = cardInteraction,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick,
+            )
         } else {
             Modifier
         }
@@ -406,10 +414,23 @@ fun SettingRowItem(
     trailingContent: (@Composable () -> Unit)? = null,
 ) {
     val p = WordDrillThemeTokens.palette
+    val rowInteraction = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(
+                if (onClick != null) {
+                    Modifier
+                        .pressScale(rowInteraction, 0.985f)
+                        .clickable(
+                            interactionSource = rowInteraction,
+                            indication = androidx.compose.material3.ripple(),
+                            onClick = onClick,
+                        )
+                } else {
+                    Modifier
+                },
+            )
             .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -44,10 +44,15 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.Composable
@@ -257,7 +262,20 @@ private fun WordDrillShell(
     val currentRoute = backStack?.destination?.route ?: startRoute
     var previousRoute by remember { mutableStateOf(currentRoute) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val rootScope = rememberCoroutineScope()
     val p = WordDrillThemeTokens.palette
+
+    fun showUndoSnackbar(message: String, actionLabel: String, onAction: () -> Unit) {
+        rootScope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = message,
+                actionLabel = actionLabel,
+                duration = SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed) onAction()
+        }
+    }
 
     LaunchedEffect(currentRoute) {
         if (previousRoute != currentRoute && previousRoute !in mainTabRoutes && currentRoute in mainTabRoutes) {
@@ -362,7 +380,18 @@ private fun WordDrillShell(
 
             Scaffold(
                 containerColor = Color.Transparent,
-                snackbarHost = { SnackbarHost(snackbarHostState) },
+                snackbarHost = {
+                    SnackbarHost(snackbarHostState) { data ->
+                        Snackbar(
+                            snackbarData = data,
+                            shape = RoundedCornerShape(16.dp),
+                            containerColor = p.textPrimary,
+                            contentColor = p.surface,
+                            actionColor = p.brandSoft,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        )
+                    }
+                },
                 bottomBar = {
                     if (isMainTab && !useRail) {
                         FloatingGlassDock(
@@ -575,11 +604,13 @@ private fun WordDrillShell(
                                 MistakesScreen(
                                     container = container,
                                     bookId = bookId,
+                                    keepMistakesPermanently = settings.keepMistakesPermanently,
                                     onBack = { navController.popBackStack() },
                                     onPracticeWords = { ids ->
                                         launchPractice(PracticeLaunch.SpecificWords(ids, PracticeMode.EN_ZH))
                                     },
                                     onNotice = vm::showNotice,
+                                    onUndoableNotice = ::showUndoSnackbar,
                                 )
                             }
 

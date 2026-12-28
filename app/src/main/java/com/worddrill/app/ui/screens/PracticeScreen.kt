@@ -428,14 +428,23 @@ fun PracticeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Text(
-                                text = state.selectedMode.label,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = p.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            AnimatedContent(
+                                targetState = state.selectedMode.label,
+                                transitionSpec = {
+                                    (fadeIn(tween(170)) + slideInVertically(tween(180)) { it / 3 })
+                                        .togetherWith(fadeOut(tween(110)))
+                                },
+                                label = "selectedModeLabelRoll",
+                            ) { label ->
+                                Text(
+                                    text = label,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = p.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                             PillBadge(
                                 text = "${effectiveCount}词",
                                 containerColor = p.brandSoft,

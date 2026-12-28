@@ -134,4 +134,56 @@ class CustomQuizAndFlashcardMasteryTest {
         assertTrue(pickedAlpha.isNotEmpty())
         assertTrue(pickedAlpha.all { it.text.first().equals(nounWord.text.first(), ignoreCase = true) })
     }
+
+    @Test
+    fun permanentMistakesRetainsAfterStreakAndSupportsUndoRestore() = runTest {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val db = WordDb(ctx)
+        val dispatchers = AppDispatchers()
+        val bookRepo = WordBookRepository(ctx, db, dispatchers)
+        val reviewRepo = ReviewRepository(db, dispatchers)
+
+        val book = bookRepo.books().first()
+        val target = bookRepo.words(book.id, limit = 1).first()
+
+        // 1 wrong answer adds word to mistakes
+        reviewRepo.recordAnswer(target.id, PracticeMode.EN_ZH, correct = false, keepMistakes = true)
+        assertEquals(1, reviewRepo.mistakes(book.id).size)
+
+        // 2 correct answers keep word in mistakes when keepMistakes = true, streak reaches 2
+        reviewRepo.recordAnswer(target.id, PracticeMode.EN_ZH, correct = true, keepMistakes = true)
+        reviewRepo.recordAnswer(target.id, PracticeMode.EN_ZH, correct = true, keepMistakes = true)
+        val afterStreak = reviewRepo.mistakes(book.id).firstOrNull { it.word.id == target.id }
+        assertTrue(afterStreak != null)
+        assertEquals(2, afterStreak?.streak)
+
+        // Direct master also keeps mistake when keepMistakes = true
+        reviewRepo.recordAnswer(
+            target.id,
+            PracticeMode.FLASHCARD,
+            correct = true,
+            markDirectMastered = true,
+            keepMistakes = true,
+        )
+        assertTrue(reviewRepo.mistakes(book.id).any { it.word.id == target.id })
+
+        // Daily pack with activeMistakesOnly excludes consolidated mistake (streak >= 2)
+        val pack = reviewRepo.dailyPack(
+            bookId = book.id,
+            newLimit = 0,
+            reviewLimit = 0,
+            mistakeLimit = 10,
+            activeMistakesOnly = true,
+        )
+        assertFalse(target.id in pack.mistakes)
+
+        // Manual remove + undo restore preserves exact mistake data
+        val saved = reviewRepo.mistakes(book.id).first { it.word.id == target.id }
+        reviewRepo.removeMistake(target.id)
+        assertFalse(reviewRepo.mistakes(book.id).any { it.word.id == target.id })
+        reviewRepo.restoreMistake(saved.word.id, saved.mode, saved.wrongCount, saved.lastAt, saved.streak)
+        val restored = reviewRepo.mistakes(book.id).first { it.word.id == target.id }
+        assertEquals(saved.wrongCount, restored.wrongCount)
+        assertEquals(saved.streak, restored.streak)
+    }
 }

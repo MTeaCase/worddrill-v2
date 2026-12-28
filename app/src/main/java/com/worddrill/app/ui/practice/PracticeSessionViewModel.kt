@@ -346,6 +346,7 @@ class PracticeSessionViewModel(
                     newLimit = snap.newQuota,
                     reviewLimit = snap.reviewQuota,
                     mistakeLimit = snap.mistakeQuota,
+                    activeMistakesOnly = snap.keepMistakesPermanently,
                 )
                 val words = bookRepo.wordsByIds(pack.wordIds.toLongArray())
                 Triple(words, launch.mode, allowRich)
@@ -474,7 +475,8 @@ class PracticeSessionViewModel(
             elapsedMs = elapsed,
         )
         records.add(record)
-        val directMaster = remembered && settingsStore.snapshot().knownBehavior != KnownBehavior.ENTER_REVIEW
+        val snapSettings = settingsStore.snapshot()
+        val directMaster = remembered && snapSettings.knownBehavior != KnownBehavior.ENTER_REVIEW
         val snapshotDeferred = launchTrackedAsync {
             val snap = reviewRepo.recordAnswer(
                 wordId = item.word.id,
@@ -482,6 +484,7 @@ class PracticeSessionViewModel(
                 correct = remembered,
                 elapsedMs = elapsed,
                 markDirectMastered = directMaster,
+                keepMistakes = snapSettings.keepMistakesPermanently,
             )
             onRefreshWidgets()
             snap
@@ -611,7 +614,11 @@ class PracticeSessionViewModel(
         if (!state.answered || item.word.id <= 0L) return
         _uiState.update { it.copy(selfRated = rating) }
         viewModelScope.launch {
-            reviewRepo.rateWord(item.word.id, rating)
+            reviewRepo.rateWord(
+                wordId = item.word.id,
+                rating = rating,
+                keepMistakes = settingsStore.snapshot().keepMistakesPermanently,
+            )
         }
     }
 
@@ -651,7 +658,8 @@ class PracticeSessionViewModel(
             )
         }
 
-        val directMaster = correct && settingsStore.snapshot().knownBehavior == KnownBehavior.ALL_DIRECT_MASTER
+        val snapSettings = settingsStore.snapshot()
+        val directMaster = correct && snapSettings.knownBehavior == KnownBehavior.ALL_DIRECT_MASTER
         launchTrackedWrite {
             reviewRepo.recordAnswer(
                 wordId = item.word.id,
@@ -659,6 +667,7 @@ class PracticeSessionViewModel(
                 correct = correct,
                 elapsedMs = elapsed,
                 markDirectMastered = directMaster,
+                keepMistakes = snapSettings.keepMistakesPermanently,
             )
             onRefreshWidgets()
         }

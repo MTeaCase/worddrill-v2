@@ -4,7 +4,11 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -297,6 +301,20 @@ fun MineScreen(
                         },
                         showChevron = true,
                         onClick = { showKnownBehaviorSheet = true },
+                    )
+                    SettingRowDivider()
+                    SettingRowItem(
+                        iconRes = R.drawable.ic_error_outline,
+                        iconTint = p.wrong,
+                        iconBg = p.wrongBg,
+                        title = "错题永久保留",
+                        subtitle = "开启后答对不自动移出；今日学习包仍仅抽待巩固错题",
+                        trailingContent = {
+                            Switch(
+                                checked = settings.keepMistakesPermanently,
+                                onCheckedChange = container.settingsStore::setKeepMistakesPermanently,
+                            )
+                        },
                     )
                     SettingRowDivider()
                     SettingRowItem(
@@ -671,10 +689,22 @@ fun MineScreen(
                                 ),
                             contentAlignment = Alignment.BottomEnd,
                         ) {
+                            val dotScale by animateFloatAsState(
+                                targetValue = if (selected) 1.25f else 1f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessMedium,
+                                ),
+                                label = "paletteDotScale",
+                            )
                             Box(
                                 modifier = Modifier
                                     .padding(4.dp)
                                     .size(10.dp)
+                                    .graphicsLayer {
+                                        scaleX = dotScale
+                                        scaleY = dotScale
+                                    }
                                     .clip(CircleShape)
                                     .background(preview.brand),
                             )

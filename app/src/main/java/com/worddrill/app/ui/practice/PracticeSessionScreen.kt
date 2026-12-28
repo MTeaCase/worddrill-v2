@@ -146,12 +146,37 @@ fun PracticeSessionScreen(
                         modifier = Modifier.weight(1f),
                     )
                     AnimatedVisibility(visible = state.canUndo) {
-                        FrostedCircleButton(
-                            iconRes = R.drawable.ic_restore,
-                            contentDescription = "撤销上一张",
-                            onClick = vm::undoLastFlashcard,
-                            tint = p.brand,
-                        )
+                        Box(contentAlignment = Alignment.TopEnd) {
+                            FrostedCircleButton(
+                                iconRes = R.drawable.ic_restore,
+                                contentDescription = "撤销上一张",
+                                onClick = vm::undoLastFlashcard,
+                                tint = p.brand,
+                            )
+                            if (state.undoCount > 1) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = p.brand,
+                                ) {
+                                    AnimatedContent(
+                                        targetState = state.undoCount,
+                                        transitionSpec = {
+                                            (fadeIn(tween(150)) + slideInVertically(tween(160)) { it / 2 })
+                                                .togetherWith(fadeOut(tween(110)))
+                                        },
+                                        label = "undoCountPop",
+                                    ) { cnt ->
+                                        Text(
+                                            text = "$cnt",
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                     if (state.totalPlanned > 0) {
                         val displayNum = (state.currentIndex + 1).coerceAtMost(state.totalPlanned)
@@ -668,16 +693,31 @@ fun PracticeSessionScreen(
                                     ) {
                                         val isFast = QuizEngine.isFast(state.lastElapsedMs, state.lastCorrect)
                                         val secText = String.format(Locale.US, "%.1fs", state.lastElapsedMs / 1000.0)
-                                        Text(
-                                            text = when {
-                                                state.lastCorrect && isFast -> "✓ 回答正确 · $secText 秒答"
-                                                state.lastCorrect -> "✓ 回答正确 · 用时 $secText"
-                                                else -> "✗ 正确答案：${item.answer}"
-                                            },
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (state.lastCorrect) p.correct else p.wrong,
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = when {
+                                                    state.lastCorrect && isFast -> "✓ 回答正确 · $secText 秒答"
+                                                    state.lastCorrect -> "✓ 回答正确 · 用时 $secText"
+                                                    else -> "✗ 正确答案：${item.answer}"
+                                                },
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (state.lastCorrect) p.correct else p.wrong,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            if (!state.lastCorrect && item.word.id > 0L) {
+                                                Spacer(Modifier.width(8.dp))
+                                                PillBadge(
+                                                    text = "已收录错题本",
+                                                    containerColor = p.wrongBg,
+                                                    contentColor = p.wrong,
+                                                )
+                                            }
+                                        }
                                         if (!state.spellDiagnosis.isNullOrBlank()) {
                                             PillBadge(
                                                 text = "拼写诊断：${state.spellDiagnosis}",

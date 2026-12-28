@@ -103,6 +103,7 @@ class WordDrillWidgetProvider : AppWidgetProvider() {
                         newLimit = settings.newQuota,
                         reviewLimit = settings.reviewQuota,
                         mistakeLimit = settings.mistakeQuota,
+                        activeMistakesOnly = settings.keepMistakesPermanently,
                     )
                 }.getOrDefault(DailyPack())
             } else {
