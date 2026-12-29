@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.worddrill.app.data.prefs.SettingsStore
+import com.worddrill.app.data.repo.PhraseProgressRepository
 import com.worddrill.app.data.repo.ReviewRepository
 import com.worddrill.app.data.repo.StatsRepository
 import com.worddrill.app.data.repo.WordBookRepository
@@ -12,7 +13,10 @@ import com.worddrill.app.di.AppContainer
 import com.worddrill.app.di.AppDispatchers
 import com.worddrill.app.domain.model.Accent
 import com.worddrill.app.domain.model.AnswerRecord
+import com.worddrill.app.domain.model.CollocationCategory
 import com.worddrill.app.domain.model.KnownBehavior
+import com.worddrill.app.domain.model.PhraseScope
+import com.worddrill.app.domain.model.PhraseStatusFilter
 import com.worddrill.app.domain.model.PracticeMode
 import com.worddrill.app.domain.model.PracticeOrder
 import com.worddrill.app.domain.model.Word
@@ -25,9 +29,13 @@ import com.worddrill.app.domain.quiz.SpecialPracticeLoader
 import com.worddrill.app.domain.scheduler.ReviewRating
 import com.worddrill.app.domain.stats.AchievementDef
 import com.worddrill.app.util.TtsManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,6 +54,14 @@ sealed interface PracticeLaunch {
         val filter: WordFilter = WordFilter.ALL,
         val order: PracticeOrder = PracticeOrder.SHUFFLE,
         val startLetter: Char? = null,
+        val collocationCategory: CollocationCategory = CollocationCategory.ALL,
+        val phraseScope: PhraseScope = PhraseScope.ALL,
+        val phraseStatusFilter: PhraseStatusFilter = PhraseStatusFilter.ALL,
+    ) : PracticeLaunch
+
+    data class SpecificPhrases(
+        val phraseKeys: List<String>,
+        val mode: PracticeMode,
     ) : PracticeLaunch
 
     data class DailyPackLaunch(
@@ -92,6 +108,8 @@ data class PracticeSessionUiState(
     val newlyUnlocked: List<AchievementDef> = emptyList(),
     val snackMessage: String? = null,
     val undoCount: Int = 0,
+    val cardRevision: Int = 0,
+    val phraseReverseMode: Boolean = false,
 ) {
     val canUndo: Boolean get() = undoCount > 0
 }
@@ -100,10 +118,12 @@ class PracticeSessionViewModel(
     private val appContext: Context,
     private val settingsStore: SettingsStore,
     private val bookRepo: WordBookRepository,
+    private val phraseProgressRepo: PhraseProgressRepository,
     private val reviewRepo: ReviewRepository,
     private val statsRepo: StatsRepository,
     private val ttsManager: TtsManager,
     private val dispatchers: AppDispatchers,
+    private val persistenceScope: CoroutineScope,
     private val onRefreshWidgets: () -> Unit = {},
 ) : ViewModel() {
 
@@ -112,13 +132,17 @@ class PracticeSessionViewModel(
         val item: QuizItem,
         val wasRemoved: Boolean,
         val addedRecord: Boolean,
-        val snapshotJob: Deferred<ReviewRepository.WordProgressSnapshot?>,
+        val snapshotJob: Deferred<ReviewRepository.WordProgressSnapshot?>? = null,
+        val phraseJob: Deferred<PhraseProgressRepository.PhraseUndoSnapshot?>? = null,
     )
 
     private val _uiState = MutableStateFlow(PracticeSessionUiState())
     val uiState: StateFlow<PracticeSessionUiState> = _uiState.asStateFlow()
 
     private val queue = PracticeQueue()
+    private val requeuedPhraseKeys = HashSet<String>()
+    private var finishJob: Job? = null
+    private var sessionGeneration = 0L
     private val requeuedIds = HashSet<Long>()
     private val records = mutableListOf<AnswerRecord>()
     private var sessionWordsByNorm: Map<String, Word> = emptyMap()
@@ -128,27 +152,34 @@ class PracticeSessionViewModel(
     private val pendingAnswerJobs = mutableListOf<Job>()
 
     private fun launchTrackedWrite(block: suspend () -> Unit) {
-        lateinit var job: Job
-        job = viewModelScope.launch {
-            try {
-                block()
-            } finally {
-                pendingAnswerJobs.remove(job)
-            }
+        launchTrackedAsync {
+            block()
+            Unit
         }
-        pendingAnswerJobs.add(job)
     }
 
-    private fun <T> launchTrackedAsync(block: suspend () -> T): Deferred<T> {
-        lateinit var deferred: Deferred<T>
-        deferred = viewModelScope.async {
+    // 在应用级 persistenceScope 上按手势顺序串行提交，
+    // 即使撤销后立即退出页面，排队中的写入与回滚也能完整落库。
+    private fun <T> launchTrackedAsync(
+        onFailure: (() -> Unit)? = null,
+        block: suspend () -> T,
+    ): Deferred<T?> {
+        val previous = pendingAnswerJobs.lastOrNull()
+        val deferred = persistenceScope.async(start = CoroutineStart.LAZY) {
+            previous?.join()
             try {
                 block()
-            } finally {
-                pendingAnswerJobs.remove(deferred)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                onFailure?.let { withContext(dispatchers.main) { it() } }
+                _uiState.update { it.copy(snackMessage = "保存学习进度失败，请稍后重试") }
+                null
             }
         }
         pendingAnswerJobs.add(deferred)
+        deferred.invokeOnCompletion { pendingAnswerJobs.remove(deferred) }
+        deferred.start()
         return deferred
     }
 
@@ -157,8 +188,11 @@ class PracticeSessionViewModel(
     }
 
     fun start(launch: PracticeLaunch) {
+        sessionGeneration += 1L
         buildJob?.cancel()
         queue.reset(mutableListOf(), 0)
+        finishJob?.cancel()
+        requeuedPhraseKeys.clear()
         requeuedIds.clear()
         records.clear()
         undoStack.clear()
@@ -177,15 +211,62 @@ class PracticeSessionViewModel(
             is PracticeLaunch.DailyPackLaunch -> launch.mode
             is PracticeLaunch.DueReview -> launch.mode
             is PracticeLaunch.SpecificWords -> launch.mode
+            is PracticeLaunch.SpecificPhrases -> launch.mode
         }
 
+        val isPhraseLaunch = launch is PracticeLaunch.SpecificPhrases ||
+            (launch is PracticeLaunch.Standard && launch.mode.isPhraseMode)
+
         buildJob = viewModelScope.launch {
-            if (launchMode == PracticeMode.PHRASE_DISTINCTION || launchMode == PracticeMode.RARE_MEANING) {
+            if (isPhraseLaunch) {
+                pendingAnswerJobs.toList().forEach { it.join() }
+                val standard = launch as? PracticeLaunch.Standard
+                val keys = (launch as? PracticeLaunch.SpecificPhrases)?.phraseKeys?.toSet()
+                val count = keys?.size ?: standard?.count ?: (launch as? PracticeLaunch.SpecificWords)?.wordIds?.size ?: 20
+                val status = standard?.phraseStatusFilter ?: PhraseStatusFilter.ALL
+                val category = standard?.collocationCategory ?: CollocationCategory.ALL
+                val scope = standard?.phraseScope ?: PhraseScope.ALL
+                val progress = phraseProgressRepo.allProgress()
+                val keep = snap.keepMistakesPermanently
+                sessionWordsByNorm = emptyMap()
+                val items = withContext(dispatchers.io) {
+                    with(SpecialPracticeLoader) {
+                        when (launchMode) {
+                            PracticeMode.COLLOCATION -> buildCollocationQuizItems(
+                                loadCollocations(appContext), count, category, status, progress, keep, keys,
+                            )
+                            PracticeMode.PHRASE_FLASHCARD -> buildPhraseFlashcardItems(
+                                loadCollocations(appContext), loadPhraseGroups(appContext), count,
+                                scope, category, status, progress, keep, keys,
+                            )
+                            PracticeMode.PHRASE_DISTINCTION -> buildPhraseQuizItems(
+                                loadPhraseGroups(appContext), count, statusFilter = status,
+                                progressMap = progress, keepMistakesPermanently = keep, onlyKeys = keys,
+                            )
+                            else -> emptyList()
+                        }
+                    }
+                }
+                if (items.isEmpty()) {
+                    val message = when (status) {
+                        PhraseStatusFilter.MISTAKES -> "当前筛选下暂无词组错题"
+                        PhraseStatusFilter.STARRED -> "当前范围还没有收藏的词组或搭配"
+                        PhraseStatusFilter.ALL -> "当前范围内没有可练的词组或搭配"
+                    }
+                    _uiState.update { it.copy(loading = false, emptyMessage = message) }
+                } else {
+                    queue.reset(items.toMutableList(), items.size)
+                    queue.markBuilt()
+                    showItemAt(0)
+                }
+                return@launch
+            }
+            if (launchMode == PracticeMode.RARE_MEANING) {
                 val targetBookId = when (launch) {
                     is PracticeLaunch.Standard -> launch.bookId
                     is PracticeLaunch.DailyPackLaunch -> launch.bookId
                     is PracticeLaunch.DueReview -> launch.bookId
-                    is PracticeLaunch.SpecificWords -> null
+                    is PracticeLaunch.SpecificWords, is PracticeLaunch.SpecificPhrases -> null
                 }
                 val wordsByNorm = withContext(dispatchers.io) {
                     val words = if (targetBookId != null) {
@@ -202,19 +283,11 @@ class PracticeSessionViewModel(
                     else -> 20
                 }
                 val items = withContext(dispatchers.default) {
-                    if (launchMode == PracticeMode.PHRASE_DISTINCTION) {
-                        SpecialPracticeLoader.buildPhraseQuizItems(
-                            groups = SpecialPracticeLoader.loadPhraseGroups(appContext),
-                            count = count,
-                            wordsByNorm = wordsByNorm,
-                        )
-                    } else {
-                        SpecialPracticeLoader.buildRareMeaningQuizItems(
-                            entries = SpecialPracticeLoader.loadRareMeanings(appContext),
-                            count = count,
-                            wordsByNorm = wordsByNorm,
-                        )
-                    }
+                    SpecialPracticeLoader.buildRareMeaningQuizItems(
+                        entries = SpecialPracticeLoader.loadRareMeanings(appContext),
+                        count = count,
+                        wordsByNorm = wordsByNorm,
+                    )
                 }
                 if (items.isEmpty()) {
                     _uiState.update { it.copy(loading = false, emptyMessage = "题库加载失败，请稍后重试") }
@@ -349,7 +422,7 @@ class PracticeSessionViewModel(
                     activeMistakesOnly = snap.keepMistakesPermanently,
                 )
                 val words = bookRepo.wordsByIds(pack.wordIds.toLongArray())
-                Triple(words, launch.mode, allowRich)
+                Triple(words, launch.mode.toWordModeFallback(), allowRich)
             }
 
             is PracticeLaunch.DueReview -> {
@@ -359,15 +432,22 @@ class PracticeSessionViewModel(
                     reviewRepo.dueReviewWords(limit = 100, bookId = launch.bookId)
                 }
                 val allowRich = launch.bookId?.let { bookRepo.book(it)?.builtin != false } ?: true
-                Triple(words, launch.mode, allowRich)
+                Triple(words, launch.mode.toWordModeFallback(), allowRich)
             }
 
+            is PracticeLaunch.SpecificPhrases -> error("词组练习无需单词池")
             is PracticeLaunch.SpecificWords -> {
                 val words = bookRepo.wordsByIds(launch.wordIds)
                 val allowRich = words.isNotEmpty() && words.all { it.hasExample || it.pos.isNotBlank() }
-                Triple(words, launch.mode, allowRich)
+                Triple(words, launch.mode.toWordModeFallback(), allowRich)
             }
         }
+    }
+
+    private fun PracticeMode.toWordModeFallback(): PracticeMode = when {
+        this == PracticeMode.PHRASE_FLASHCARD -> PracticeMode.FLASHCARD
+        isPhraseMode -> PracticeMode.EN_ZH
+        else -> this
     }
 
     private fun showItemAt(index: Int) {
@@ -392,14 +472,23 @@ class PracticeSessionViewModel(
                 undoCount = undoStack.size,
             )
         }
-        if (settingsStore.snapshot().ttsEnabled && item.mode != PracticeMode.PHRASE_DISTINCTION) {
+        val autoSpeak = when (item.mode) {
+            PracticeMode.COLLOCATION, PracticeMode.PHRASE_DISTINCTION -> false
+            PracticeMode.PHRASE_FLASHCARD -> !_uiState.value.phraseReverseMode
+            else -> true
+        }
+        if (settingsStore.snapshot().ttsEnabled && autoSpeak) {
             ttsManager.speak(item.word.text)
         }
     }
 
     fun speakCurrent() {
         val item = _uiState.value.currentItem ?: return
-        val target = if (item.mode == PracticeMode.PHRASE_DISTINCTION) item.answer else item.word.text
+        val target = when (item.mode) {
+            PracticeMode.COLLOCATION -> item.collocation?.en ?: item.word.text
+            PracticeMode.PHRASE_DISTINCTION -> item.answer
+            else -> item.word.text
+        }
         speakText(target)
     }
 
@@ -453,6 +542,10 @@ class PracticeSessionViewModel(
         recordResult(item, input, correct, diagnosis = diag, confusedWord = confused)
     }
 
+    fun togglePhraseReverseMode() {
+        _uiState.update { it.copy(phraseReverseMode = !it.phraseReverseMode, cardFlipped = false) }
+    }
+
     fun flipFlashcard() {
         val state = _uiState.value
         val item = state.currentItem ?: return
@@ -460,10 +553,17 @@ class PracticeSessionViewModel(
         _uiState.update { it.copy(cardFlipped = !it.cardFlipped) }
     }
 
-    fun submitFlashcard(remembered: Boolean) {
+    fun submitFlashcard(
+        remembered: Boolean,
+        expectedIndex: Int? = null,
+        expectedKey: String? = null,
+    ) {
         val state = _uiState.value
         val item = state.currentItem ?: return
-        if (!item.flashcard) return
+        if (!item.flashcard || state.answered || state.finished || finishJob?.isActive == true) return
+        if (expectedIndex != null && expectedIndex != state.currentIndex) return
+        val actualKey = item.phraseKey ?: item.word.id.toString()
+        if (expectedKey != null && expectedKey != actualKey) return
         val elapsed = (System.currentTimeMillis() - itemShownAtMs).coerceAtLeast(0L)
         val record = AnswerRecord(
             wordId = item.word.id,
@@ -473,10 +573,25 @@ class PracticeSessionViewModel(
             userAnswer = if (remembered) "记得" else "忘记",
             correct = remembered,
             elapsedMs = elapsed,
+            phraseKey = item.phraseKey,
         )
         records.add(record)
         val snapSettings = settingsStore.snapshot()
         val directMaster = remembered && snapSettings.knownBehavior != KnownBehavior.ENTER_REVIEW
+        if (item.phraseKey != null) {
+            pushUndo(
+                FlashcardUndoEntry(
+                    previousIndex = state.currentIndex,
+                    item = item,
+                    wasRemoved = false,
+                    addedRecord = true,
+                    phraseJob = launchTrackedAsync { recordPhrase(item, remembered, elapsed) },
+                ),
+            )
+            _uiState.update { it.copy(undoCount = undoStack.size) }
+            handleNext(queue.next(state.currentIndex))
+            return
+        }
         val snapshotDeferred = launchTrackedAsync {
             val snap = reviewRepo.recordAnswer(
                 wordId = item.word.id,
@@ -505,6 +620,7 @@ class PracticeSessionViewModel(
     /** 连续撤销闪卡操作（本轮不限步数）：恢复队列并完整回滚数据库快照。 */
     fun undoLastFlashcard() {
         val entry = undoStack.removeLastOrNull() ?: return
+        finishJob?.cancel()
         if (entry.addedRecord && records.isNotEmpty()) {
             records.removeAt(records.lastIndex)
         }
@@ -514,13 +630,17 @@ class PracticeSessionViewModel(
         val remaining = undoStack.size
         _uiState.update {
             it.copy(
+                finished = false,
+                records = emptyList(),
                 undoCount = remaining,
+                cardRevision = it.cardRevision + 1,
                 snackMessage = if (remaining > 0) "已撤销上一张，还可再撤 $remaining 步" else "已撤销上一张",
             )
         }
         showItemAt(entry.previousIndex)
         launchTrackedWrite {
-            entry.snapshotJob.await()?.let { reviewRepo.restoreSnapshot(it) }
+            entry.phraseJob?.await()?.let { phraseProgressRepo.restoreSnapshot(it) }
+            entry.snapshotJob?.await()?.let { reviewRepo.restoreSnapshot(it) }
             onRefreshWidgets()
         }
     }
@@ -547,13 +667,17 @@ class PracticeSessionViewModel(
         val state = _uiState.value
         val item = state.currentItem ?: return
         if (state.answered) return
-        recordResult(item, "不会", false)
+        if (item.flashcard) submitFlashcard(false) else recordResult(item, "不会", false)
     }
 
     fun markKnownAndSkip() {
         val state = _uiState.value
         val item = state.currentItem ?: return
-        if (item.word.id <= 0L) {
+        if (item.phraseKey != null && item.flashcard) {
+            submitFlashcard(true)
+            return
+        }
+        if (item.phraseKey != null || item.word.id <= 0L) {
             queue.removeAt(state.currentIndex)
             handleNext(queue.next(state.currentIndex - 1))
             return
@@ -587,17 +711,48 @@ class PracticeSessionViewModel(
         _uiState.update {
             it.copy(snackMessage = "「${item.word.text}」已标记为掌握，不再抽取")
         }
-        val next = queue.next(state.currentIndex - 1)
-        handleNext(next)
         launchTrackedWrite {
             bookRepo.setKnown(item.word.id, true)
             onRefreshWidgets()
         }
+        val next = queue.next(state.currentIndex - 1)
+        handleNext(next)
     }
 
     fun toggleStar() {
         val state = _uiState.value
         val item = state.currentItem ?: return
+        if (item.phraseKey != null) {
+            val prevStar = item.phraseStarred
+            val newStar = !prevStar
+            val updated = item.copy(phraseStarred = newStar)
+            queue.items.forEachIndexed { i, queued ->
+                if (queued.phraseKey == item.phraseKey) {
+                    queue.replaceAt(i, queued.copy(phraseStarred = newStar))
+                }
+            }
+            _uiState.update { it.copy(currentItem = updated) }
+            launchTrackedAsync(
+                onFailure = {
+                    queue.items.forEachIndexed { i, queued ->
+                        if (queued.phraseKey == item.phraseKey) {
+                            queue.replaceAt(i, queued.copy(phraseStarred = prevStar))
+                        }
+                    }
+                    _uiState.update { cur ->
+                        if (cur.currentItem?.phraseKey == item.phraseKey) {
+                            cur.copy(currentItem = cur.currentItem.copy(phraseStarred = prevStar))
+                        } else cur
+                    }
+                },
+            ) {
+                phraseProgressRepo.setStarred(
+                    item.phraseKey, checkNotNull(item.phraseKind),
+                    item.collocation?.category?.code.orEmpty(), newStar,
+                )
+            }
+            return
+        }
         if (item.word.id <= 0L) return
         val newStar = !item.word.starred
         val updated = item.copy(word = item.word.copy(starred = newStar))
@@ -611,7 +766,7 @@ class PracticeSessionViewModel(
     fun rateSelf(rating: ReviewRating) {
         val state = _uiState.value
         val item = state.currentItem ?: return
-        if (!state.answered || item.word.id <= 0L) return
+        if (!state.answered || item.phraseKey != null || item.word.id <= 0L) return
         _uiState.update { it.copy(selfRated = rating) }
         viewModelScope.launch {
             reviewRepo.rateWord(
@@ -621,6 +776,12 @@ class PracticeSessionViewModel(
             )
         }
     }
+
+    private suspend fun recordPhrase(item: QuizItem, correct: Boolean, elapsed: Long) =
+        phraseProgressRepo.recordAnswer(
+            checkNotNull(item.phraseKey), checkNotNull(item.phraseKind),
+            item.collocation?.category?.code.orEmpty(), item.mode, correct, elapsed,
+        ).also { onRefreshWidgets() }
 
     private fun recordResult(
         item: QuizItem,
@@ -639,10 +800,11 @@ class PracticeSessionViewModel(
             userAnswer = userAnswer,
             correct = correct,
             elapsedMs = elapsed,
+            phraseKey = item.phraseKey,
         )
         records.add(record)
 
-        if (!correct && requeuedIds.add(item.word.id)) {
+        if (!correct && (item.phraseKey?.let { requeuedPhraseKeys.add(it) } ?: requeuedIds.add(item.word.id))) {
             queue.requeue(item)
         }
 
@@ -659,6 +821,10 @@ class PracticeSessionViewModel(
         }
 
         val snapSettings = settingsStore.snapshot()
+        if (item.phraseKey != null) {
+            launchTrackedWrite { recordPhrase(item, correct, elapsed) }
+            return
+        }
         val directMaster = correct && snapSettings.knownBehavior == KnownBehavior.ALL_DIRECT_MASTER
         launchTrackedWrite {
             reviewRepo.recordAnswer(
@@ -693,9 +859,21 @@ class PracticeSessionViewModel(
     }
 
     private fun finishSession() {
-        viewModelScope.launch {
+        if (finishJob?.isActive == true || _uiState.value.finished) return
+        val generation = sessionGeneration
+        finishJob = viewModelScope.launch {
             pendingAnswerJobs.toList().forEach { it.join() }
-            val unlocked = runCatching { statsRepo.checkAchievements() }.getOrDefault(emptyList())
+            ensureActive()
+            if (generation != sessionGeneration) return@launch
+            val unlocked = try {
+                statsRepo.checkAchievements()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                emptyList()
+            }
+            ensureActive()
+            if (generation != sessionGeneration) return@launch
             onRefreshWidgets()
             _uiState.update {
                 it.copy(
@@ -719,10 +897,12 @@ class PracticeSessionViewModel(
                 appContext = container.appContext,
                 settingsStore = container.settingsStore,
                 bookRepo = container.wordBookRepository,
+                phraseProgressRepo = container.phraseProgressRepository,
                 reviewRepo = container.reviewRepository,
                 statsRepo = container.statsRepository,
                 ttsManager = container.ttsManager,
                 dispatchers = container.dispatchers,
+                persistenceScope = container.appScope,
                 onRefreshWidgets = container::refreshWidgets,
             ) as T
         }

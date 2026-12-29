@@ -4,6 +4,7 @@ import android.content.Context
 import com.worddrill.app.data.db.WordDb
 import com.worddrill.app.data.prefs.SettingsStore
 import com.worddrill.app.data.repo.BackupRepository
+import com.worddrill.app.data.repo.PhraseProgressRepository
 import com.worddrill.app.data.repo.ReviewRepository
 import com.worddrill.app.data.repo.StatsRepository
 import com.worddrill.app.data.repo.WordBookRepository
@@ -35,6 +36,9 @@ class AppContainer(context: Context) {
     val settingsStore: SettingsStore by lazy { SettingsStore(appContext) }
     val wordBookRepository: WordBookRepository by lazy {
         WordBookRepository(appContext, wordDb, dispatchers)
+    }
+    val phraseProgressRepository: PhraseProgressRepository by lazy {
+        PhraseProgressRepository(wordDb, dispatchers)
     }
     val reviewRepository: ReviewRepository by lazy {
         ReviewRepository(wordDb, dispatchers)

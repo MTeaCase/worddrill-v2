@@ -207,6 +207,7 @@ data class ImportResult(
 
 enum class PracticeModeGroup(val label: String) {
     FEATURED("精选"),
+    PHRASE("词组搭配"),
     CHOICE("词义选择"),
     SPELL("拼写听力"),
     ALL("全部"),
@@ -220,7 +221,9 @@ enum class PracticeMode(
 ) {
     FLASHCARD("闪卡快刷", "点卡翻面看释义例句，左滑忘 / 右滑过", "点卡翻面 · 左滑忘右滑过", PracticeModeGroup.FEATURED),
     CONFUSABLE("易混词辨析", "专练形近易混词，答错弹出双词对比", "双词对比 · 专克形近词", PracticeModeGroup.CHOICE),
-    PHRASE_DISTINCTION("词组辨析", "同根易混短语 4 选 1，答后展开全组对比", "同族短语 · 语境辨析", PracticeModeGroup.CHOICE),
+    PHRASE_DISTINCTION("词组辨析", "同根易混短语 4 选 1，答后展开全组对比", "同族短语 · 语境辨析", PracticeModeGroup.PHRASE),
+    COLLOCATION("固定搭配", "例句挖空选介词/关键词 4 选 1，答后高亮完整搭配与用法", "语境挖空 · 高频搭配", PracticeModeGroup.PHRASE),
+    PHRASE_FLASHCARD("词组快刷", "点卡翻面看释义例句与对比，支持英→中 / 中→英手势快刷", "手势快刷 · 词组搭配", PracticeModeGroup.PHRASE),
     RARE_MEANING("熟词僻义", "结合例句专考高频熟词的不常见释义", "语境选义 · 熟词僻义", PracticeModeGroup.CHOICE),
     EN_ZH("英译汉", "看英文，从四个中文释义中选", "看英文 · 选中文释义", PracticeModeGroup.CHOICE),
     ZH_EN("汉译英", "看中文，从四个英文单词中选", "看中文 · 选英文单词", PracticeModeGroup.CHOICE),
@@ -231,9 +234,56 @@ enum class PracticeMode(
     FORM("词形变化", "填过去式，或常见名词的复数", "变时态 · 练单复数", PracticeModeGroup.SPELL),
     MIXED("混合题型", "多种题型混着来，同一个词固定对应同一题型", "多题型 · 综合训练", PracticeModeGroup.FEATURED);
 
+    val isPhraseMode: Boolean
+        get() = this == COLLOCATION || this == PHRASE_FLASHCARD || this == PHRASE_DISTINCTION
+
+    val isFlashcardLike: Boolean get() = this == FLASHCARD || this == PHRASE_FLASHCARD
+
     val needsTts: Boolean
         get() = this == LISTEN_SPELL || this == LISTEN_ZH
 }
+
+enum class CollocationCategory(val code: String, val label: String) {
+    ALL("all", "全部分类"),
+    VERB("verb", "动词搭配"),
+    ADJ("adj", "形容词搭配"),
+    PREP("prep", "介词短语"),
+    NOUN("noun", "名词与结构");
+
+    companion object {
+        fun fromCode(code: String): CollocationCategory =
+            entries.firstOrNull { it.code == code.trim().lowercase() } ?: ALL
+    }
+}
+
+enum class PhraseScope(val label: String) {
+    ALL("全部"), COLLOCATION("固定搭配"), PHRASE_GROUP("同根词组")
+}
+
+enum class PhraseStatusFilter(val label: String) {
+    ALL("全部"), MISTAKES("仅错题"), STARRED("仅收藏")
+}
+
+data class PhraseProgress(
+    val phraseKey: String,
+    val kind: String,
+    val category: String = "",
+    val correctCount: Int = 0,
+    val wrongCount: Int = 0,
+    val streak: Int = 0,
+    val starred: Boolean = false,
+    val lastAt: Long = 0L,
+) {
+    fun isActiveMistake(keepPermanently: Boolean): Boolean =
+        wrongCount > 0 && (keepPermanently || streak < 2)
+}
+
+data class PhraseFilterCounts(
+    val total: Int,
+    val mistakes: Int,
+    val starred: Int,
+    val byCategory: Map<CollocationCategory, Int> = emptyMap(),
+)
 
 enum class WordFilter {
     ALL,
@@ -276,4 +326,5 @@ data class AnswerRecord(
     val userAnswer: String,
     val correct: Boolean,
     val elapsedMs: Long = 0L,
+    val phraseKey: String? = null,
 )

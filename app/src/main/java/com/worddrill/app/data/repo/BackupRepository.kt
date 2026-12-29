@@ -8,6 +8,7 @@ import com.worddrill.app.data.db.WordRenames
 import com.worddrill.app.di.AppDispatchers
 import com.worddrill.app.domain.model.CsvFormat
 import com.worddrill.app.domain.model.MistakeSort
+import com.worddrill.app.domain.model.PhraseProgress
 import com.worddrill.app.domain.model.PracticeMode
 import com.worddrill.app.domain.text.Pos
 import kotlinx.coroutines.withContext
@@ -115,6 +116,21 @@ class BackupRepository(
         }
         root.put("daily", daily)
 
+        val phrases = JSONArray()
+        for (row in db.readPhraseProgress().values) {
+            phrases.put(JSONObject().apply {
+                put("phraseKey", row.phraseKey)
+                put("kind", row.kind)
+                put("category", row.category)
+                put("correctCount", row.correctCount)
+                put("wrongCount", row.wrongCount)
+                put("streak", row.streak)
+                put("starred", row.starred)
+                put("lastAt", row.lastAt)
+            })
+        }
+        root.put("phraseProgress", phrases)
+
         val review = JSONArray()
         db.rawQuery(
             "SELECT w.word, r.level, r.due_at, r.last_at, r.lapses, r.ease FROM review r JOIN words w ON w._id = r.word_id",
@@ -193,6 +209,7 @@ class BackupRepository(
             db.execSQL("DELETE FROM mistakes")
             db.execSQL("DELETE FROM review")
             db.execSQL("DELETE FROM daily")
+            db.execSQL("DELETE FROM phrase_progress")
             db.execSQL("DELETE FROM achievements")
             db.execSQL("UPDATE words SET starred = 0, blocked = 0, known = 0, note = ''")
             db.execSQL("DELETE FROM books WHERE builtin = 0")
@@ -360,6 +377,32 @@ class BackupRepository(
                         ),
                     )
                     mergedMistakes++
+                }
+            }
+
+            if (root.has("phraseProgress")) {
+                val phrases = root.getJSONArray("phraseProgress")
+                val local = db.readPhraseProgress().toMutableMap()
+                for (i in 0 until phrases.length()) {
+                    val obj = phrases.getJSONObject(i)
+                    val key = obj.getString("phraseKey")
+                    require(key.isNotBlank()) { "词组进度缺少标识" }
+                    val row = PhraseProgress(
+                        key, obj.getString("kind"), obj.optString("category", ""),
+                        obj.getInt("correctCount"), obj.getInt("wrongCount"), obj.getInt("streak"),
+                        obj.getBoolean("starred"), obj.getLong("lastAt"),
+                    )
+                    val old = local[key]
+                    // 连对次数取最近一次作答的状态，避免合并后把新错题提前移除。
+                    val merged = if (old == null) row else row.copy(
+                        correctCount = maxOf(old.correctCount, row.correctCount),
+                        wrongCount = maxOf(old.wrongCount, row.wrongCount),
+                        streak = if (old.lastAt > row.lastAt) old.streak else row.streak,
+                        starred = old.starred || row.starred,
+                        lastAt = maxOf(old.lastAt, row.lastAt),
+                    )
+                    db.savePhraseProgress(merged)
+                    local[key] = merged
                 }
             }
 

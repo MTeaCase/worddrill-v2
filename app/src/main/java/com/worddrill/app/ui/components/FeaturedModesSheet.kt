@@ -38,7 +38,7 @@ import com.worddrill.app.ui.theme.WordDrillThemeTokens
 
 /**
  * 首页「精选」模式自定义弹窗：
- * 至少保留 1 个、最多全部 12 个；支持按顺序上移/下移微调及一键恢复默认。
+ * 至少保留 1 个、最多全部 14 个；支持按顺序上移/下移微调及一键恢复默认。
  */
 @Composable
 fun FeaturedModesSheet(

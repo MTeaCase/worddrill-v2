@@ -14,7 +14,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * SQLite 存储：与 1.x 系列完全同构（库名 worddrill.db、VERSION = 11），
+ * SQLite 存储：与 1.x 系列完全同构（库名 worddrill.db、VERSION = 12），
  * 保证 1.x 用户覆盖安装 2.0 时全部词库、错题、星标、复习排期与打卡记录无缝继承。
  */
 class WordDb(context: Context) : SQLiteOpenHelper(
@@ -139,6 +139,7 @@ class WordDb(context: Context) : SQLiteOpenHelper(
             )
             """.trimIndent(),
         )
+        createPhraseProgress(db)
         seedBuiltin(db)
         WordlistMigration.markCurrent(appContext)
     }
@@ -235,6 +236,25 @@ class WordDb(context: Context) : SQLiteOpenHelper(
         if (oldVersion < 11) {
             runCatching { db.execSQL("ALTER TABLE words ADD COLUMN note TEXT NOT NULL DEFAULT ''") }
         }
+        if (oldVersion < 12) createPhraseProgress(db)
+    }
+
+    private fun createPhraseProgress(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS phrase_progress(
+                phrase_key TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                category TEXT NOT NULL DEFAULT '',
+                correct_count INTEGER NOT NULL DEFAULT 0,
+                wrong_count INTEGER NOT NULL DEFAULT 0,
+                streak INTEGER NOT NULL DEFAULT 0,
+                starred INTEGER NOT NULL DEFAULT 0,
+                last_at INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent(),
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_phrase_progress_kind ON phrase_progress(kind, starred)")
     }
 
     private fun seedBuiltin(db: SQLiteDatabase) {
@@ -339,7 +359,7 @@ class WordDb(context: Context) : SQLiteOpenHelper(
 
     companion object {
         const val NAME = "worddrill.db"
-        const val VERSION = 11
+        const val VERSION = 12
         const val BUILTIN_NAME = "高中 3500 词"
         const val CET4_NAME = "大学英语四级"
         private const val ASSET_3500 = "words3500.json"

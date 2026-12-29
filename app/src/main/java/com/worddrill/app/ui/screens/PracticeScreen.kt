@@ -76,9 +76,14 @@ import com.worddrill.app.R
 import com.worddrill.app.data.prefs.SettingsSnapshot
 import com.worddrill.app.di.AppContainer
 import com.worddrill.app.domain.model.Book
+import com.worddrill.app.domain.model.CollocationCategory
+import com.worddrill.app.domain.model.PhraseFilterCounts
+import com.worddrill.app.domain.model.PhraseScope
+import com.worddrill.app.domain.model.PhraseStatusFilter
 import com.worddrill.app.domain.model.PracticeMode
 import com.worddrill.app.domain.model.PracticeModeGroup
 import com.worddrill.app.domain.model.PracticeOrder
+import com.worddrill.app.domain.quiz.SpecialPracticeLoader
 import com.worddrill.app.domain.scheduler.ReviewScheduler
 import com.worddrill.app.ui.MainUiState
 import com.worddrill.app.ui.components.FeaturedModesSheet
@@ -89,6 +94,7 @@ import com.worddrill.app.ui.components.PillChoiceChip
 import com.worddrill.app.ui.components.pressScale
 import com.worddrill.app.ui.theme.WordDrillDimens
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
+import kotlinx.coroutines.withContext
 import kotlin.math.ceil
 
 @DrawableRes
@@ -96,6 +102,8 @@ private fun modeIconRes(mode: PracticeMode): Int = when (mode) {
     PracticeMode.FLASHCARD -> R.drawable.ic_flashcard
     PracticeMode.CONFUSABLE -> R.drawable.ic_compare
     PracticeMode.PHRASE_DISTINCTION -> R.drawable.ic_book
+    PracticeMode.COLLOCATION -> R.drawable.ic_check_badge
+    PracticeMode.PHRASE_FLASHCARD -> R.drawable.ic_speed
     PracticeMode.RARE_MEANING -> R.drawable.ic_grade
     PracticeMode.EN_ZH -> R.drawable.ic_translate
     PracticeMode.ZH_EN -> R.drawable.ic_shuffle
@@ -124,6 +132,9 @@ fun PracticeScreen(
         allowRepeat: Boolean,
         order: PracticeOrder,
         startLetter: Char?,
+        collocationCategory: CollocationCategory,
+        phraseScope: PhraseScope,
+        phraseStatusFilter: PhraseStatusFilter,
     ) -> Unit,
 ) {
     val p = WordDrillThemeTokens.palette
@@ -155,12 +166,56 @@ fun PracticeScreen(
     var selectedLetter by remember { mutableStateOf<Char?>(null) }
     var letterStats by remember { mutableStateOf<Map<Char, Pair<Int, Int>>>(emptyMap()) }
     var showFeaturedEditor by remember { mutableStateOf(false) }
+    var collocationCategory by remember { mutableStateOf(CollocationCategory.ALL) }
+    var phraseScope by remember { mutableStateOf(PhraseScope.ALL) }
+    var phraseStatusFilter by remember { mutableStateOf(PhraseStatusFilter.ALL) }
+    var phraseCounts by remember { mutableStateOf(PhraseFilterCounts(0, 0, 0)) }
+    var phraseCountsLoading by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.selectedBook?.id, allowRepeat, settings.practiceOrder) {
         val bid = state.selectedBook?.id ?: return@LaunchedEffect
         if (settings.practiceOrder == PracticeOrder.ALPHABET) {
             letterStats = container.wordBookRepository.letterCounts(bid, allowRepeat)
         }
+    }
+
+    LaunchedEffect(
+        state.selectedMode,
+        collocationCategory,
+        phraseScope,
+        settings.keepMistakesPermanently,
+        state.summary.todayAnswered,
+        showRangeDrawer,
+    ) {
+        if (!state.selectedMode.isPhraseMode) {
+            phraseCountsLoading = false
+            return@LaunchedEffect
+        }
+        phraseCountsLoading = true
+        val effectiveScope = when (state.selectedMode) {
+            PracticeMode.COLLOCATION -> PhraseScope.COLLOCATION
+            PracticeMode.PHRASE_DISTINCTION -> PhraseScope.PHRASE_GROUP
+            else -> phraseScope
+        }
+        val effectiveCategory = when {
+            state.selectedMode == PracticeMode.PHRASE_DISTINCTION -> CollocationCategory.ALL
+            effectiveScope == PhraseScope.PHRASE_GROUP -> CollocationCategory.ALL
+            else -> collocationCategory
+        }
+        phraseCounts = withContext(container.dispatchers.io) {
+            val cols = SpecialPracticeLoader.loadCollocations(container.appContext)
+            val groups = SpecialPracticeLoader.loadPhraseGroups(container.appContext)
+            val progress = container.phraseProgressRepository.allProgress()
+            SpecialPracticeLoader.computePhraseFilterCounts(
+                collocations = cols,
+                groups = groups,
+                scope = effectiveScope,
+                category = effectiveCategory,
+                progressMap = progress,
+                keepMistakesPermanently = settings.keepMistakesPermanently,
+            )
+        }
+        phraseCountsLoading = false
     }
 
     val daysLeft = remember(settings.examDate) {
@@ -406,9 +461,25 @@ fun PracticeScreen(
             val presets = listOf(10, 20, 30, 50)
             val currentCount = countText.toIntOrNull()
             val effectiveCount = (currentCount ?: 20).coerceIn(1, 200)
-            val hasRange = startText.isNotEmpty() || endText.isNotEmpty() || allowRepeat ||
-                settings.practiceOrder != PracticeOrder.SHUFFLE ||
-                (settings.practiceOrder == PracticeOrder.ALPHABET && selectedLetter != null)
+            val isPhraseMode = state.selectedMode.isPhraseMode
+            val unitLabel = if (isPhraseMode) "项" else "词"
+            val hasPhraseFilter = when (state.selectedMode) {
+                PracticeMode.COLLOCATION ->
+                    collocationCategory != CollocationCategory.ALL || phraseStatusFilter != PhraseStatusFilter.ALL
+                PracticeMode.PHRASE_FLASHCARD ->
+                    phraseScope != PhraseScope.ALL ||
+                        (phraseScope != PhraseScope.PHRASE_GROUP && collocationCategory != CollocationCategory.ALL) ||
+                        phraseStatusFilter != PhraseStatusFilter.ALL
+                PracticeMode.PHRASE_DISTINCTION -> phraseStatusFilter != PhraseStatusFilter.ALL
+                else -> false
+            }
+            val hasRange = if (isPhraseMode) {
+                hasPhraseFilter
+            } else {
+                startText.isNotEmpty() || endText.isNotEmpty() || allowRepeat ||
+                    settings.practiceOrder != PracticeOrder.SHUFFLE ||
+                    (settings.practiceOrder == PracticeOrder.ALPHABET && selectedLetter != null)
+            }
             val hasCustomFilter = currentCount !in presets || hasRange
 
             GlassCard(cornerRadius = 20.dp) {
@@ -446,7 +517,7 @@ fun PracticeScreen(
                                 )
                             }
                             PillBadge(
-                                text = "${effectiveCount}词",
+                                text = "${effectiveCount}$unitLabel",
                                 containerColor = p.brandSoft,
                                 contentColor = p.brand,
                             )
@@ -454,19 +525,43 @@ fun PracticeScreen(
                         Text(
                             text = buildString {
                                 append(state.selectedMode.shortHint)
-                                if (settings.practiceOrder == PracticeOrder.ALPHABET) {
-                                    append(" · ")
-                                    append(if (selectedLetter != null) "字母 $selectedLetter" else "A→Z")
-                                } else if (settings.practiceOrder == PracticeOrder.BOOK) {
-                                    append(" · 词库序")
+                                if (isPhraseMode) {
+                                    if (state.selectedMode == PracticeMode.PHRASE_FLASHCARD && phraseScope != PhraseScope.ALL) {
+                                        append(" · ${phraseScope.label}")
+                                    }
+                                    if (
+                                        (state.selectedMode == PracticeMode.COLLOCATION ||
+                                            (state.selectedMode == PracticeMode.PHRASE_FLASHCARD && phraseScope != PhraseScope.PHRASE_GROUP)) &&
+                                        collocationCategory != CollocationCategory.ALL
+                                    ) {
+                                        append(" · ${collocationCategory.label}")
+                                    }
+                                    if (phraseStatusFilter != PhraseStatusFilter.ALL) {
+                                        append(" · ${phraseStatusFilter.label}")
+                                    }
+                                    val availableCount = when (phraseStatusFilter) {
+                                        PhraseStatusFilter.ALL -> phraseCounts.total
+                                        PhraseStatusFilter.MISTAKES -> phraseCounts.mistakes
+                                        PhraseStatusFilter.STARRED -> phraseCounts.starred
+                                    }
+                                    if (!phraseCountsLoading && phraseCounts.total > 0) {
+                                        append(" · 可用 $availableCount 项")
+                                    }
+                                } else {
+                                    if (settings.practiceOrder == PracticeOrder.ALPHABET) {
+                                        append(" · ")
+                                        append(if (selectedLetter != null) "字母 $selectedLetter" else "A→Z")
+                                    } else if (settings.practiceOrder == PracticeOrder.BOOK) {
+                                        append(" · 词库序")
+                                    }
+                                    if (startText.isNotEmpty() || endText.isNotEmpty()) {
+                                        append(" · ")
+                                        append(startText.ifBlank { "1" })
+                                        append("-")
+                                        append(endText.ifBlank { "$maxOrd" })
+                                    }
+                                    if (allowRepeat) append(" · 可重复")
                                 }
-                                if (startText.isNotEmpty() || endText.isNotEmpty()) {
-                                    append(" · ")
-                                    append(startText.ifBlank { "1" })
-                                    append("-")
-                                    append(endText.ifBlank { "$maxOrd" })
-                                }
-                                if (allowRepeat) append(" · 可重复")
                             },
                             fontSize = 11.5.sp,
                             color = p.textSecondary,
@@ -481,7 +576,17 @@ fun PracticeScreen(
                             val s = (startText.toIntOrNull() ?: 1).coerceIn(1, maxOrd)
                             val e = (endText.toIntOrNull() ?: maxOrd).coerceIn(s, maxOrd)
                             val letter = if (settings.practiceOrder == PracticeOrder.ALPHABET) selectedLetter else null
-                            onStartPractice(count, s, e, allowRepeat, settings.practiceOrder, letter)
+                            onStartPractice(
+                                count,
+                                s,
+                                e,
+                                allowRepeat,
+                                settings.practiceOrder,
+                                letter,
+                                collocationCategory,
+                                phraseScope,
+                                phraseStatusFilter,
+                            )
                         },
                         interactionSource = startBtnInteraction,
                         modifier = Modifier
@@ -510,14 +615,18 @@ fun PracticeScreen(
                     val selected = currentCount == preset
                     CompactCountChip(
                         selected = selected,
-                        label = "${preset}词",
+                        label = "${preset}$unitLabel",
                         onClick = { countText = preset.toString() },
                         modifier = Modifier.weight(1f),
                     )
                 }
                 CompactCountChip(
                     selected = showRangeDrawer || hasCustomFilter,
-                    label = if (showRangeDrawer) "收起" else "范围",
+                    label = when {
+                        showRangeDrawer -> "收起"
+                        isPhraseMode -> "筛选"
+                        else -> "范围"
+                    },
                     onClick = { showRangeDrawer = !showRangeDrawer },
                     modifier = Modifier.weight(1f),
                 )
@@ -549,6 +658,103 @@ fun PracticeScreen(
                             ),
                         )
 
+                        if (isPhraseMode) {
+                            if (state.selectedMode == PracticeMode.PHRASE_FLASHCARD) {
+                                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    Text(
+                                        text = "快刷范围",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = p.textSecondary,
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                    ) {
+                                        PhraseScope.entries.forEach { scopeItem ->
+                                            PillChoiceChip(
+                                                selected = phraseScope == scopeItem,
+                                                label = scopeItem.label,
+                                                onClick = {
+                                                    phraseScope = scopeItem
+                                                    if (scopeItem == PhraseScope.PHRASE_GROUP) {
+                                                        collocationCategory = CollocationCategory.ALL
+                                                    }
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (
+                                state.selectedMode == PracticeMode.COLLOCATION ||
+                                (state.selectedMode == PracticeMode.PHRASE_FLASHCARD && phraseScope != PhraseScope.PHRASE_GROUP)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    Text(
+                                        text = "搭配分类",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = p.textSecondary,
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                    ) {
+                                        CollocationCategory.entries.forEach { cat ->
+                                            val catCount = phraseCounts.byCategory[cat]
+                                            val chipLabel = if (catCount != null && catCount > 0) {
+                                                "${cat.label} ($catCount)"
+                                            } else {
+                                                cat.label
+                                            }
+                                            PillChoiceChip(
+                                                selected = collocationCategory == cat,
+                                                label = chipLabel,
+                                                onClick = { collocationCategory = cat },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Text(
+                                    text = "状态筛选",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = p.textSecondary,
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                ) {
+                                    PhraseStatusFilter.entries.forEach { status ->
+                                        val cnt = when (status) {
+                                            PhraseStatusFilter.ALL -> phraseCounts.total
+                                            PhraseStatusFilter.MISTAKES -> phraseCounts.mistakes
+                                            PhraseStatusFilter.STARRED -> phraseCounts.starred
+                                        }
+                                        PillChoiceChip(
+                                            selected = phraseStatusFilter == status,
+                                            label = "${status.label} ($cnt)",
+                                            onClick = { phraseStatusFilter = status },
+                                        )
+                                    }
+                                }
+                            }
+
+                            Text(
+                                text = "词组与固定搭配独立记录进度与星标，计入每日打卡，不影响单词掌握度",
+                                fontSize = 11.5.sp,
+                                color = p.textSecondary,
+                            )
+                        } else {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -608,11 +814,10 @@ fun PracticeScreen(
                             }
                             if (
                                 settings.practiceOrder != PracticeOrder.SHUFFLE &&
-                                (state.selectedMode == PracticeMode.PHRASE_DISTINCTION ||
-                                    state.selectedMode == PracticeMode.RARE_MEANING)
+                                state.selectedMode == PracticeMode.RARE_MEANING
                             ) {
                                 Text(
-                                    text = "提示：词组辨析与熟词僻义使用独立题库，暂不按词序/字母序抽取",
+                                    text = "提示：熟词僻义使用独立题库，暂不按词序/字母序抽取",
                                     fontSize = 11.sp,
                                     color = p.accent,
                                 )
@@ -687,6 +892,7 @@ fun PracticeScreen(
                             }
                             Switch(checked = allowRepeat, onCheckedChange = { allowRepeat = it })
                         }
+                        }
                     }
                 }
             }
@@ -731,7 +937,9 @@ fun PracticeScreen(
             }
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 PracticeModeGroup.entries.forEach { group ->
@@ -753,19 +961,18 @@ fun PracticeScreen(
                     )
                     Surface(
                         onClick = { selectedGroup = group },
-                        modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(50),
                         color = pillBg,
                         border = BorderStroke(1.dp, if (active) p.textPrimary else p.glassStroke),
                         shadowElevation = 0.dp,
                     ) {
                         Box(
-                            modifier = Modifier.padding(vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = label,
-                                fontSize = 11.5.sp,
+                                fontSize = 12.sp,
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                                 color = pillFg,
                                 maxLines = 1,
@@ -786,12 +993,16 @@ fun PracticeScreen(
             ) { targetGroup ->
                 val modes = when (targetGroup) {
                     PracticeModeGroup.FEATURED -> featuredModes
+                    PracticeModeGroup.PHRASE -> listOf(
+                        PracticeMode.COLLOCATION,
+                        PracticeMode.PHRASE_FLASHCARD,
+                        PracticeMode.PHRASE_DISTINCTION,
+                    )
                     PracticeModeGroup.CHOICE -> listOf(
                         PracticeMode.EN_ZH,
                         PracticeMode.ZH_EN,
                         PracticeMode.LISTEN_ZH,
                         PracticeMode.CONFUSABLE,
-                        PracticeMode.PHRASE_DISTINCTION,
                         PracticeMode.RARE_MEANING,
                     )
                     PracticeModeGroup.SPELL -> listOf(

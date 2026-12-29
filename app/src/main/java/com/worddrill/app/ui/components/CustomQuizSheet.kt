@@ -63,7 +63,7 @@ fun CustomQuizSheet(
     var limit by remember { mutableIntStateOf(20) }
     val availableModes = remember(ttsEnabled, isBuiltin) {
         PracticeMode.entries.filter { m ->
-            m != PracticeMode.PHRASE_DISTINCTION &&
+            !m.isPhraseMode &&
                 m != PracticeMode.RARE_MEANING &&
                 (!m.needsTts || ttsEnabled) &&
                 (isBuiltin || (m != PracticeMode.EX_SPELL && m != PracticeMode.FORM))

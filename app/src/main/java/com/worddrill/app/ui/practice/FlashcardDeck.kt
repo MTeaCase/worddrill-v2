@@ -49,15 +49,20 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.worddrill.app.R
 import com.worddrill.app.domain.model.Accent
+import com.worddrill.app.domain.quiz.QuizEngine
 import com.worddrill.app.domain.quiz.QuizItem
 import com.worddrill.app.ui.components.ConfusableComparisonCard
+import com.worddrill.app.ui.components.PhraseFamilyCard
 import com.worddrill.app.ui.components.PillBadge
 import com.worddrill.app.ui.components.WordNoteBanner
 import com.worddrill.app.ui.components.pressScale
@@ -80,9 +85,10 @@ fun FlashcardDeck(
     onMarkKnown: () -> Unit,
     onEditNote: () -> Unit,
     modifier: Modifier = Modifier,
+    reverseMode: Boolean = false,
+    cardRevision: Int = 0,
 ) {
     val p = WordDrillThemeTokens.palette
-    val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val swipeThresholdPx = with(density) { 105.dp.toPx() }
@@ -91,10 +97,16 @@ fun FlashcardDeck(
     val flipInteraction = remember { MutableInteractionSource() }
     val knowInteraction = remember { MutableInteractionSource() }
     var lastIndex by remember { mutableIntStateOf(currentIndex) }
-    val isUndoReturn = currentIndex < lastIndex
-    LaunchedEffect(currentIndex) { lastIndex = currentIndex }
+    var lastRevision by remember { mutableIntStateOf(cardRevision) }
+    val isUndoReturn = currentIndex < lastIndex || cardRevision > lastRevision
+    LaunchedEffect(currentIndex, cardRevision) {
+        lastIndex = currentIndex
+        lastRevision = cardRevision
+    }
+    val cardKey: Any = item.phraseKey ?: item.word.id
 
-    key(item.word.id, currentIndex) {
+    key(cardKey, currentIndex, reverseMode, cardRevision) {
+        val scope = rememberCoroutineScope()
         val offsetX = remember { Animatable(if (isUndoReturn) -swipeThresholdPx * 1.4f else 0f) }
         LaunchedEffect(Unit) {
             if (isUndoReturn) {
@@ -109,7 +121,8 @@ fun FlashcardDeck(
         }
         var swipingOut by remember { mutableStateOf(false) }
         var crossedThreshold by remember { mutableStateOf(false) }
-        var showConfusableCard by remember(item.word.id) { mutableStateOf(false) }
+        var showConfusableCard by remember(cardKey) { mutableStateOf(false) }
+        var showPhraseFamily by remember(cardKey) { mutableStateOf(true) }
 
         val flipAngle by animateFloatAsState(
             targetValue = if (flipped) 180f else 0f,
@@ -166,7 +179,7 @@ fun FlashcardDeck(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .pointerInput(item.word.id, currentIndex) {
+                        .pointerInput(cardKey, currentIndex) {
                         detectHorizontalDragGestures(
                             onDragEnd = {
                                 if (swipingOut) return@detectHorizontalDragGestures
@@ -219,27 +232,45 @@ fun FlashcardDeck(
                     shadowElevation = 0.dp,
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
+                        val isPhraseCard = item.phraseKey != null
                         if (flipAngle <= 90f) {
-                            FlashcardFrontFace(
-                                item = item,
-                                accent = accent,
-                                onSpeak = { onSpeak(item.word.text) },
-                                onMarkKnown = onMarkKnown,
-                            )
+                            if (isPhraseCard) {
+                                PhraseFlashcardFrontFace(
+                                    item = item,
+                                    reverseMode = reverseMode,
+                                    onSpeak = { onSpeak(item.word.text) },
+                                )
+                            } else {
+                                FlashcardFrontFace(
+                                    item = item,
+                                    accent = accent,
+                                    onSpeak = { onSpeak(item.word.text) },
+                                    onMarkKnown = onMarkKnown,
+                                )
+                            }
                         } else {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .graphicsLayer { rotationY = 180f },
                             ) {
-                                FlashcardBackFace(
-                                    item = item,
-                                    accent = accent,
-                                    showConfusableCard = showConfusableCard,
-                                    onToggleConfusableCard = { showConfusableCard = !showConfusableCard },
-                                    onSpeak = onSpeak,
-                                    onEditNote = onEditNote,
-                                )
+                                if (isPhraseCard) {
+                                    PhraseFlashcardBackFace(
+                                        item = item,
+                                        showFamily = showPhraseFamily,
+                                        onToggleFamily = { showPhraseFamily = !showPhraseFamily },
+                                        onSpeak = onSpeak,
+                                    )
+                                } else {
+                                    FlashcardBackFace(
+                                        item = item,
+                                        accent = accent,
+                                        showConfusableCard = showConfusableCard,
+                                        onToggleConfusableCard = { showConfusableCard = !showConfusableCard },
+                                        onSpeak = onSpeak,
+                                        onEditNote = onEditNote,
+                                    )
+                                }
                             }
                         }
 
@@ -637,6 +668,382 @@ private fun FlashcardBackFace(
                         target = w,
                         distractor = partner,
                         accent = accent,
+                        onSpeak = onSpeak,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhraseFlashcardFrontFace(
+    item: QuizItem,
+    reverseMode: Boolean,
+    onSpeak: () -> Unit,
+) {
+    val p = WordDrillThemeTokens.palette
+    val col = item.collocation
+    val group = item.phraseGroup
+    val rawBlankSentence = col?.exEn ?: item.phraseAnswer?.exEn.orEmpty()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp, vertical = 22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                PillBadge(
+                    text = if (col != null) "固定搭配" else "同根词组",
+                    containerColor = p.brandSoft,
+                    contentColor = p.brand,
+                )
+                val subTag = col?.category?.label ?: group?.let { "${it.head} 族" }
+                if (!subTag.isNullOrBlank()) {
+                    PillBadge(subTag, p.surfaceVariant, p.textSecondary)
+                }
+            }
+            PillBadge(
+                text = if (reverseMode) "中→英" else "英→中",
+                containerColor = p.warmBg,
+                contentColor = p.accent,
+            )
+        }
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            if (!reverseMode) {
+                val phraseText = item.word.text
+                Text(
+                    text = phraseText,
+                    fontSize = when {
+                        phraseText.length <= 16 -> 32.sp
+                        phraseText.length <= 24 -> 26.sp
+                        else -> 22.sp
+                    },
+                    fontWeight = FontWeight.Bold,
+                    color = p.textPrimary,
+                    textAlign = TextAlign.Center,
+                    lineHeight = 36.sp,
+                    letterSpacing = (-0.4).sp,
+                )
+                Surface(
+                    onClick = onSpeak,
+                    shape = RoundedCornerShape(50),
+                    color = p.brandSoft,
+                    shadowElevation = 0.dp,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_volume_up),
+                            contentDescription = "朗读",
+                            tint = p.brand,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text("朗读发音", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.brand)
+                    }
+                }
+            } else {
+                Text(
+                    text = item.word.meaning,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.textPrimary,
+                    textAlign = TextAlign.Center,
+                    lineHeight = 34.sp,
+                )
+                if (rawBlankSentence.isNotBlank()) {
+                    val clueText = buildAnnotatedString {
+                        val parts = rawBlankSentence.split(QuizEngine.BLANK)
+                        parts.forEachIndexed { idx, part ->
+                            append(part)
+                            if (idx < parts.lastIndex) {
+                                withStyle(
+                                    SpanStyle(
+                                        color = p.brand,
+                                        fontWeight = FontWeight.Bold,
+                                        background = p.brandSoft,
+                                    ),
+                                ) {
+                                    append("  ____  ")
+                                }
+                            }
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        color = p.surfaceVariant.copy(alpha = 0.55f),
+                        shadowElevation = 0.dp,
+                    ) {
+                        Text(
+                            text = clueText,
+                            fontSize = 13.5.sp,
+                            color = p.textSecondary,
+                            textAlign = TextAlign.Center,
+                            lineHeight = 20.sp,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        Text(
+            text = if (reverseMode) "轻点翻面揭晓英文搭配 · 左滑忘 / 右滑过" else "轻点卡片翻面看释义例句 · 左滑忘 / 右滑过",
+            fontSize = 12.sp,
+            color = p.textHint,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun PhraseFlashcardBackFace(
+    item: QuizItem,
+    showFamily: Boolean,
+    onToggleFamily: () -> Unit,
+    onSpeak: (String) -> Unit,
+) {
+    val p = WordDrillThemeTokens.palette
+    val w = item.word
+    val col = item.collocation
+    val group = item.phraseGroup
+
+    val highlightedTitle = remember(w.text, col?.blank, p.brand, p.brandSoft) {
+        val target = col?.blank?.takeIf { it.isNotBlank() }
+        if (target == null) {
+            buildAnnotatedString { append(w.text) }
+        } else {
+            val regex = Regex("\\b${Regex.escape(target)}\\b", RegexOption.IGNORE_CASE)
+            val match = regex.find(w.text)
+            if (match == null) {
+                buildAnnotatedString { append(w.text) }
+            } else {
+                buildAnnotatedString {
+                    append(w.text.substring(0, match.range.first))
+                    withStyle(
+                        SpanStyle(
+                            color = p.brand,
+                            fontWeight = FontWeight.ExtraBold,
+                            background = p.brandSoft,
+                        ),
+                    ) {
+                        append(" ${match.value} ")
+                    }
+                    append(w.text.substring(match.range.last + 1))
+                }
+            }
+        }
+    }
+
+    val highlightedExample = remember(col?.exEn, col?.blank, item.phraseAnswer?.exEn, w.exampleEn, p.brand) {
+        val raw = col?.exEn ?: item.phraseAnswer?.exEn
+        val fill = col?.blank ?: item.phraseAnswer?.en
+        if (raw != null && fill != null && raw.contains(QuizEngine.BLANK)) {
+            buildAnnotatedString {
+                val parts = raw.split(QuizEngine.BLANK)
+                parts.forEachIndexed { idx, part ->
+                    append(part)
+                    if (idx < parts.lastIndex) {
+                        withStyle(SpanStyle(color = p.brand, fontWeight = FontWeight.Bold)) {
+                            append(fill)
+                        }
+                    }
+                }
+            }
+        } else {
+            buildAnnotatedString { append(w.exampleEn) }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(22.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(
+                    text = highlightedTitle,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.textPrimary,
+                    lineHeight = 28.sp,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PillBadge(
+                        text = if (col != null) "固定搭配" else "同根词组",
+                        containerColor = p.brandSoft,
+                        contentColor = p.brand,
+                    )
+                    val subTag = col?.category?.label ?: group?.let { "${it.head} 族" }
+                    if (!subTag.isNullOrBlank()) {
+                        PillBadge(subTag, p.surfaceVariant, p.textSecondary)
+                    }
+                }
+            }
+            Surface(
+                onClick = { onSpeak(w.text) },
+                shape = RoundedCornerShape(50),
+                color = p.brandSoft,
+                shadowElevation = 0.dp,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_volume_up),
+                        contentDescription = "朗读",
+                        tint = p.brand,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Text("发音", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = p.brand)
+                }
+            }
+        }
+
+        HorizontalDivider(color = p.divider, thickness = 1.dp)
+
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text("中文释义", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = p.textHint)
+            Text(
+                text = w.meaning,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = p.textPrimary,
+                lineHeight = 25.sp,
+            )
+        }
+
+        if (w.hasExample) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(p.surfaceVariant.copy(alpha = 0.55f))
+                    .clickable { onSpeak(w.exampleEn) }
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(p.brand),
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = highlightedExample,
+                        fontSize = 13.5.sp,
+                        color = p.textPrimary,
+                        lineHeight = 19.5.sp,
+                    )
+                    if (w.exampleZh.isNotBlank()) {
+                        Text(w.exampleZh, fontSize = 12.5.sp, color = p.textSecondary)
+                    }
+                }
+                Icon(
+                    painter = painterResource(R.drawable.ic_volume_up),
+                    contentDescription = "朗读例句",
+                    tint = p.brand.copy(alpha = 0.78f),
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+
+        if (col != null && col.tip.isNotBlank()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = p.warmBg.copy(alpha = 0.72f),
+                border = BorderStroke(1.dp, p.accent.copy(alpha = 0.25f)),
+                shadowElevation = 0.dp,
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "用法要点",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.accent,
+                    )
+                    Text(
+                        text = col.tip,
+                        fontSize = 13.sp,
+                        color = p.textPrimary,
+                        lineHeight = 19.sp,
+                    )
+                }
+            }
+        }
+
+        if (group != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onToggleFamily),
+                    shape = RoundedCornerShape(12.dp),
+                    color = p.surfaceContainer,
+                    border = BorderStroke(1.dp, p.glassStroke),
+                    shadowElevation = 0.dp,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "「${group.head}」同族词组对比（${group.items.size} 组）",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = p.textSecondary,
+                        )
+                        Text(
+                            text = if (showFamily) "收起" else "展开",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.brand,
+                        )
+                    }
+                }
+                if (showFamily) {
+                    PhraseFamilyCard(
+                        group = group,
+                        correctPhrase = item.phraseAnswer?.en ?: w.text,
+                        pickedPhrase = null,
                         onSpeak = onSpeak,
                     )
                 }

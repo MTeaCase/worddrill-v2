@@ -331,6 +331,12 @@ private fun WordDrillShell(
         }
     }
 
+    fun wordModeFor(mode: PracticeMode): PracticeMode = when {
+        mode == PracticeMode.PHRASE_FLASHCARD -> PracticeMode.FLASHCARD
+        mode.isPhraseMode -> PracticeMode.EN_ZH
+        else -> mode
+    }
+
     LaunchedEffect(pendingWidgetAction, state.loading) {
         val (_, action) = pendingWidgetAction ?: return@LaunchedEffect
         if (state.loading) return@LaunchedEffect
@@ -340,7 +346,7 @@ private fun WordDrillShell(
             MainActivity.WIDGET_ACTION_DAILY_PACK -> {
                 if (!state.dailyPack.isEmpty) {
                     launchPractice(
-                        PracticeLaunch.DailyPackLaunch(targetBookId, state.selectedMode),
+                        PracticeLaunch.DailyPackLaunch(targetBookId, wordModeFor(state.selectedMode)),
                         resetToHomeFirst = true,
                     )
                 } else {
@@ -492,9 +498,9 @@ private fun WordDrillShell(
                                     onPracticeOrderChange = { container.settingsStore.setPracticeOrder(it) },
                                     onSaveFeaturedModes = { container.settingsStore.setFeaturedModes(it) },
                                     onStartDailyPack = {
-                                        launchPractice(PracticeLaunch.DailyPackLaunch(bookId, state.selectedMode))
+                                        launchPractice(PracticeLaunch.DailyPackLaunch(bookId, wordModeFor(state.selectedMode)))
                                     },
-                                    onStartPractice = { count, startOrd, endOrd, allowRepeat, order, startLetter ->
+                                    onStartPractice = { count, startOrd, endOrd, allowRepeat, order, startLetter, collocationCategory, phraseScope, phraseStatusFilter ->
                                         launchPractice(
                                             PracticeLaunch.Standard(
                                                 bookId = bookId,
@@ -505,6 +511,9 @@ private fun WordDrillShell(
                                                 allowRepeat = allowRepeat,
                                                 order = order,
                                                 startLetter = startLetter,
+                                                collocationCategory = collocationCategory,
+                                                phraseScope = phraseScope,
+                                                phraseStatusFilter = phraseStatusFilter,
                                             ),
                                         )
                                     },
@@ -518,7 +527,7 @@ private fun WordDrillShell(
                                         launchPractice(
                                             PracticeLaunch.DueReview(
                                                 bookId = bookId,
-                                                mode = state.selectedMode,
+                                                mode = wordModeFor(state.selectedMode),
                                             ),
                                         )
                                     },
@@ -544,7 +553,7 @@ private fun WordDrillShell(
                                     onOpenImport = { navController.navigate(SubRoute.IMPORT) },
                                     onOpenCustomQuiz = { showCustomQuizSheet = true },
                                     onPracticeWord = { wordId ->
-                                        launchPractice(PracticeLaunch.SpecificWords(longArrayOf(wordId), state.selectedMode))
+                                        launchPractice(PracticeLaunch.SpecificWords(longArrayOf(wordId), wordModeFor(state.selectedMode)))
                                     },
                                     onRefreshAll = vm::refreshAll,
                                     onNotice = vm::showNotice,
@@ -587,14 +596,28 @@ private fun WordDrillShell(
                                             is PracticeLaunch.DailyPackLaunch -> cur.mode
                                             is PracticeLaunch.DueReview -> cur.mode
                                             is PracticeLaunch.SpecificWords -> cur.mode
+                                            is PracticeLaunch.SpecificPhrases -> cur.mode
                                             null -> state.selectedMode
                                         }
-                                        val retryMode = if (lastMode == PracticeMode.PHRASE_DISTINCTION || lastMode == PracticeMode.RARE_MEANING) {
+                                        val retryMode = if (lastMode.isPhraseMode || lastMode == PracticeMode.RARE_MEANING) {
                                             PracticeMode.EN_ZH
                                         } else {
                                             lastMode
                                         }
                                         pendingLaunch = PracticeLaunch.SpecificWords(wrongIds, retryMode)
+                                        pendingLaunchSeq += 1
+                                    },
+                                    onRetryWrongPhrases = { phraseKeys ->
+                                        val lastMode = when (val cur = pendingLaunch) {
+                                            is PracticeLaunch.Standard -> cur.mode
+                                            is PracticeLaunch.DailyPackLaunch -> cur.mode
+                                            is PracticeLaunch.DueReview -> cur.mode
+                                            is PracticeLaunch.SpecificWords -> cur.mode
+                                            is PracticeLaunch.SpecificPhrases -> cur.mode
+                                            null -> PracticeMode.COLLOCATION
+                                        }
+                                        val retryMode = if (lastMode.isPhraseMode) lastMode else PracticeMode.COLLOCATION
+                                        pendingLaunch = PracticeLaunch.SpecificPhrases(phraseKeys, retryMode)
                                         pendingLaunchSeq += 1
                                     },
                                 )
@@ -631,7 +654,7 @@ private fun WordDrillShell(
                                     bookId = bookId,
                                     onBack = { navController.popBackStack() },
                                     onPracticeWords = { ids ->
-                                        launchPractice(PracticeLaunch.SpecificWords(ids, state.selectedMode))
+                                        launchPractice(PracticeLaunch.SpecificWords(ids, wordModeFor(state.selectedMode)))
                                     },
                                 )
                             }

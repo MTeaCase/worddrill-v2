@@ -23,6 +23,10 @@ data class QuizItem(
     val phraseGroup: PhraseGroup? = null,
     val phraseAnswer: PhraseEntry? = null,
     val rareEntry: RareMeaningEntry? = null,
+    val phraseKey: String? = null,
+    val phraseKind: String? = null,
+    val collocation: CollocationEntry? = null,
+    val phraseStarred: Boolean = false,
 )
 
 object QuizEngine {
@@ -277,6 +281,8 @@ object QuizEngine {
             }
         }
 
+        PracticeMode.COLLOCATION,
+        PracticeMode.PHRASE_FLASHCARD,
         PracticeMode.PHRASE_DISTINCTION,
         PracticeMode.RARE_MEANING,
         -> makeItem(word, allWords, PracticeMode.EN_ZH, random, confusePool, varyDistractors)

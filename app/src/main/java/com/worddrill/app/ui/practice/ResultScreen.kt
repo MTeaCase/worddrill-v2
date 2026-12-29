@@ -52,6 +52,7 @@ fun ResultScreen(
     records: List<AnswerRecord>,
     newlyUnlocked: List<AchievementDef>,
     onRetryWrong: (LongArray) -> Unit,
+    onRetryWrongPhrases: (List<String>) -> Unit = {},
     onDone: () -> Unit,
 ) {
     val p = WordDrillThemeTokens.palette
@@ -59,8 +60,15 @@ fun ResultScreen(
     val correct = records.count { it.correct }
     val fast = records.count { QuizEngine.isFast(it.elapsedMs, it.correct) }
     val accuracy = if (total == 0) 0 else correct * 100 / total
-    val wrongRecords = records.filter { !it.correct }.distinctBy { it.wordId to it.answer }
-    val retryableWrongIds = wrongRecords.map { it.wordId }.filter { it > 0L }.distinct()
+    val wrongRecords = records
+        .filter { !it.correct }
+        .distinctBy { (it.phraseKey ?: it.wordId.toString()) to it.answer }
+    val retryableWrongPhraseKeys = wrongRecords.mapNotNull { it.phraseKey }.distinct()
+    val retryableWrongIds = wrongRecords
+        .filter { it.phraseKey == null && it.wordId > 0L }
+        .map { it.wordId }
+        .distinct()
+    val hasPhraseRecords = records.any { it.phraseKey != null }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -170,8 +178,16 @@ fun ResultScreen(
                 }
 
                 if (wrongRecords.isNotEmpty()) {
-                    item { SectionHeader(title = "本轮错题", caption = "${wrongRecords.size} 词") }
-                    items(wrongRecords, key = { "${it.wordId}_${it.answer}" }) { r ->
+                    item {
+                        SectionHeader(
+                            title = "本轮错题",
+                            caption = if (hasPhraseRecords) "${wrongRecords.size} 项" else "${wrongRecords.size} 词",
+                        )
+                    }
+                    items(
+                        wrongRecords,
+                        key = { "r_${it.phraseKey?.length ?: 0}:${it.phraseKey ?: it.wordId}:${it.answer}" },
+                    ) { r ->
                         GlassCard(cornerRadius = 18.dp) {
                             Column(
                                 modifier = Modifier.padding(16.dp),
@@ -202,9 +218,15 @@ fun ResultScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        if (retryableWrongIds.isNotEmpty()) {
+                        if (retryableWrongPhraseKeys.isNotEmpty() || retryableWrongIds.isNotEmpty()) {
                             OutlinedButton(
-                                onClick = { onRetryWrong(retryableWrongIds.toLongArray()) },
+                                onClick = {
+                                    if (retryableWrongPhraseKeys.isNotEmpty()) {
+                                        onRetryWrongPhrases(retryableWrongPhraseKeys)
+                                    } else {
+                                        onRetryWrong(retryableWrongIds.toLongArray())
+                                    }
+                                },
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(52.dp),

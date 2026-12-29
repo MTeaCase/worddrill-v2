@@ -68,9 +68,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -97,6 +100,7 @@ fun PracticeSessionScreen(
     vm: PracticeSessionViewModel,
     onBack: () -> Unit,
     onRetryWrong: (LongArray) -> Unit,
+    onRetryWrongPhrases: (List<String>) -> Unit = {},
 ) {
     val state by vm.uiState.collectAsStateWithLifecycle()
     val p = WordDrillThemeTokens.palette
@@ -109,17 +113,16 @@ fun PracticeSessionScreen(
         vm.consumeSnack()
     }
 
-    if (state.finished) {
-        ResultScreen(
-            records = state.records,
-            newlyUnlocked = state.newlyUnlocked,
-            onRetryWrong = { wrongIds -> onRetryWrong(wrongIds) },
-            onDone = onBack,
-        )
-        return
-    }
-
     Box(modifier = Modifier.fillMaxSize()) {
+        if (state.finished) {
+            ResultScreen(
+                records = state.records,
+                newlyUnlocked = state.newlyUnlocked,
+                onRetryWrong = { wrongIds -> onRetryWrong(wrongIds) },
+                onRetryWrongPhrases = { keys -> onRetryWrongPhrases(keys) },
+                onDone = onBack,
+            )
+        } else {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -145,6 +148,32 @@ fun PracticeSessionScreen(
                         color = p.textPrimary,
                         modifier = Modifier.weight(1f),
                     )
+                    if (state.currentItem?.mode == PracticeMode.PHRASE_FLASHCARD) {
+                        val dirBg by animateColorAsState(
+                            targetValue = if (state.phraseReverseMode) p.warmBg else p.brandSoft,
+                            animationSpec = tween(180),
+                            label = "phraseDirBg",
+                        )
+                        val dirFg by animateColorAsState(
+                            targetValue = if (state.phraseReverseMode) p.accent else p.brand,
+                            animationSpec = tween(180),
+                            label = "phraseDirFg",
+                        )
+                        Surface(
+                            onClick = vm::togglePhraseReverseMode,
+                            shape = RoundedCornerShape(50),
+                            color = dirBg,
+                            border = BorderStroke(1.dp, dirFg.copy(alpha = 0.25f)),
+                        ) {
+                            Text(
+                                text = if (state.phraseReverseMode) "中→英" else "英→中",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = dirFg,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
                     AnimatedVisibility(visible = state.canUndo) {
                         Box(contentAlignment = Alignment.TopEnd) {
                             FrostedCircleButton(
@@ -213,10 +242,12 @@ fun PracticeSessionScreen(
                             }
                         }
                     }
-                    state.currentItem?.takeIf { it.word.id > 0L }?.let { item ->
+                    state.currentItem?.takeIf { it.word.id > 0L || it.phraseKey != null }?.let { item ->
+                        val isStarred = if (item.phraseKey != null) item.phraseStarred else item.word.starred
+                        val starKey: Any = item.phraseKey ?: item.word.id
                         val starScale = remember { Animatable(1f) }
-                        LaunchedEffect(item.word.id, item.word.starred) {
-                            if (item.word.starred) {
+                        LaunchedEffect(starKey, isStarred) {
+                            if (isStarred) {
                                 starScale.snapTo(0.78f)
                                 starScale.animateTo(
                                     1f,
@@ -236,10 +267,10 @@ fun PracticeSessionScreen(
                             },
                         ) {
                             FrostedCircleButton(
-                                iconRes = if (item.word.starred) R.drawable.ic_star_filled else R.drawable.ic_star_outline,
+                                iconRes = if (isStarred) R.drawable.ic_star_filled else R.drawable.ic_star_outline,
                                 contentDescription = "星标",
                                 onClick = vm::toggleStar,
-                                tint = if (item.word.starred) p.star else p.textSecondary,
+                                tint = if (isStarred) p.star else p.textSecondary,
                             )
                         }
                     }
@@ -311,16 +342,26 @@ fun PracticeSessionScreen(
 
                     state.currentItem != null && state.currentItem!!.flashcard -> {
                         val item = state.currentItem!!
+                        val cardIndex = state.currentIndex
+                        val cardKey = item.phraseKey ?: item.word.id.toString()
                         FlashcardDeck(
                             item = item,
-                            currentIndex = state.currentIndex,
+                            currentIndex = cardIndex,
                             flipped = state.cardFlipped,
                             accent = state.accent,
                             onFlip = vm::flipFlashcard,
-                            onSwipeResult = vm::submitFlashcard,
+                            onSwipeResult = { remembered ->
+                                vm.submitFlashcard(
+                                    remembered = remembered,
+                                    expectedIndex = cardIndex,
+                                    expectedKey = cardKey,
+                                )
+                            },
                             onSpeak = vm::speakText,
                             onMarkKnown = vm::markKnownAndSkip,
                             onEditNote = { editingNoteWord = item.word },
+                            reverseMode = state.phraseReverseMode,
+                            cardRevision = state.cardRevision,
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -334,7 +375,7 @@ fun PracticeSessionScreen(
                                 (fadeIn(tween(190)) + slideInHorizontally(tween(210)) { it / 10 })
                                     .togetherWith(fadeOut(tween(110)))
                             },
-                            contentKey = { (idx, qItem) -> idx to qItem.word.id },
+                            contentKey = { (idx, qItem) -> idx to (qItem.phraseKey ?: qItem.word.id) },
                             label = "questionTransition",
                         ) { (_, item) ->
                         val ipa = item.word.phonetic(state.accent)
@@ -357,6 +398,20 @@ fun PracticeSessionScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         when (item.mode) {
+                                            PracticeMode.COLLOCATION -> {
+                                                PillBadge(
+                                                    text = "固定搭配",
+                                                    containerColor = p.brandSoft,
+                                                    contentColor = p.brand,
+                                                )
+                                                item.collocation?.category?.label?.let { catLabel ->
+                                                    PillBadge(
+                                                        text = catLabel,
+                                                        containerColor = p.surfaceVariant,
+                                                        contentColor = p.textSecondary,
+                                                    )
+                                                }
+                                            }
                                             PracticeMode.PHRASE_DISTINCTION -> {
                                                 PillBadge(
                                                     text = "词组辨析",
@@ -388,17 +443,65 @@ fun PracticeSessionScreen(
                                         }
                                     }
 
-                                    Text(
-                                        text = item.prompt,
-                                        fontSize = if (item.longPrompt) 18.sp else 30.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = p.textPrimary,
-                                        textAlign = TextAlign.Center,
-                                        lineHeight = if (item.longPrompt) 26.sp else 36.sp,
-                                        modifier = Modifier.clickable(enabled = item.mode.needsTts) {
-                                            vm.speakCurrent()
-                                        },
-                                    )
+                                    val collocation = item.collocation
+                                    if (item.mode == PracticeMode.COLLOCATION && collocation != null) {
+                                        Text(
+                                            text = collocation.exZh,
+                                            fontSize = 14.5.sp,
+                                            color = p.textSecondary,
+                                            textAlign = TextAlign.Center,
+                                            lineHeight = 21.sp,
+                                        )
+                                        val blankStyled = buildAnnotatedString {
+                                            val parts = collocation.exEn.split(QuizEngine.BLANK)
+                                            parts.forEachIndexed { idx, part ->
+                                                append(part)
+                                                if (idx < parts.lastIndex) {
+                                                    if (state.answered) {
+                                                        withStyle(
+                                                            SpanStyle(
+                                                                color = p.correct,
+                                                                fontWeight = FontWeight.ExtraBold,
+                                                                background = p.correctBg,
+                                                            ),
+                                                        ) {
+                                                            append(" ${collocation.blank} ")
+                                                        }
+                                                    } else {
+                                                        withStyle(
+                                                            SpanStyle(
+                                                                color = p.brand,
+                                                                fontWeight = FontWeight.ExtraBold,
+                                                                background = p.brandSoft,
+                                                            ),
+                                                        ) {
+                                                            append("  ____  ")
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        Text(
+                                            text = blankStyled,
+                                            fontSize = 19.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = p.textPrimary,
+                                            textAlign = TextAlign.Center,
+                                            lineHeight = 28.sp,
+                                        )
+                                    } else {
+                                        Text(
+                                            text = item.prompt,
+                                            fontSize = if (item.longPrompt) 18.sp else 30.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = p.textPrimary,
+                                            textAlign = TextAlign.Center,
+                                            lineHeight = if (item.longPrompt) 26.sp else 36.sp,
+                                            modifier = Modifier.clickable(enabled = item.mode.needsTts) {
+                                                vm.speakCurrent()
+                                            },
+                                        )
+                                    }
 
                                     if (!item.mode.needsTts && ipa.isNotBlank() && (!item.spell || state.answered)) {
                                         Text(
@@ -412,7 +515,10 @@ fun PracticeSessionScreen(
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        if (item.mode != PracticeMode.PHRASE_DISTINCTION || state.answered) {
+                                        if (
+                                            (item.mode != PracticeMode.PHRASE_DISTINCTION && item.mode != PracticeMode.COLLOCATION) ||
+                                            state.answered
+                                        ) {
                                             var speakPulseSeq by remember(item.word.id) { mutableIntStateOf(0) }
                                             val speakScale = remember { Animatable(1f) }
                                             LaunchedEffect(speakPulseSeq) {
@@ -461,7 +567,7 @@ fun PracticeSessionScreen(
                                             }
                                         }
                                         if (item.firstTime && !state.answered && item.word.id > 0L &&
-                                            item.mode != PracticeMode.PHRASE_DISTINCTION &&
+                                            !item.mode.isPhraseMode &&
                                             item.mode != PracticeMode.RARE_MEANING
                                         ) {
                                             Surface(
@@ -507,10 +613,15 @@ fun PracticeSessionScreen(
 
                             if (!item.spell) {
                                 val optionLetters = listOf("A", "B", "C", "D")
-                                item.options.forEachIndexed { idx, opt ->
+                                val useCompactGrid = item.mode == PracticeMode.COLLOCATION &&
+                                    item.options.size == 4 &&
+                                    item.options.all { it.length <= 16 }
+
+                                @Composable
+                                fun OptionCard(idx: Int, opt: String, modifier: Modifier) {
                                     val isCorrectOpt = idx == item.correctOption
                                     val isPicked = idx == state.selectedOption
-                                    val optionInteraction = remember(item.word.id, idx) { MutableInteractionSource() }
+                                    val optionInteraction = remember(item.phraseKey ?: item.word.id, idx) { MutableInteractionSource() }
                                     val bg by animateColorAsState(
                                         targetValue = when {
                                             !state.answered -> p.glassCard
@@ -546,8 +657,7 @@ fun PracticeSessionScreen(
                                         onClick = { vm.submitOption(idx) },
                                         enabled = !state.answered,
                                         interactionSource = optionInteraction,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
+                                        modifier = modifier
                                             .graphicsLayer {
                                                 if (state.answered && isPicked && !isCorrectOpt) {
                                                     translationX = wrongShakeX.value
@@ -557,7 +667,7 @@ fun PracticeSessionScreen(
                                                     scaleY = correctPopScale.value
                                                 }
                                             }
-                                            .then(if (!state.answered) Modifier.pressScale(optionInteraction, 0.985f) else Modifier),
+                                            .then(if (!state.answered) Modifier.pressScale(optionInteraction, 0.98f) else Modifier),
                                         shape = RoundedCornerShape(18.dp),
                                         color = bg,
                                         border = BorderStroke(if (state.answered && (isCorrectOpt || isPicked)) 1.5.dp else 1.dp, borderColor),
@@ -566,7 +676,7 @@ fun PracticeSessionScreen(
                                         Row(
                                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         ) {
                                             Box(
                                                 modifier = Modifier
@@ -585,7 +695,7 @@ fun PracticeSessionScreen(
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
                                                     text = opt,
-                                                    fontSize = 15.sp,
+                                                    fontSize = if (useCompactGrid) 16.sp else 15.sp,
                                                     fontWeight = if (state.answered && isCorrectOpt) FontWeight.SemiBold else FontWeight.Medium,
                                                     color = when {
                                                         state.answered && isCorrectOpt -> p.correct
@@ -608,10 +718,29 @@ fun PracticeSessionScreen(
                                                     ),
                                                     contentDescription = null,
                                                     tint = if (isCorrectOpt) p.correct else p.wrong,
-                                                    modifier = Modifier.size(20.dp),
+                                                    modifier = Modifier.size(18.dp),
                                                 )
                                             }
                                         }
+                                    }
+                                }
+
+                                if (useCompactGrid) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        item.options.withIndex().chunked(2).forEach { pair ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            ) {
+                                                pair.forEach { (idx, opt) ->
+                                                    OptionCard(idx, opt, Modifier.weight(1f))
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    item.options.forEachIndexed { idx, opt ->
+                                        OptionCard(idx, opt, Modifier.fillMaxWidth())
                                     }
                                 }
                             } else {
@@ -709,10 +838,10 @@ fun PracticeSessionScreen(
                                                 color = if (state.lastCorrect) p.correct else p.wrong,
                                                 modifier = Modifier.weight(1f),
                                             )
-                                            if (!state.lastCorrect && item.word.id > 0L) {
+                                            if (!state.lastCorrect && (item.word.id > 0L || item.phraseKey != null)) {
                                                 Spacer(Modifier.width(8.dp))
                                                 PillBadge(
-                                                    text = "已收录错题本",
+                                                    text = if (item.phraseKey != null) "已收录词组错题" else "已收录错题本",
                                                     containerColor = p.wrongBg,
                                                     contentColor = p.wrong,
                                                 )
@@ -731,6 +860,33 @@ fun PracticeSessionScreen(
                                             fontWeight = FontWeight.Medium,
                                             color = p.textPrimary,
                                         )
+                                        item.collocation?.tip?.takeIf { it.isNotBlank() }?.let { tip ->
+                                            Surface(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = p.warmBg.copy(alpha = 0.72f),
+                                                border = BorderStroke(1.dp, p.accent.copy(alpha = 0.25f)),
+                                                shadowElevation = 0.dp,
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                                ) {
+                                                    Text(
+                                                        text = "用法要点",
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = p.accent,
+                                                    )
+                                                    Text(
+                                                        text = tip,
+                                                        fontSize = 13.sp,
+                                                        color = p.textPrimary,
+                                                        lineHeight = 18.5.sp,
+                                                    )
+                                                }
+                                            }
+                                        }
                                         if (item.word.hasPhrase) {
                                             PillBadge(
                                                 text = "搭配：${item.word.phraseEn} ${item.word.phraseZh}",
@@ -805,7 +961,7 @@ fun PracticeSessionScreen(
                                     )
                                 }
 
-                                if (state.selfRatingEnabled) {
+                                if (state.selfRatingEnabled && item.phraseKey == null && item.word.id > 0L) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -873,6 +1029,7 @@ fun PracticeSessionScreen(
                     }
                 }
             }
+        }
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
