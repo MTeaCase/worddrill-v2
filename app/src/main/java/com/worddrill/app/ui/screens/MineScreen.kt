@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.worddrill.app.BuildConfig
@@ -65,9 +66,12 @@ import com.worddrill.app.domain.model.ColorSchemePreset
 import com.worddrill.app.domain.model.KnownBehavior
 import com.worddrill.app.domain.model.ThemeMode
 import com.worddrill.app.ui.MainUiState
+import com.worddrill.app.data.sync.SyncOutcome
 import com.worddrill.app.ui.components.AppBottomSheet
 import com.worddrill.app.ui.components.AppConfirmSheet
 import com.worddrill.app.ui.components.AppTextSheet
+import com.worddrill.app.ui.components.CloudSyncSheet
+import com.worddrill.app.ui.components.CloudSyncStatusCard
 import com.worddrill.app.ui.components.GlassCard
 import com.worddrill.app.ui.components.HeroGradientCard
 import com.worddrill.app.ui.components.PillBadge
@@ -123,6 +127,8 @@ fun MineScreen(
     var ttsPackLabel by remember { mutableStateOf(TtsPack.label(context, null)) }
     var backupCount by remember { mutableIntStateOf(0) }
     var showBackupManage by remember { mutableStateOf(false) }
+    var showCloudSyncSheet by remember { mutableStateOf(false) }
+    val cloudSyncState by container.cloudSyncManager.state.collectAsStateWithLifecycle()
     var showRestoreBackupConfirm by remember { mutableStateOf(false) }
     var showClearLogConfirm by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
@@ -191,6 +197,7 @@ fun MineScreen(
                 val text = TextFiles.read(context, uri)
                 container.backupRepository.importBackupJson(text)
             }.onSuccess { summary ->
+                container.cloudSyncManager.markDirtyAndSchedulePush()
                 onRefreshAll()
                 onNotice(summary)
             }.onFailure {
@@ -252,6 +259,23 @@ fun MineScreen(
                     )
                 }
             }
+        }
+
+        item {
+            CloudSyncStatusCard(
+                state = cloudSyncState,
+                onOpenSheet = { showCloudSyncSheet = true },
+                onQuickSync = {
+                    scope.launch {
+                        when (val outcome = container.cloudSyncManager.syncNow()) {
+                            is SyncOutcome.Success -> onNotice(outcome.message)
+                            is SyncOutcome.UpToDate -> onNotice("已是最新进度")
+                            is SyncOutcome.Skipped -> onNotice(outcome.reason)
+                            is SyncOutcome.Error -> onNotice(outcome.message)
+                        }
+                    }
+                },
+            )
         }
 
         item {
@@ -1047,6 +1071,7 @@ fun MineScreen(
                             ?: throw IllegalStateException("暂无可用自动备份")
                         container.backupRepository.replaceFromBackupJson(latest)
                     }.onSuccess { msg ->
+                        container.cloudSyncManager.markDirtyAndSchedulePush()
                         onRefreshAll()
                         onNotice(msg)
                     }.onFailure { err ->
@@ -1054,6 +1079,15 @@ fun MineScreen(
                     }
                 }
             },
+        )
+    }
+
+    if (showCloudSyncSheet) {
+        CloudSyncSheet(
+            state = cloudSyncState,
+            manager = container.cloudSyncManager,
+            onDismiss = { showCloudSyncSheet = false },
+            onNotice = onNotice,
         )
     }
 

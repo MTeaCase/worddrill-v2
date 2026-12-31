@@ -8,6 +8,9 @@ import com.worddrill.app.data.repo.PhraseProgressRepository
 import com.worddrill.app.data.repo.ReviewRepository
 import com.worddrill.app.data.repo.StatsRepository
 import com.worddrill.app.data.repo.WordBookRepository
+import com.worddrill.app.data.sync.CloudSyncManager
+import com.worddrill.app.data.sync.CloudSyncPrefs
+import com.worddrill.app.data.sync.HttpCloudSyncClient
 import com.worddrill.app.util.AutoBackup
 import com.worddrill.app.util.TtsManager
 import com.worddrill.app.widget.WordDrillWidgetProvider
@@ -35,19 +38,33 @@ class AppContainer(context: Context) {
     val wordDb: WordDb by lazy { WordDb(appContext) }
     val settingsStore: SettingsStore by lazy { SettingsStore(appContext) }
     val wordBookRepository: WordBookRepository by lazy {
-        WordBookRepository(appContext, wordDb, dispatchers)
+        WordBookRepository(appContext, wordDb, dispatchers) {
+            cloudSyncManager.markDirtyAndSchedulePush()
+        }
     }
     val phraseProgressRepository: PhraseProgressRepository by lazy {
         PhraseProgressRepository(wordDb, dispatchers)
     }
     val reviewRepository: ReviewRepository by lazy {
-        ReviewRepository(wordDb, dispatchers)
+        ReviewRepository(wordDb, dispatchers) {
+            cloudSyncManager.markDirtyAndSchedulePush()
+        }
     }
     val statsRepository: StatsRepository by lazy {
         StatsRepository(wordDb, dispatchers)
     }
     val backupRepository: BackupRepository by lazy {
-        BackupRepository(appContext, wordDb, wordBookRepository, reviewRepository, dispatchers)
+        BackupRepository(appContext, wordDb, wordBookRepository, reviewRepository, dispatchers, settingsStore)
+    }
+    val cloudSyncPrefs: CloudSyncPrefs by lazy { CloudSyncPrefs(appContext) }
+    val cloudSyncClient: HttpCloudSyncClient by lazy {
+        HttpCloudSyncClient(ioDispatcher = dispatchers.io)
+    }
+    val cloudSyncManager: CloudSyncManager by lazy {
+        CloudSyncManager(
+            appContext, settingsStore, backupRepository, cloudSyncPrefs,
+            cloudSyncClient, appScope, dispatchers,
+        )
     }
     val autoBackup: AutoBackup by lazy {
         AutoBackup(appContext, settingsStore, backupRepository, dispatchers)

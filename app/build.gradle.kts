@@ -12,8 +12,8 @@ android {
         applicationId = "com.worddrill.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 211
-        versionName = "2.0.0-rc7"
+        versionCode = 212
+        versionName = "2.0.0"
 
         // 2.0 独立更新清单（Gitee raw 优先，Cloudflare Pages 兜底），与 1.x 主清单完全隔离，发版前不改 1.x 清单
         buildConfigField(
@@ -33,6 +33,9 @@ android {
             "SMART_PARSE_URL",
             "\"https://api.zzlltt.xyz/api/smart-parse,https://worddrill-ai.netlify.app/api/smart-parse\"",
         )
+
+        // EdgeOne Makers 云同步正式服务地址
+        buildConfigField("String", "CLOUD_SYNC_URL", "\"https://wdsync.mteacase.dpdns.org\"")
     }
 
     // 与 1.x 系列共用同一把调试签名，保证可覆盖安装且数据无缝继承

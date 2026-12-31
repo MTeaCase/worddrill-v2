@@ -24,6 +24,7 @@ import java.util.Locale
 class ReviewRepository(
     private val dbHelper: WordDb,
     private val dispatchers: AppDispatchers,
+    private val onMutated: () -> Unit = {},
 ) {
 
     data class ReviewRowSnapshot(
@@ -580,6 +581,7 @@ class ReviewRepository(
 
     suspend fun removeMistake(wordId: Long) = withContext(dispatchers.dbWrite) {
         dbHelper.writableDatabase.delete("mistakes", "word_id = ?", arrayOf(wordId.toString()))
+        onMutated()
     }
 
     /** 撤销误删错题时恢复原错题记录（含错误次数、连对进度与最近错误时间）。 */
@@ -595,6 +597,7 @@ class ReviewRepository(
             "INSERT OR REPLACE INTO mistakes(word_id, mode, wrong, last_at, streak) VALUES(?,?,?,?,?)",
             arrayOf<Any>(wordId, mode, wrong.coerceAtLeast(1), lastAt, streak.coerceAtLeast(0)),
         )
+        onMutated()
     }
 
     suspend fun clearMistakes(bookId: Long? = null) = withContext(dispatchers.dbWrite) {
@@ -607,10 +610,12 @@ class ReviewRepository(
                 arrayOf<Any>(bookId),
             )
         }
+        onMutated()
     }
 
     suspend fun clearPracticeLog() = withContext(dispatchers.dbWrite) {
         dbHelper.writableDatabase.delete("practice_log", null, null)
+        onMutated()
     }
 
     companion object {

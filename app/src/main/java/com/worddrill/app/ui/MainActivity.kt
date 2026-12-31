@@ -58,8 +58,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -199,6 +201,20 @@ class MainActivity : ComponentActivity() {
         pendingWidgetAction = widgetActionSeq to action
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (!Build.FINGERPRINT.contains("robolectric", ignoreCase = true)) {
+            (application as WordDrillApp).container.cloudSyncManager.onForeground()
+        }
+    }
+
+    override fun onStop() {
+        if (!Build.FINGERPRINT.contains("robolectric", ignoreCase = true)) {
+            (application as WordDrillApp).container.cloudSyncManager.onBackground()
+        }
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         val result = ApkInstaller.onActivityResume(this)
@@ -301,6 +317,15 @@ private fun WordDrillShell(
                     updateInfo = info
                 }
             }
+        }
+    }
+
+    val remoteChangeSeq by container.cloudSyncManager.remoteChangeSeq.collectAsStateWithLifecycle()
+    var lastConsumedRemoteSeq by rememberSaveable { mutableIntStateOf(remoteChangeSeq) }
+    LaunchedEffect(remoteChangeSeq) {
+        if (remoteChangeSeq > lastConsumedRemoteSeq) {
+            lastConsumedRemoteSeq = remoteChangeSeq
+            vm.refreshAll()
         }
     }
 

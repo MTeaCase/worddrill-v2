@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import com.worddrill.app.data.db.WordDb
 import com.worddrill.app.data.db.WordRenames
+import com.worddrill.app.data.prefs.SettingsStore
 import com.worddrill.app.di.AppDispatchers
 import com.worddrill.app.domain.model.CsvFormat
 import com.worddrill.app.domain.model.MistakeSort
@@ -16,21 +17,45 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-class BackupRepository(
+class BackupRepository @JvmOverloads constructor(
     context: Context,
     private val dbHelper: WordDb,
     private val bookRepo: WordBookRepository,
     private val reviewRepo: ReviewRepository,
     private val dispatchers: AppDispatchers,
+    private val settingsStore: SettingsStore? = null,
 ) {
     private val appContext = context.applicationContext
 
-    suspend fun exportBackupJson(): String = withContext(dispatchers.io) {
+    suspend fun hasUserData(): Boolean = withContext(dispatchers.io) {
+        dbHelper.readableDatabase.rawQuery(
+            """
+            SELECT 1 WHERE EXISTS (SELECT 1 FROM books WHERE builtin = 0)
+                OR EXISTS (SELECT 1 FROM review)
+                OR EXISTS (SELECT 1 FROM mistakes)
+                OR EXISTS (SELECT 1 FROM daily)
+                OR EXISTS (SELECT 1 FROM practice_log)
+                OR EXISTS (SELECT 1 FROM phrase_progress)
+                OR EXISTS (SELECT 1 FROM achievements)
+                OR EXISTS (SELECT 1 FROM words WHERE starred = 1 OR known = 1 OR blocked = 1 OR note <> '')
+            """.trimIndent(),
+            null,
+        ).use { it.moveToFirst() }
+    }
+
+    @JvmOverloads
+    suspend fun exportBackupJson(includeSettings: Boolean = true): String = withContext(dispatchers.io) {
         val db = dbHelper.readableDatabase
         val root = JSONObject()
         root.put("format", BACKUP_FORMAT)
-        root.put("version", 2)
+        root.put("version", 3)
         root.put("exportedAt", System.currentTimeMillis())
+        if (includeSettings && settingsStore != null) {
+            synchronized(settingsStore) {
+                root.put("settingsUpdatedAt", settingsStore.snapshot().settingsUpdatedAt)
+                root.put("settings", settingsStore.exportSyncableSettingsJson())
+            }
+        }
 
         val bookArray = JSONArray()
         for (book in bookRepo.booksSync().filter { !it.builtin }) {
@@ -196,32 +221,24 @@ class BackupRepository(
         root.toString()
     }
 
-    suspend fun importBackupJson(text: String): String = withContext(dispatchers.dbWrite) {
-        importBackupJsonSync(dbHelper.writableDatabase, text, isReplace = false)
-    }
-
-    suspend fun replaceFromBackupJson(text: String): String = withContext(dispatchers.dbWrite) {
-        val db = dbHelper.writableDatabase
-        db.beginTransaction()
-        try {
-            db.execSQL("DELETE FROM practice_event")
-            db.execSQL("DELETE FROM practice_log")
-            db.execSQL("DELETE FROM mistakes")
-            db.execSQL("DELETE FROM review")
-            db.execSQL("DELETE FROM daily")
-            db.execSQL("DELETE FROM phrase_progress")
-            db.execSQL("DELETE FROM achievements")
-            db.execSQL("UPDATE words SET starred = 0, blocked = 0, known = 0, note = ''")
-            db.execSQL("DELETE FROM books WHERE builtin = 0")
-            val summary = importBackupJsonSync(db, text, isReplace = true)
-            db.setTransactionSuccessful()
-            summary
-        } finally {
-            db.endTransaction()
+    @JvmOverloads
+    suspend fun importBackupJson(text: String, applySettings: Boolean = true): String =
+        withContext(dispatchers.dbWrite) {
+            importBackupJsonSync(dbHelper.writableDatabase, text, isReplace = false, applySettings = applySettings)
         }
-    }
 
-    private fun importBackupJsonSync(db: SQLiteDatabase, text: String, isReplace: Boolean): String {
+    @JvmOverloads
+    suspend fun replaceFromBackupJson(text: String, applySettings: Boolean = true): String =
+        withContext(dispatchers.dbWrite) {
+            importBackupJsonSync(dbHelper.writableDatabase, text, isReplace = true, applySettings = applySettings)
+        }
+
+    private fun importBackupJsonSync(
+        db: SQLiteDatabase,
+        text: String,
+        isReplace: Boolean,
+        applySettings: Boolean,
+    ): String {
         val root = JSONObject(text)
         require(root.optString("format") == BACKUP_FORMAT) { "不是 WordDrill 的备份文件" }
 
@@ -238,6 +255,17 @@ class BackupRepository(
 
         db.beginTransaction()
         try {
+            if (isReplace) {
+                db.execSQL("DELETE FROM practice_event")
+                db.execSQL("DELETE FROM practice_log")
+                db.execSQL("DELETE FROM mistakes")
+                db.execSQL("DELETE FROM review")
+                db.execSQL("DELETE FROM daily")
+                db.execSQL("DELETE FROM phrase_progress")
+                db.execSQL("DELETE FROM achievements")
+                db.execSQL("UPDATE words SET starred = 0, blocked = 0, known = 0, note = ''")
+                db.execSQL("DELETE FROM books WHERE builtin = 0")
+            }
             val existingBooks = bookRepo.booksSync().associateBy { it.name.trim() }.toMutableMap()
             val bookArray = root.optJSONArray("books") ?: JSONArray()
             for (i in 0 until bookArray.length()) {
@@ -355,26 +383,32 @@ class BackupRepository(
                 if (key.isEmpty()) continue
                 val wrong = m.optInt("wrong", 1)
                 val mode = m.optString("mode", PracticeMode.EN_ZH.name)
-                val lastAt = m.optLong("lastAt", System.currentTimeMillis())
+                val hasLastAt = m.has("lastAt") && !m.isNull("lastAt")
+                val incomingLastAt = if (hasLastAt) m.optLong("lastAt", 0L) else 0L
                 val streak = m.optInt("streak", 0)
                 val ids = findWordIds(db, key)
                 for (id in ids) {
-                    val current = db.rawQuery(
-                        "SELECT wrong, last_at, streak FROM mistakes WHERE word_id = ?",
+                    var mergedWrong = wrong
+                    var mergedLastAt = if (hasLastAt) incomingLastAt else System.currentTimeMillis()
+                    var mergedMode = mode
+                    var mergedStreak = streak
+                    db.rawQuery(
+                        "SELECT wrong, last_at, streak, mode FROM mistakes WHERE word_id = ?",
                         arrayOf(id.toString()),
-                    ).use {
-                        if (it.moveToFirst()) Triple(it.getInt(0), it.getLong(1), it.getInt(2))
-                        else Triple(0, 0L, 0)
+                    ).use { c ->
+                        if (c.moveToFirst()) {
+                            mergedWrong = maxOf(c.getInt(0), wrong)
+                            val existingLastAt = c.getLong(1)
+                            if (existingLastAt >= incomingLastAt) {
+                                mergedLastAt = existingLastAt
+                                mergedStreak = c.getInt(2)
+                                mergedMode = c.getString(3)
+                            }
+                        }
                     }
                     db.execSQL(
                         "INSERT OR REPLACE INTO mistakes(word_id, mode, wrong, last_at, streak) VALUES(?,?,?,?,?)",
-                        arrayOf<Any>(
-                            id,
-                            mode,
-                            maxOf(current.first, wrong),
-                            maxOf(current.second, lastAt),
-                            maxOf(current.third, streak),
-                        ),
+                        arrayOf<Any>(id, mergedMode, mergedWrong, mergedLastAt, mergedStreak),
                     )
                     mergedMistakes++
                 }
@@ -429,18 +463,23 @@ class BackupRepository(
                 val r = review.getJSONObject(i)
                 val key = WordRenames.canonical(appContext, r.optString("w"))
                 if (key.isEmpty()) continue
+                val hasLastAt = r.has("lastAt") && !r.isNull("lastAt")
+                val compareLastAt = if (hasLastAt) r.optLong("lastAt", 0L) else 0L
+                val storedLastAt = if (hasLastAt) compareLastAt else System.currentTimeMillis()
                 for (id in findWordIds(db, key)) {
-                    val has = db.rawQuery("SELECT 1 FROM review WHERE word_id = ?", arrayOf(id.toString()))
-                        .use { it.moveToFirst() }
-                    if (has) continue
+                    val existingLastAt = db.rawQuery(
+                        "SELECT last_at FROM review WHERE word_id = ?",
+                        arrayOf(id.toString()),
+                    ).use { if (it.moveToFirst()) it.getLong(0) else null }
+                    if (existingLastAt != null && compareLastAt <= existingLastAt) continue
                     val ease = r.optDouble("ease", 2.5).takeIf { !it.isNaN() && it > 0.0 } ?: 2.5
                     db.execSQL(
-                        "INSERT INTO review(word_id, level, due_at, last_at, lapses, ease) VALUES(?,?,?,?,?,?)",
+                        "INSERT OR REPLACE INTO review(word_id, level, due_at, last_at, lapses, ease) VALUES(?,?,?,?,?,?)",
                         arrayOf<Any>(
                             id,
                             r.optInt("level", 0),
                             r.optLong("dueAt", System.currentTimeMillis()),
-                            r.optLong("lastAt", System.currentTimeMillis()),
+                            storedLastAt,
                             r.optInt("lapses", 0),
                             ease,
                         ),
@@ -532,6 +571,12 @@ class BackupRepository(
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
+        }
+
+        if (applySettings && settingsStore != null && root.has("settings")) {
+            root.optJSONObject("settings")?.let { settings ->
+                settingsStore.applySyncableSettingsJson(settings, root.optLong("settingsUpdatedAt", 0L), force = isReplace)
+            }
         }
 
         val action = if (isReplace) "恢复完成" else "导入完成"

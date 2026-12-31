@@ -13,6 +13,8 @@ import com.worddrill.app.domain.model.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
 
 @Immutable
 data class SettingsSnapshot(
@@ -43,6 +45,7 @@ data class SettingsSnapshot(
     val practiceOrder: PracticeOrder = PracticeOrder.SHUFFLE,
     val featuredModes: List<PracticeMode> = SettingsStore.DEFAULT_FEATURED_MODES,
     val keepMistakesPermanently: Boolean = false,
+    val settingsUpdatedAt: Long = 0L,
 )
 
 class SettingsStore(context: Context) {
@@ -56,7 +59,7 @@ class SettingsStore(context: Context) {
     fun snapshot(): SettingsSnapshot = _state.value
 
     fun setDailyGoal(goal: Int) {
-        update { putInt(KEY_GOAL, goal.coerceIn(MIN_GOAL, MAX_GOAL)) }
+        updateSyncable { putInt(KEY_GOAL, goal.coerceIn(MIN_GOAL, MAX_GOAL)) }
     }
 
     fun setTtsEnabled(enabled: Boolean) {
@@ -93,7 +96,7 @@ class SettingsStore(context: Context) {
     }
 
     fun setAccent(accent: Accent) {
-        update { putString(KEY_ACCENT, accent.name) }
+        updateSyncable { putString(KEY_ACCENT, accent.name) }
     }
 
     fun setSpeechRate(rate: Float) {
@@ -102,11 +105,11 @@ class SettingsStore(context: Context) {
     }
 
     fun setSelfRatingEnabled(enabled: Boolean) {
-        update { putBoolean(KEY_SELF_RATE, enabled) }
+        updateSyncable { putBoolean(KEY_SELF_RATE, enabled) }
     }
 
     fun setQuotas(newQuota: Int, reviewQuota: Int, mistakeQuota: Int) {
-        update {
+        updateSyncable {
             putInt(KEY_NEW_QUOTA, newQuota.coerceIn(MIN_QUOTA, MAX_QUOTA))
             putInt(KEY_REVIEW_QUOTA, reviewQuota.coerceIn(MIN_QUOTA, MAX_QUOTA))
             putInt(KEY_MISTAKE_QUOTA, mistakeQuota.coerceIn(MIN_QUOTA, MAX_QUOTA))
@@ -114,26 +117,26 @@ class SettingsStore(context: Context) {
     }
 
     fun setExam(name: String, dateMillis: Long) {
-        update {
+        updateSyncable {
             putString(KEY_EXAM_NAME, name.trim())
             putLong(KEY_EXAM_DATE, dateMillis)
         }
     }
 
     fun setVaryDistractors(enabled: Boolean) {
-        update { putBoolean(KEY_VARY, enabled) }
+        updateSyncable { putBoolean(KEY_VARY, enabled) }
     }
 
     fun setRevealOptionMeanings(enabled: Boolean) {
-        update { putBoolean(KEY_REVEAL, enabled) }
+        updateSyncable { putBoolean(KEY_REVEAL, enabled) }
     }
 
     fun setThemeMode(mode: ThemeMode) {
-        update { putString(KEY_THEME, mode.name) }
+        updateSyncable { putString(KEY_THEME, mode.name) }
     }
 
     fun setColorPalette(preset: ColorSchemePreset) {
-        update { putString(KEY_COLOR_PALETTE, preset.name) }
+        updateSyncable { putString(KEY_COLOR_PALETTE, preset.name) }
     }
 
     fun setAutoBackupEnabled(enabled: Boolean) {
@@ -149,22 +152,119 @@ class SettingsStore(context: Context) {
     }
 
     fun setKnownBehavior(behavior: KnownBehavior) {
-        update { putString(KEY_KNOWN_BEHAVIOR, behavior.name) }
+        updateSyncable { putString(KEY_KNOWN_BEHAVIOR, behavior.name) }
     }
 
     fun setPracticeOrder(order: PracticeOrder) {
-        update { putString(KEY_PRACTICE_ORDER, order.name) }
+        updateSyncable { putString(KEY_PRACTICE_ORDER, order.name) }
     }
 
     fun setFeaturedModes(modes: List<PracticeMode>) {
         val clean = modes.distinct().ifEmpty { DEFAULT_FEATURED_MODES }
-        update { putString(KEY_FEATURED_MODES, clean.joinToString(",") { it.name }) }
+        updateSyncable { putString(KEY_FEATURED_MODES, clean.joinToString(",") { it.name }) }
     }
 
     fun setKeepMistakesPermanently(enabled: Boolean) {
-        update { putBoolean(KEY_KEEP_MISTAKES_PERMANENTLY, enabled) }
+        updateSyncable { putBoolean(KEY_KEEP_MISTAKES_PERMANENTLY, enabled) }
     }
 
+    fun exportSyncableSettingsJson(): JSONObject {
+        val settings = snapshot()
+        return JSONObject().apply {
+            put("dailyGoal", settings.dailyGoal)
+            put("newQuota", settings.newQuota)
+            put("reviewQuota", settings.reviewQuota)
+            put("mistakeQuota", settings.mistakeQuota)
+            put("examName", settings.examName)
+            put("examDate", settings.examDate)
+            put("accent", settings.accent.name)
+            put("selfRatingEnabled", settings.selfRatingEnabled)
+            put("varyDistractors", settings.varyDistractors)
+            put("revealOptionMeanings", settings.revealOptionMeanings)
+            put("themeMode", settings.themeMode.name)
+            put("colorPalette", settings.colorPalette.name)
+            put("knownBehavior", settings.knownBehavior.name)
+            put("practiceOrder", settings.practiceOrder.name)
+            put("featuredModes", JSONArray(settings.featuredModes.map { it.name }))
+            put("keepMistakesPermanently", settings.keepMistakesPermanently)
+        }
+    }
+
+    @Synchronized
+    fun applySyncableSettingsJson(obj: JSONObject, updatedAt: Long, force: Boolean = false): Boolean {
+        val localUpdatedAt = snapshot().settingsUpdatedAt
+        if (!force && updatedAt > 0L && updatedAt <= localUpdatedAt) return false
+        if (!force && updatedAt <= 0L && localUpdatedAt > 0L) return false
+
+        fun number(key: String) = (obj.opt(key) as? Number)?.toString()?.toLongOrNull()
+        fun quota(key: String) = number(key)?.coerceIn(MIN_QUOTA.toLong(), MAX_QUOTA.toLong())?.toInt()
+
+        val dailyGoal = number("dailyGoal")?.coerceIn(MIN_GOAL.toLong(), MAX_GOAL.toLong())?.toInt()
+        val newQuota = quota("newQuota")
+        val reviewQuota = quota("reviewQuota")
+        val mistakeQuota = quota("mistakeQuota")
+        val examName = (obj.opt("examName") as? String)?.trim()
+        val examDate = number("examDate")
+        val accent = Accent.entries.find { it.name == obj.opt("accent") }
+        val selfRatingEnabled = obj.opt("selfRatingEnabled") as? Boolean
+        val varyDistractors = obj.opt("varyDistractors") as? Boolean
+        val revealOptionMeanings = obj.opt("revealOptionMeanings") as? Boolean
+        val themeMode = ThemeMode.entries.find { it.name == obj.opt("themeMode") }
+        val colorPalette = ColorSchemePreset.entries.find { it.name == obj.opt("colorPalette") }
+        val knownBehavior = KnownBehavior.entries.find { it.name == obj.opt("knownBehavior") }
+        val practiceOrder = PracticeOrder.entries.find { it.name == obj.opt("practiceOrder") }
+        val featuredModes = obj.optJSONArray("featuredModes")?.let { array ->
+            (0 until array.length()).mapNotNull { i ->
+                PracticeMode.entries.find { it.name == array.opt(i) }
+            }.distinct().takeIf { it.isNotEmpty() }
+        }
+        val keepMistakesPermanently = obj.opt("keepMistakesPermanently") as? Boolean
+
+        val hasAnyValid = dailyGoal != null || newQuota != null || reviewQuota != null ||
+            mistakeQuota != null || examName != null || examDate != null || accent != null ||
+            selfRatingEnabled != null || varyDistractors != null || revealOptionMeanings != null ||
+            themeMode != null || colorPalette != null || knownBehavior != null ||
+            practiceOrder != null || featuredModes != null || keepMistakesPermanently != null
+        if (!hasAnyValid) return false
+
+        update {
+            dailyGoal?.let { putInt(KEY_GOAL, it) }
+            newQuota?.let { putInt(KEY_NEW_QUOTA, it) }
+            reviewQuota?.let { putInt(KEY_REVIEW_QUOTA, it) }
+            mistakeQuota?.let { putInt(KEY_MISTAKE_QUOTA, it) }
+            examName?.let { putString(KEY_EXAM_NAME, it) }
+            examDate?.let { putLong(KEY_EXAM_DATE, it) }
+            accent?.let { putString(KEY_ACCENT, it.name) }
+            selfRatingEnabled?.let { putBoolean(KEY_SELF_RATE, it) }
+            varyDistractors?.let { putBoolean(KEY_VARY, it) }
+            revealOptionMeanings?.let { putBoolean(KEY_REVEAL, it) }
+            themeMode?.let { putString(KEY_THEME, it.name) }
+            colorPalette?.let { putString(KEY_COLOR_PALETTE, it.name) }
+            knownBehavior?.let { putString(KEY_KNOWN_BEHAVIOR, it.name) }
+            practiceOrder?.let { putString(KEY_PRACTICE_ORDER, it.name) }
+            featuredModes?.let { putString(KEY_FEATURED_MODES, it.joinToString(",") { m -> m.name }) }
+            keepMistakesPermanently?.let { putBoolean(KEY_KEEP_MISTAKES_PERMANENTLY, it) }
+            putLong(KEY_SYNC_SETTINGS_UPDATED_AT, if (updatedAt > 0L) updatedAt else nextMonotonicTimestamp(localUpdatedAt))
+        }
+        return true
+    }
+
+    private fun nextMonotonicTimestamp(previous: Long): Long {
+        val now = System.currentTimeMillis()
+        if (now > previous) return now
+        return if (previous < Long.MAX_VALUE) previous + 1L else Long.MAX_VALUE
+    }
+
+    @Synchronized
+    private fun updateSyncable(block: SharedPreferences.Editor.() -> Unit) {
+        val nextAt = nextMonotonicTimestamp(snapshot().settingsUpdatedAt)
+        update {
+            block()
+            putLong(KEY_SYNC_SETTINGS_UPDATED_AT, nextAt)
+        }
+    }
+
+    @Synchronized
     private fun update(block: SharedPreferences.Editor.() -> Unit) {
         prefs.edit().apply(block).apply()
         _state.value = readSnapshot()
@@ -228,11 +328,13 @@ class SettingsStore(context: Context) {
             practiceOrder = practiceOrder,
             featuredModes = featuredModes,
             keepMistakesPermanently = prefs.getBoolean(KEY_KEEP_MISTAKES_PERMANENTLY, false),
+            settingsUpdatedAt = prefs.getLong(KEY_SYNC_SETTINGS_UPDATED_AT, 0L),
         )
     }
 
     companion object {
         const val PREFS = "worddrill_settings"
+        private const val KEY_SYNC_SETTINGS_UPDATED_AT = "sync_settings_updated_at"
         private const val KEY_GOAL = "daily_goal"
         private const val KEY_TTS = "tts_enabled"
         private const val KEY_OFFLINE_TTS = "tts_offline"

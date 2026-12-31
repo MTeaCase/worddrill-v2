@@ -29,6 +29,7 @@ class WordBookRepository(
     context: Context,
     private val dbHelper: WordDb,
     private val dispatchers: AppDispatchers,
+    private val onMutated: () -> Unit = {},
 ) {
     private val appContext = context.applicationContext
 
@@ -66,7 +67,9 @@ class WordBookRepository(
             put("builtin", 0)
             put("created_at", System.currentTimeMillis())
         }
-        dbHelper.writableDatabase.insertOrThrow("books", null, cv)
+        val id = dbHelper.writableDatabase.insertOrThrow("books", null, cv)
+        onMutated()
+        id
     }
 
     suspend fun deleteBook(bookId: Long) = withContext(dispatchers.dbWrite) {
@@ -76,6 +79,7 @@ class WordBookRepository(
         }
         if (!builtin) {
             db.delete("books", "_id = ?", arrayOf(bookId.toString()))
+            onMutated()
         }
     }
 
@@ -376,6 +380,7 @@ class WordBookRepository(
     suspend fun setStar(wordId: Long, starred: Boolean) = withContext(dispatchers.dbWrite) {
         val cv = ContentValues().apply { put("starred", if (starred) 1 else 0) }
         dbHelper.writableDatabase.update("words", cv, "_id = ?", arrayOf(wordId.toString()))
+        onMutated()
     }
 
     suspend fun setExample(wordId: Long, en: String, zh: String) = withContext(dispatchers.dbWrite) {
@@ -386,6 +391,7 @@ class WordBookRepository(
             "_id = ?",
             arrayOf(wordId.toString()),
         )
+        onMutated()
     }
 
     suspend fun setNote(wordId: Long, note: String) = withContext(dispatchers.dbWrite) {
@@ -395,11 +401,13 @@ class WordBookRepository(
             "_id = ?",
             arrayOf(wordId.toString()),
         )
+        onMutated()
     }
 
     suspend fun setBlocked(wordId: Long, blocked: Boolean) = withContext(dispatchers.dbWrite) {
         val cv = ContentValues().apply { put("blocked", if (blocked) 1 else 0) }
         dbHelper.writableDatabase.update("words", cv, "_id = ?", arrayOf(wordId.toString()))
+        onMutated()
     }
 
     suspend fun unblockAll(bookId: Long) = withContext(dispatchers.dbWrite) {
@@ -407,6 +415,7 @@ class WordBookRepository(
             "UPDATE words SET blocked = 0 WHERE book_id = ? AND blocked = 1",
             arrayOf<Any>(bookId),
         )
+        onMutated()
     }
 
     suspend fun setKnown(wordId: Long, known: Boolean) = withContext(dispatchers.dbWrite) {
@@ -425,6 +434,7 @@ class WordBookRepository(
         } finally {
             db.endTransaction()
         }
+        onMutated()
     }
 
     suspend fun importEntries(
@@ -507,6 +517,7 @@ class WordBookRepository(
                 }
             }
             db.setTransactionSuccessful()
+            if (added > 0 || bookId == null) onMutated()
             ImportResult(targetId, added, skipped)
         } finally {
             db.endTransaction()

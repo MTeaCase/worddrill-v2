@@ -125,6 +125,7 @@ class PracticeSessionViewModel(
     private val dispatchers: AppDispatchers,
     private val persistenceScope: CoroutineScope,
     private val onRefreshWidgets: () -> Unit = {},
+    private val onSessionMutated: () -> Unit = {},
 ) : ViewModel() {
 
     private data class FlashcardUndoEntry(
@@ -875,6 +876,7 @@ class PracticeSessionViewModel(
             ensureActive()
             if (generation != sessionGeneration) return@launch
             onRefreshWidgets()
+            onSessionMutated()
             _uiState.update {
                 it.copy(
                     preparingNext = false,
@@ -884,6 +886,25 @@ class PracticeSessionViewModel(
                 )
             }
         }
+    }
+
+    override fun onCleared() {
+        val pending = pendingAnswerJobs.toList()
+        val hadAnswers = records.isNotEmpty() && !_uiState.value.finished
+        if (hadAnswers) {
+            persistenceScope.launch {
+                pending.forEach { job ->
+                    try {
+                        job.join()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                    }
+                }
+                onSessionMutated()
+            }
+        }
+        super.onCleared()
     }
 
     fun consumeSnack() {
@@ -904,6 +925,7 @@ class PracticeSessionViewModel(
                 dispatchers = container.dispatchers,
                 persistenceScope = container.appScope,
                 onRefreshWidgets = container::refreshWidgets,
+                onSessionMutated = container.cloudSyncManager::markDirtyAndSchedulePush,
             ) as T
         }
     }
