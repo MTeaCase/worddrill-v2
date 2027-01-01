@@ -1,10 +1,19 @@
 package com.worddrill.app.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -25,13 +34,16 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,12 +51,21 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import com.worddrill.app.domain.next.AppMode
 import com.worddrill.app.ui.theme.WordDrillDimens
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
@@ -55,6 +76,320 @@ private val NextHeroEnd = Color(0xFF0D354A)
 private val NextAccentCyan = Color(0xFF38BDF8)
 private val NextAccentGlow = Color(0x3338BDF8)
 private val NextAccentVioletGlow = Color(0x286366F1)
+
+/**
+ * 「我的」标题右侧的下拉模式切换器（类似 ChatGPT ↔ Codex 的文字 + 箭头下拉风格），
+ * 点击后弹出自绘 WordDrill 玻璃质感下拉面板，顶部附带双模式说明，下方为双模式详情选项。
+ */
+@Composable
+fun AppModeDropdownTrigger(
+    currentMode: AppMode,
+    onSelectMode: (AppMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val p = WordDrillThemeTokens.palette
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val isNext = currentMode == AppMode.NEXT
+    var expanded by remember { mutableStateOf(false) }
+    val interaction = remember { MutableInteractionSource() }
+
+    val triggerBg by animateColorAsState(
+        targetValue = if (isNext) NextHeroMid else p.glassCard,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "modeDropdownBg",
+    )
+    val triggerBorder by animateColorAsState(
+        targetValue = when {
+            expanded && isNext -> NextAccentCyan.copy(alpha = 0.78f)
+            expanded -> p.brand.copy(alpha = 0.55f)
+            isNext -> NextAccentCyan.copy(alpha = 0.45f)
+            else -> p.glassStroke
+        },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "modeDropdownBorder",
+    )
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium),
+        label = "modeDropdownArrow",
+    )
+
+    Box(modifier = modifier) {
+        Surface(
+            modifier = Modifier.pressScale(interaction, 0.95f),
+            shape = RoundedCornerShape(999.dp),
+            color = triggerBg,
+            border = BorderStroke(1.dp, triggerBorder),
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                expanded = !expanded
+            },
+            interactionSource = interaction,
+        ) {
+            Row(
+                modifier = Modifier.padding(start = 11.dp, end = 9.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(if (isNext) NextAccentCyan else p.brand),
+                )
+                Text(
+                    text = if (isNext) "Next 模式" else "标准模式",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isNext) NextAccentCyan else p.textPrimary,
+                )
+                Canvas(
+                    modifier = Modifier
+                        .size(13.dp)
+                        .graphicsLayer { rotationZ = arrowRotation },
+                ) {
+                    val strokeColor = if (isNext) NextAccentCyan.copy(alpha = 0.9f) else p.textSecondary
+                    val path = Path().apply {
+                        moveTo(size.width * 0.22f, size.height * 0.36f)
+                        lineTo(size.width * 0.50f, size.height * 0.66f)
+                        lineTo(size.width * 0.78f, size.height * 0.36f)
+                    }
+                    drawPath(
+                        path = path,
+                        color = strokeColor,
+                        style = Stroke(
+                            width = 1.8.dp.toPx(),
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round,
+                        ),
+                    )
+                }
+            }
+        }
+
+        if (expanded) {
+            val yOffsetPx = with(density) { 42.dp.roundToPx() }
+            val xOffsetPx = with(density) { (-56).dp.roundToPx() }
+            Popup(
+                alignment = Alignment.TopStart,
+                offset = IntOffset(xOffsetPx, yOffsetPx),
+                onDismissRequest = { expanded = false },
+                properties = PopupProperties(focusable = true),
+            ) {
+                val visibleState = remember { MutableTransitionState(false).apply { targetState = true } }
+                AnimatedVisibility(
+                    visibleState = visibleState,
+                    enter = fadeIn(tween(150)) + expandVertically(
+                        expandFrom = Alignment.Top,
+                        animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMedium),
+                    ),
+                    exit = fadeOut(tween(100)) + shrinkVertically(shrinkTowards = Alignment.Top),
+                ) {
+                    Surface(
+                        modifier = Modifier
+                            .widthIn(min = 286.dp, max = 332.dp)
+                            .padding(top = 4.dp),
+                        shape = RoundedCornerShape(22.dp),
+                        color = p.surface,
+                        border = BorderStroke(1.dp, p.glassStroke),
+                        shadowElevation = 16.dp,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .padding(14.dp)
+                                .selectableGroup(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            // 顶部模式解析说明
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(p.surfaceVariant.copy(alpha = 0.75f))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = "切换学习模式",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = p.textPrimary,
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = p.brandContainer,
+                                    ) {
+                                        Text(
+                                            text = "数据独立 · 云同步互通",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = p.brand,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "两种模式的词库、掌握进度与错题记录彼此隔离，随时切换互不覆盖，且都会随云同步自动备份。",
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 16.5.sp,
+                                    color = p.textSecondary,
+                                )
+                            }
+
+                            ModeDropdownOptionCard(
+                                title = "标准模式",
+                                badge = "STANDARD",
+                                badgeBg = p.brandContainer,
+                                badgeColor = p.brand,
+                                description = "经典中文释义 · 含高中 3500、四级、固定搭配与自建词表，支持闪卡快刷、拼写听写、易混词辨析与艾宾浩斯复习。",
+                                selected = !isNext,
+                                accentColor = p.brand,
+                                selectedBg = p.brandContainer.copy(alpha = 0.42f),
+                                onClick = {
+                                    if (currentMode != AppMode.STANDARD) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSelectMode(AppMode.STANDARD)
+                                    }
+                                    expanded = false
+                                },
+                            )
+
+                            ModeDropdownOptionCard(
+                                title = "Next 模式",
+                                badge = "NEXT",
+                                badgeBg = NextHeroMid,
+                                badgeColor = NextAccentCyan,
+                                description = "英文原版释义 · 内置高中 3500（5,186 义项）与四级（6,142 义项），按义项追踪 0–7 级熟练度，支持点词联动查词、英文闪卡与释义四选一。",
+                                selected = isNext,
+                                accentColor = NextAccentCyan,
+                                selectedBg = NextHeroMid.copy(alpha = 0.14f),
+                                onClick = {
+                                    if (currentMode != AppMode.NEXT) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSelectMode(AppMode.NEXT)
+                                    }
+                                    expanded = false
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModeDropdownOptionCard(
+    title: String,
+    badge: String,
+    badgeBg: Color,
+    badgeColor: Color,
+    description: String,
+    selected: Boolean,
+    accentColor: Color,
+    selectedBg: Color,
+    onClick: () -> Unit,
+) {
+    val p = WordDrillThemeTokens.palette
+    val border by animateColorAsState(
+        targetValue = if (selected) accentColor else p.divider,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "modeOptionBorder",
+    )
+    val bg by animateColorAsState(
+        targetValue = if (selected) selectedBg else p.surfaceVariant.copy(alpha = 0.42f),
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "modeOptionBg",
+    )
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                onClick = onClick,
+            ),
+        shape = RoundedCornerShape(16.dp),
+        color = bg,
+        border = BorderStroke(if (selected) 1.5.dp else 1.dp, border),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 13.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Text(
+                        text = title,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.textPrimary,
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = badgeBg,
+                    ) {
+                        Text(
+                            text = badge,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.6.sp,
+                            color = badgeColor,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+                if (selected) {
+                    Box(
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(accentColor),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Canvas(modifier = Modifier.size(11.dp)) {
+                            val check = Path().apply {
+                                moveTo(size.width * 0.16f, size.height * 0.52f)
+                                lineTo(size.width * 0.42f, size.height * 0.78f)
+                                lineTo(size.width * 0.86f, size.height * 0.24f)
+                            }
+                            drawPath(
+                                path = check,
+                                color = Color.White,
+                                style = Stroke(
+                                    width = 1.9.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+            Text(
+                text = description,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                color = p.textSecondary,
+            )
+        }
+    }
+}
 
 /**
  * 「我的」页最上方的双态模式切换卡（标准 / Next），

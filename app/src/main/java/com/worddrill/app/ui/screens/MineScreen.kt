@@ -72,7 +72,7 @@ import com.worddrill.app.ui.next.NextUiState
 import com.worddrill.app.data.sync.SyncOutcome
 import com.worddrill.app.ui.components.AppBottomSheet
 import com.worddrill.app.ui.components.AppConfirmSheet
-import com.worddrill.app.ui.components.AppModeSwitchCard
+import com.worddrill.app.ui.components.AppModeDropdownTrigger
 import com.worddrill.app.ui.components.AppTextSheet
 import com.worddrill.app.ui.components.CloudSyncSheet
 import com.worddrill.app.ui.components.CloudSyncStatusCard
@@ -231,26 +231,28 @@ fun MineScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "我的",
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = p.textPrimary,
-                    letterSpacing = (-0.4).sp,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "我的",
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.textPrimary,
+                        letterSpacing = (-0.4).sp,
+                    )
+                    AppModeDropdownTrigger(
+                        currentMode = settings.appMode,
+                        onSelectMode = onSetAppMode,
+                    )
+                }
                 PillBadge(
                     text = "v${BuildConfig.VERSION_NAME}",
                     containerColor = p.glassCard,
                     contentColor = p.textSecondary,
                 )
             }
-        }
-
-        item {
-            AppModeSwitchCard(
-                currentMode = settings.appMode,
-                onSelectMode = onSetAppMode,
-            )
         }
 
         item {
