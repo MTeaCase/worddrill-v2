@@ -367,7 +367,6 @@ private fun WordDrillShell(
         if (settings.appMode == target) return
         container.settingsStore.setAppMode(target)
         if (target == AppMode.NEXT) {
-            nextVm.refresh()
             vm.showNotice("已切换至 Next 模式")
         } else {
             vm.refreshAll()
@@ -716,6 +715,7 @@ private fun WordDrillShell(
                                         mode = session.mode,
                                         cards = session.cards,
                                         catalog = catalog,
+                                        lookupCatalogs = nextState.lookupCatalogs.ifEmpty { listOf(catalog) },
                                         flashMastery = settings.nextFlashMastery,
                                         accent = settings.accent,
                                         favorites = nextState.snapshot.favorites,

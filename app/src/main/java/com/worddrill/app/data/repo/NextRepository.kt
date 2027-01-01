@@ -30,6 +30,8 @@ class NextRepository(
 ) {
     private val catalogs = ConcurrentHashMap<NextBookId, NextCatalog>()
 
+    fun cachedCatalog(bookId: NextBookId): NextCatalog? = catalogs[bookId]
+
     suspend fun loadCatalog(bookId: NextBookId): Result<NextCatalog> = withContext(dispatchers.io) {
         try {
             Result.success(catalogs.computeIfAbsent(bookId) { book ->

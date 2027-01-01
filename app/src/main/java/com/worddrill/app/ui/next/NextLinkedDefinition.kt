@@ -53,7 +53,7 @@ private val linkTokens = Regex("[A-Za-z]+(?:['’-][A-Za-z]+)*")
 private data class NextWordLink(val start: Int, val end: Int, val word: NextWord)
 
 /**
- * 英文释义内可点击词条：仅在当前 Next 词库内匹配（含词形变化），
+ * 英文释义内可点击词条：在全部 Next 词库（优先当前词书，其次其余词书，含词形变化）内匹配，
  * 带浅色下划线，点击弹出 WordDrill 风格气泡预览，可跳转词条详情。
  */
 @Composable
@@ -63,12 +63,23 @@ fun NextLinkedDefinition(
     catalog: NextCatalog,
     onOpenWord: (NextWord) -> Unit,
     modifier: Modifier = Modifier,
+    lookupCatalogs: List<NextCatalog> = listOf(catalog),
     style: TextStyle = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium),
 ) {
     val p = WordDrillThemeTokens.palette
-    val links = remember(definition, ownerWordId, catalog) {
+    val catalogs = remember(catalog, lookupCatalogs) {
+        if (lookupCatalogs.isEmpty()) listOf(catalog) else lookupCatalogs
+    }
+    val ownerHeadword = remember(ownerWordId, catalogs) {
+        catalogs.firstNotNullOfOrNull { it.wordsById[ownerWordId]?.word }
+    }
+    val links = remember(definition, ownerWordId, ownerHeadword, catalogs) {
         linkTokens.findAll(definition).mapNotNull { match ->
-            val word = catalog.findWord(match.value)?.takeUnless { it.id == ownerWordId }
+            val word = catalogs.firstNotNullOfOrNull { it.findWord(match.value) }
+                ?.takeUnless { w ->
+                    w.id == ownerWordId ||
+                        (ownerHeadword != null && w.word.equals(ownerHeadword, ignoreCase = true))
+                }
             word?.let { NextWordLink(match.range.first, match.range.last + 1, it) }
         }.toList()
     }

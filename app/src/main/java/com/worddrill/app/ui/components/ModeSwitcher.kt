@@ -201,18 +201,16 @@ fun AppModeDropdownTrigger(
                                 .selectableGroup(),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            // 顶部模式解析说明
+                            // 顶部模式解析说明（纯文本标题区，非按钮样式）
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(p.surfaceVariant.copy(alpha = 0.75f))
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     Text(
                                         text = "切换学习模式",
@@ -220,18 +218,12 @@ fun AppModeDropdownTrigger(
                                         fontWeight = FontWeight.Bold,
                                         color = p.textPrimary,
                                     )
-                                    Surface(
-                                        shape = RoundedCornerShape(999.dp),
-                                        color = p.brandContainer,
-                                    ) {
-                                        Text(
-                                            text = "数据独立 · 云同步互通",
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = p.brand,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                        )
-                                    }
+                                    Text(
+                                        text = "数据独立 · 云同步互通",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = p.textHint,
+                                    )
                                 }
                                 Text(
                                     text = "两种模式的词库、掌握进度与错题记录彼此隔离，随时切换互不覆盖，且都会随云同步自动备份。",
@@ -240,6 +232,13 @@ fun AppModeDropdownTrigger(
                                     color = p.textSecondary,
                                 )
                             }
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(1.dp)
+                                    .background(p.divider.copy(alpha = 0.6f)),
+                            )
 
                             ModeDropdownOptionCard(
                                 title = "标准模式",
@@ -662,7 +661,10 @@ fun NextHeroGradientCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
+            .graphicsLayer {
+                this.shape = shape
+                clip = true
+            }
             .drawWithCache {
                 val baseBrush = Brush.linearGradient(
                     colors = listOf(NextHeroStart, NextHeroMid, NextHeroEnd),

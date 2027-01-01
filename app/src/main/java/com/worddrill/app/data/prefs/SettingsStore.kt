@@ -176,11 +176,11 @@ class SettingsStore(context: Context) {
     }
 
     fun setAppMode(mode: AppMode) {
-        updateSyncable { putString(KEY_APP_MODE, mode.name) }
+        update { putString(KEY_APP_MODE, mode.name) }
     }
 
     fun setNextSelectedBook(book: NextBookId) {
-        updateSyncable { putString(KEY_NEXT_SELECTED_BOOK, book.id) }
+        update { putString(KEY_NEXT_SELECTED_BOOK, book.id) }
     }
 
     fun setNextFlashMastery(mastery: NextFlashMastery) {
@@ -212,8 +212,6 @@ class SettingsStore(context: Context) {
             put("practiceOrder", settings.practiceOrder.name)
             put("featuredModes", JSONArray(settings.featuredModes.map { it.name }))
             put("keepMistakesPermanently", settings.keepMistakesPermanently)
-            put("appMode", settings.appMode.name)
-            put("nextSelectedBook", settings.nextSelectedBook.id)
             put("nextFlashMastery", settings.nextFlashMastery.name)
             put("nextSkipMastered", settings.nextSkipMastered)
         }
@@ -251,9 +249,6 @@ class SettingsStore(context: Context) {
             }.distinct().takeIf { it.isNotEmpty() }
         }
         val keepMistakesPermanently = obj.opt("keepMistakesPermanently") as? Boolean
-        val appMode = AppMode.entries.find { it.name == obj.opt("appMode") }
-        val book = obj.opt("nextSelectedBook")
-        val nextSelectedBook = NextBookId.entries.find { it.id == book || it.name == book }
         val nextFlashMastery = NextFlashMastery.entries.find { it.name == obj.opt("nextFlashMastery") }
         val nextSkipMastered = obj.opt("nextSkipMastered") as? Boolean
 
@@ -262,7 +257,7 @@ class SettingsStore(context: Context) {
             selfRatingEnabled != null || varyDistractors != null || revealOptionMeanings != null ||
             themeMode != null || colorPalette != null || knownBehavior != null ||
             practiceOrder != null || featuredModes != null || keepMistakesPermanently != null ||
-            appMode != null || nextSelectedBook != null || nextFlashMastery != null || nextSkipMastered != null
+            nextFlashMastery != null || nextSkipMastered != null
         if (!hasAnyValid) return false
 
         update {
@@ -282,8 +277,6 @@ class SettingsStore(context: Context) {
             practiceOrder?.let { putString(KEY_PRACTICE_ORDER, it.name) }
             featuredModes?.let { putString(KEY_FEATURED_MODES, it.joinToString(",") { m -> m.name }) }
             keepMistakesPermanently?.let { putBoolean(KEY_KEEP_MISTAKES_PERMANENTLY, it) }
-            appMode?.let { putString(KEY_APP_MODE, it.name) }
-            nextSelectedBook?.let { putString(KEY_NEXT_SELECTED_BOOK, it.id) }
             nextFlashMastery?.let { putString(KEY_NEXT_FLASH_MASTERY, it.name) }
             nextSkipMastered?.let { putBoolean(KEY_NEXT_SKIP_MASTERED, it) }
             putLong(KEY_SYNC_SETTINGS_UPDATED_AT, if (updatedAt > 0L) updatedAt else nextMonotonicTimestamp(localUpdatedAt))

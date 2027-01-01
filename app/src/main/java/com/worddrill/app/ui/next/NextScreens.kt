@@ -165,222 +165,246 @@ fun NextPracticeScreen(
     val totalSenses = state.catalog?.senses?.size ?: 0
     val todayAvailable = (state.dueSenses.size + state.newSenseCount).coerceAtMost(10)
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            start = WordDrillDimens.ScreenPadding,
-            end = WordDrillDimens.ScreenPadding,
-            top = 14.dp,
-            bottom = 24.dp,
-        ),
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(
+                start = WordDrillDimens.ScreenPadding,
+                end = WordDrillDimens.ScreenPadding,
+                top = 14.dp,
+                bottom = 24.dp,
+            ),
         verticalArrangement = Arrangement.spacedBy(WordDrillDimens.CardGap),
     ) {
-        item {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "WordDrill",
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.textPrimary,
+                    letterSpacing = (-0.4).sp,
+                )
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0xFF10203A),
+                ) {
+                    Text(
+                        text = "NEXT",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp,
+                        color = NextCyan,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                    )
+                }
+            }
+            TopModeBadge(
+                currentMode = AppMode.NEXT,
+                onToggle = onSwitchToStandard,
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            NextBookId.entries.forEach { book ->
+                val selected = state.bookId == book
+                val suffix = if (selected && state.catalog?.bookId == book) " · ${state.catalog.words.size}" else ""
+                PillChoiceChip(
+                    selected = selected,
+                    label = "${book.displayName}$suffix",
+                    onClick = { onSelectBook(book) },
+                )
+            }
+            if (state.isSwitchingBook) {
+                CircularProgressIndicator(
+                    modifier = Modifier
+                        .padding(start = 4.dp)
+                        .size(16.dp),
+                    color = p.brand,
+                    strokeWidth = 2.dp,
+                )
+            }
+        }
+
+        NextHeroGradientCard {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Column {
+                    Text(
+                        text = "今日英文练习",
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = NextHeroText,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "到期义项优先 · 跨词交错补齐",
+                        fontSize = 12.sp,
+                        color = NextHeroSub.copy(alpha = 0.85f),
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = Color.White.copy(alpha = 0.10f),
+                    border = BorderStroke(1.dp, NextCyan.copy(alpha = 0.35f)),
                 ) {
                     Text(
-                        text = "WordDrill",
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = p.textPrimary,
-                        letterSpacing = (-0.4).sp,
+                        text = "今日已练 ${state.todayCount}",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = NextCyan,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     )
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = Color(0xFF10203A),
-                    ) {
-                        Text(
-                            text = "NEXT",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.sp,
-                            color = NextCyan,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                        )
-                    }
                 }
-                TopModeBadge(
-                    currentMode = AppMode.NEXT,
-                    onToggle = onSwitchToStandard,
-                )
             }
-        }
 
-        item {
+            Spacer(Modifier.height(14.dp))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HeroMetricPill("待复习 ${state.dueSenses.size}")
+                HeroMetricPill("新义项 ${state.newSenseCount}")
+                HeroMetricPill("错题 ${state.mistakeSenses.size}")
+            }
+
+            Spacer(Modifier.height(16.dp))
+
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                NextBookId.entries.forEach { book ->
-                    val selected = state.bookId == book
-                    val suffix = if (selected && state.catalog != null) " · ${state.catalog.words.size}" else ""
-                    PillChoiceChip(
-                        selected = selected,
-                        label = "${book.displayName}$suffix",
-                        onClick = { onSelectBook(book) },
+                Column {
+                    Text(
+                        text = "已掌握 ${state.masteredSenseCount} / $totalSenses",
+                        fontSize = 12.5.sp,
+                        color = NextHeroSub,
+                    )
+                    if (state.nextDueDay != null && state.dueSenses.isEmpty()) {
+                        Text(
+                            text = "下次复习：${state.nextDueDay}",
+                            fontSize = 11.sp,
+                            color = NextHeroSub.copy(alpha = 0.72f),
+                        )
+                    }
+                }
+                Button(
+                    onClick = { onStartPractice(NextPracticeMode.TODAY) },
+                    enabled = todayAvailable > 0 && !state.isSwitchingBook,
+                    shape = RoundedCornerShape(999.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = NextCyan,
+                        contentColor = Color(0xFF081220),
+                    ),
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                ) {
+                    Text(
+                        text = if (todayAvailable > 0) "开始练习 ($todayAvailable)" else "今日已完成",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
                     )
                 }
             }
         }
 
-        item {
-            NextHeroGradientCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column {
-                        Text(
-                            text = "今日英文练习",
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = NextHeroText,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "到期义项优先 · 跨词交错补齐",
-                            fontSize = 12.sp,
-                            color = NextHeroSub.copy(alpha = 0.85f),
-                        )
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = Color.White.copy(alpha = 0.10f),
-                        border = BorderStroke(1.dp, NextCyan.copy(alpha = 0.35f)),
-                    ) {
-                        Text(
-                            text = "今日已练 ${state.todayCount}",
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = NextCyan,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        )
-                    }
-                }
+        Text(
+            text = "专项练习",
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            color = p.textPrimary,
+        )
 
-                Spacer(Modifier.height(14.dp))
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HeroMetricPill("待复习 ${state.dueSenses.size}")
-                    HeroMetricPill("新义项 ${state.newSenseCount}")
-                    HeroMetricPill("错题 ${state.mistakeSenses.size}")
-                }
-
-                Spacer(Modifier.height(16.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column {
-                        Text(
-                            text = "已掌握 ${state.masteredSenseCount} / $totalSenses",
-                            fontSize = 12.5.sp,
-                            color = NextHeroSub,
-                        )
-                        if (state.nextDueDay != null && state.dueSenses.isEmpty()) {
-                            Text(
-                                text = "下次复习：${state.nextDueDay}",
-                                fontSize = 11.sp,
-                                color = NextHeroSub.copy(alpha = 0.72f),
-                            )
-                        }
-                    }
-                    Button(
-                        onClick = { onStartPractice(NextPracticeMode.TODAY) },
-                        enabled = todayAvailable > 0,
-                        shape = RoundedCornerShape(999.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = NextCyan,
-                            contentColor = Color(0xFF081220),
-                        ),
-                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-                    ) {
-                        Text(
-                            text = if (todayAvailable > 0) "开始练习 ($todayAvailable)" else "今日已完成",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                }
-            }
-        }
-
-        item {
-            Text(
-                text = "专项练习",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                color = p.textPrimary,
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            NextModeEntryCard(
+                title = "英文闪卡",
+                subtitle = "点击翻面 · 左滑忘右滑过",
+                iconRes = R.drawable.ic_flashcard,
+                accentColor = p.brand,
+                accentBg = p.brandContainer,
+                modifier = Modifier.weight(1f),
+                onClick = { onStartPractice(NextPracticeMode.SPECIAL_FLASH) },
+            )
+            NextModeEntryCard(
+                title = "英文释义选择",
+                subtitle = "例句语境 · 四选一英英辨析",
+                iconRes = R.drawable.ic_translate,
+                accentColor = p.cyan,
+                accentBg = p.cyanContainer,
+                modifier = Modifier.weight(1f),
+                onClick = { onStartPractice(NextPracticeMode.SPECIAL_MEANING) },
             )
         }
 
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                NextModeEntryCard(
-                    title = "英文闪卡",
-                    subtitle = "点击翻面 · 左滑忘右滑过",
-                    iconRes = R.drawable.ic_flashcard,
-                    accentColor = p.brand,
-                    accentBg = p.brandContainer,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onStartPractice(NextPracticeMode.SPECIAL_FLASH) },
-                )
-                NextModeEntryCard(
-                    title = "英文释义选择",
-                    subtitle = "例句语境 · 四选一英英辨析",
-                    iconRes = R.drawable.ic_translate,
-                    accentColor = p.cyan,
-                    accentBg = p.cyanContainer,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onStartPractice(NextPracticeMode.SPECIAL_MEANING) },
-                )
-            }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            NextModeEntryCard(
+                title = "听音选义",
+                subtitle = "听英文发音 · 选英文释义",
+                iconRes = R.drawable.ic_volume_up,
+                accentColor = p.mint,
+                accentBg = p.mintContainer,
+                modifier = Modifier.weight(1f),
+                onClick = { onStartPractice(NextPracticeMode.SPECIAL_LISTEN_MEANING) },
+            )
+            NextModeEntryCard(
+                title = "听义选词",
+                subtitle = "听英文释义 · 选对应单词",
+                iconRes = R.drawable.ic_graphic_eq,
+                accentColor = p.warn,
+                accentBg = p.warmBg,
+                modifier = Modifier.weight(1f),
+                onClick = { onStartPractice(NextPracticeMode.SPECIAL_LISTEN_WORD) },
+            )
         }
 
-        item {
-            GlassCard(onClick = onOpenReview) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(
-                            text = "近 7 天学习概况",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = p.textPrimary,
-                        )
-                        Text(
-                            text = "共练 ${state.weekTotal} 次 · 释义题正确率 ${state.weekAccuracyPercent}% · 学习中 ${state.learningSenseCount} 义项",
-                            fontSize = 12.sp,
-                            color = p.textSecondary,
-                        )
-                    }
-                    Icon(
-                        painter = painterResource(R.drawable.ic_chevron_right),
-                        contentDescription = null,
-                        tint = p.textHint,
-                        modifier = Modifier.size(18.dp),
+        GlassCard(onClick = onOpenReview) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = "近 7 天学习概况",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = p.textPrimary,
+                    )
+                    Text(
+                        text = "共练 ${state.weekTotal} 次 · 客观题正确率 ${state.weekAccuracyPercent}% · 学习中 ${state.learningSenseCount} 义项",
+                        fontSize = 12.sp,
+                        color = p.textSecondary,
                     )
                 }
+                Icon(
+                    painter = painterResource(R.drawable.ic_chevron_right),
+                    contentDescription = null,
+                    tint = p.textHint,
+                    modifier = Modifier.size(18.dp),
+                )
             }
         }
     }
@@ -891,6 +915,7 @@ fun NextLibraryScreen(
         NextWordDetailSheet(
             word = activeWord,
             catalog = catalog,
+            lookupCatalogs = state.lookupCatalogs.ifEmpty { listOf(catalog) },
             progressMap = state.snapshot.progress,
             isFavorite = activeWord.id in state.snapshot.favorites,
             accent = accent,
@@ -915,6 +940,7 @@ fun NextWordDetailSheet(
     onSetManualLevel: (String, Int) -> Unit,
     onOpenWord: (NextWord) -> Unit,
     onDismiss: () -> Unit,
+    lookupCatalogs: List<NextCatalog> = listOf(catalog),
 ) {
     val p = WordDrillThemeTokens.palette
     val phonetic = if (accent == Accent.UK) word.phoneticUk.ifBlank { word.phoneticUs } else word.phoneticUs.ifBlank { word.phoneticUk }
@@ -992,6 +1018,7 @@ fun NextWordDetailSheet(
                                 definition = sense.definitionEn.orEmpty(),
                                 ownerWordId = word.id,
                                 catalog = catalog,
+                                lookupCatalogs = lookupCatalogs,
                                 onOpenWord = onOpenWord,
                             )
                         }

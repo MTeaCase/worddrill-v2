@@ -45,9 +45,11 @@ data class NextActiveSession(
 @Immutable
 data class NextUiState(
     val loading: Boolean = true,
+    val isSwitchingBook: Boolean = false,
     val isPlanningSession: Boolean = false,
     val bookId: NextBookId = NextBookId.GAOKAO_3500,
     val catalog: NextCatalog? = null,
+    val lookupCatalogs: List<NextCatalog> = emptyList(),
     val errorMessage: String? = null,
     val snapshot: NextLearningSnapshot = NextLearningSnapshot(emptyMap(), emptySet(), emptyList()),
     val query: String = "",
@@ -80,6 +82,37 @@ class NextViewModel(
 
     private var refreshJob: Job? = null
     private var searchJob: Job? = null
+    private var preloadJob: Job? = null
+
+    private fun buildLookupCatalogs(primary: NextCatalog): List<NextCatalog> =
+        buildList {
+            add(primary)
+            NextBookId.entries.forEach { id ->
+                if (id != primary.bookId) {
+                    nextRepo.cachedCatalog(id)?.let { add(it) }
+                }
+            }
+        }
+
+    private fun preloadOtherCatalogs() {
+        if (preloadJob?.isActive == true) return
+        val missing = NextBookId.entries.filter { nextRepo.cachedCatalog(it) == null }
+        if (missing.isEmpty()) return
+        preloadJob = viewModelScope.launch {
+            var loadedAny = false
+            for (book in missing) {
+                if (nextRepo.loadCatalog(book).isSuccess) {
+                    loadedAny = true
+                }
+            }
+            if (loadedAny) {
+                _uiState.update { state ->
+                    val primary = state.catalog ?: return@update state
+                    state.copy(lookupCatalogs = buildLookupCatalogs(primary))
+                }
+            }
+        }
+    }
 
     fun refresh() {
         refreshJob?.cancel()
@@ -88,26 +121,19 @@ class NextViewModel(
             val snap = settingsStore.snapshot()
             val bookId = snap.nextSelectedBook
             val skipMastered = snap.nextSkipMastered
+            val cached = nextRepo.cachedCatalog(bookId)
             val switchingBook = _uiState.value.catalog?.bookId != bookId
-            if (switchingBook) {
+            if (switchingBook && cached == null) {
                 _uiState.update {
                     it.copy(
-                        loading = true,
+                        loading = it.catalog == null,
+                        isSwitchingBook = it.catalog != null,
                         bookId = bookId,
-                        catalog = null,
                         errorMessage = null,
-                        filteredWords = emptyList(),
-                        dueSenses = emptyList(),
-                        newSenseCount = 0,
-                        mistakeSenses = emptyList(),
-                        masteredSenseCount = 0,
-                        learningSenseCount = 0,
-                        nextDueDay = null,
-                        levelCounts = List(NextScheduler.intervals.size) { 0 },
                     )
                 }
             }
-            val catalogResult = nextRepo.loadCatalog(bookId)
+            val catalogResult = if (cached != null) Result.success(cached) else nextRepo.loadCatalog(bookId)
             val today = NextDays.todayIso()
             val learning = runCatching {
                 nextRepo.loadLearningSnapshot(today, recentDays = 7)
@@ -144,8 +170,10 @@ class NextViewModel(
 
                         _uiState.value.copy(
                             loading = false,
+                            isSwitchingBook = false,
                             bookId = bookId,
                             catalog = catalog,
+                            lookupCatalogs = buildLookupCatalogs(catalog),
                             errorMessage = null,
                             snapshot = learning,
                             filteredWords = filtered,
@@ -162,12 +190,16 @@ class NextViewModel(
                             levelCounts = levelBuckets.toList(),
                         )
                     }
+                    searchJob?.cancel()
                     _uiState.value = computed
+                    if (computed.query != curQuery || computed.filter != curFilter) updateFilter(computed.filter)
+                    preloadOtherCatalogs()
                 },
                 onFailure = { err ->
                     _uiState.update {
                         it.copy(
                             loading = false,
+                            isSwitchingBook = false,
                             bookId = bookId,
                             catalog = null,
                             errorMessage = err.message?.takeIf { m -> m.isNotBlank() }
@@ -193,9 +225,11 @@ class NextViewModel(
     }
 
     fun selectBook(bookId: NextBookId) {
-        if (settingsStore.snapshot().nextSelectedBook == bookId && _uiState.value.catalog?.bookId == bookId) return
+        if (settingsStore.snapshot().nextSelectedBook == bookId) {
+            if (_uiState.value.catalog?.bookId != bookId) refresh()
+            return
+        }
         settingsStore.setNextSelectedBook(bookId)
-        refresh()
     }
 
     fun updateQuery(query: String) {

@@ -17,6 +17,7 @@ class TtsManager(
     private var ready = false
     private var failed: String? = null
     private var pendingText: String? = null
+    private var pendingRateMultiplier = 1.0f
     private var pendingError: ((String) -> Unit)? = null
 
     private var appliedAccent: Accent? = null
@@ -25,37 +26,12 @@ class TtsManager(
     private var lastFallback: String? = null
 
     @Synchronized
-    fun speak(text: String, onError: ((String) -> Unit)? = null) {
-        val snap = settingsStore.snapshot()
-        if (!snap.ttsEnabled) return
-        val clean = text.trim()
-        if (clean.isEmpty()) return
-
-        if (engine != null && enginePackage != desiredPackage()) resetEngine()
-
-        failed?.let {
-            onError?.invoke(it)
-            return
-        }
-
-        val current = engine
-        if (current == null) {
-            pendingText = clean
-            pendingError = onError
-            createEngine()
-            return
-        }
-
-        if (ready) {
-            speakNow(current, clean, onError)
-        } else {
-            pendingText = clean
-            pendingError = onError
-        }
+    fun speak(text: String, rateMultiplier: Float = 1.0f, onError: ((String) -> Unit)? = null) {
+        if (settingsStore.snapshot().ttsEnabled) speakIgnoringToggle(text, rateMultiplier, onError)
     }
 
     @Synchronized
-    fun speakIgnoringToggle(text: String, onError: ((String) -> Unit)? = null) {
+    fun speakIgnoringToggle(text: String, rateMultiplier: Float = 1.0f, onError: ((String) -> Unit)? = null) {
         val clean = text.trim()
         if (clean.isEmpty()) return
         if (engine != null && enginePackage != desiredPackage()) resetEngine()
@@ -64,17 +40,13 @@ class TtsManager(
             return
         }
         val current = engine
-        if (current == null) {
-            pendingText = clean
-            pendingError = onError
-            createEngine()
-            return
-        }
-        if (ready) {
-            speakNow(current, clean, onError)
+        if (current != null && ready) {
+            speakNow(current, clean, rateMultiplier, onError)
         } else {
             pendingText = clean
+            pendingRateMultiplier = rateMultiplier
             pendingError = onError
+            if (current == null) createEngine()
         }
     }
 
@@ -176,16 +148,17 @@ class TtsManager(
     }
 
     private fun configure(current: TextToSpeech) {
-        applyVoice(current)
         ready = true
         val text = pendingText
+        val rateMultiplier = pendingRateMultiplier
         val onError = pendingError
         pendingText = null
+        pendingRateMultiplier = 1.0f
         pendingError = null
-        if (text != null) speakNow(current, text, onError)
+        if (text != null) speakNow(current, text, rateMultiplier, onError) else applyVoice(current)
     }
 
-    private fun applyVoice(current: TextToSpeech) {
+    private fun applyVoice(current: TextToSpeech, rateMultiplier: Float = 1.0f) {
         val snap = settingsStore.snapshot()
         if (snap.accent != appliedAccent) {
             val preferred = if (snap.accent == Accent.UK) Locale.UK else Locale.US
@@ -198,15 +171,16 @@ class TtsManager(
                 result == TextToSpeech.LANG_NOT_SUPPORTED
             appliedAccent = snap.accent
         }
-        if (kotlin.math.abs(snap.speechRate - appliedRate) > 0.001f) {
-            runCatching { current.setSpeechRate(snap.speechRate) }
-            appliedRate = snap.speechRate
+        val rate = (snap.speechRate * rateMultiplier).coerceIn(0.4f, 2.0f)
+        if (rate != appliedRate) {
+            if (runCatching { current.setSpeechRate(rate) }.getOrNull() == TextToSpeech.SUCCESS) appliedRate = rate
         }
     }
 
-    private fun speakNow(current: TextToSpeech, text: String, onError: ((String) -> Unit)?) {
+    private fun speakNow(current: TextToSpeech, text: String, rateMultiplier: Float, onError: ((String) -> Unit)?) {
         val code = runCatching {
             current.stop()
+            applyVoice(current, rateMultiplier)
             current.speak(text, TextToSpeech.QUEUE_FLUSH, null, UTTERANCE_ID)
         }.getOrElse { TextToSpeech.ERROR }
         if (code == TextToSpeech.ERROR) {
@@ -218,6 +192,7 @@ class TtsManager(
         failed = reason
         val callback = pendingError
         pendingText = null
+        pendingRateMultiplier = 1.0f
         pendingError = null
         callback?.invoke(reason)
     }

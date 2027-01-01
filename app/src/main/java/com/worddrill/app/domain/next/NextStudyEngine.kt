@@ -77,8 +77,7 @@ class NextPlanner(
     private val random: Random = Random.Default,
     private val skipMastered: Boolean = false,
 ) {
-    private val order = catalog.words.flatMap { it.senses.withIndex() }
-        .sortedBy { it.index }.map { it.value }
+    private val order = catalog.orderedSenses
 
     private fun eligible(states: Map<String, NextProgress>) =
         if (skipMastered) order.filter { states[it.id]?.level != NextScheduler.masteredLevel } else order
@@ -107,7 +106,8 @@ class NextPlanner(
             NextPracticeMode.TODAY -> due(states, today) + newSenses(states)
             NextPracticeMode.DUE -> due(states, today)
             NextPracticeMode.SPECIAL_FLASH -> eligible(states).shuffled(random)
-            NextPracticeMode.SPECIAL_MEANING -> eligible(states).filter { it.hasEnglishDefinition }.shuffled(random)
+            NextPracticeMode.SPECIAL_MEANING, NextPracticeMode.SPECIAL_LISTEN_MEANING,
+            NextPracticeMode.SPECIAL_LISTEN_WORD -> eligible(states).filter { it.hasEnglishDefinition }.shuffled(random)
             NextPracticeMode.MISTAKES -> if (onlySenseId == null) practiceMistakes(states)
                 else mistakes(states).filter { it.id == onlySenseId }
         }
@@ -119,14 +119,20 @@ class NextPlanner(
                 NextPracticeMode.SPECIAL_MEANING, NextPracticeMode.MISTAKES -> true
                 else -> meanings <= flashes || (sense.isRare && states[sense.id]?.dueDay == null)
             }
-            val question = if (preferMeaning) catalog.generateMeaningQuestion(sense, random) else null
-            if (question == null && mode == NextPracticeMode.SPECIAL_MEANING) return@mapNotNull null
-            val kind = if (question == null) {
-                flashes++
-                NextKind.FLASH
-            } else {
-                meanings++
-                NextKind.MEANING
+            val question = when (mode) {
+                NextPracticeMode.SPECIAL_LISTEN_MEANING ->
+                    catalog.generateListenMeaningQuestion(sense, random) ?: return@mapNotNull null
+                NextPracticeMode.SPECIAL_LISTEN_WORD ->
+                    catalog.generateListenWordQuestion(sense, random) ?: return@mapNotNull null
+                NextPracticeMode.SPECIAL_MEANING ->
+                    catalog.generateMeaningQuestion(sense, random) ?: return@mapNotNull null
+                else -> if (preferMeaning) catalog.generateMeaningQuestion(sense, random) else null
+            }
+            val kind = when {
+                mode == NextPracticeMode.SPECIAL_LISTEN_MEANING -> NextKind.LISTEN_MEANING
+                mode == NextPracticeMode.SPECIAL_LISTEN_WORD -> NextKind.LISTEN_WORD
+                question == null -> NextKind.FLASH.also { flashes++ }
+                else -> NextKind.MEANING.also { meanings++ }
             }
             NextCard(sense, catalog.wordsById.getValue(sense.wordId), kind, question,
                 question?.options.orEmpty().shuffled(random), UUID.randomUUID().toString())

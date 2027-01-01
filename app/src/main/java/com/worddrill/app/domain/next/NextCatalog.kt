@@ -9,6 +9,9 @@ import kotlin.random.Random
 
 class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
     val senses = words.flatMap { it.senses }
+    val orderedSenses: List<NextSense> by lazy {
+        words.flatMap { it.senses.withIndex() }.sortedBy { it.index }.map { it.value }
+    }
     val sensesById = senses.associateBy { it.id }
     val wordsById = words.associateBy { it.id }
 
@@ -26,9 +29,14 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
 
     fun findWord(token: String): NextWord? = token.trim().lowercase().let { byHeadword[it] ?: byForm[it] }
 
-    fun choiceTranslation(question: NextQuestion, choice: String): String? =
-        (if (choice == question.correct) sensesById[question.senseId]
+    fun choiceTranslation(question: NextQuestion, choice: String): String? {
+        if (question.id.startsWith("listen_word:")) {
+            return if (choice == question.correct) sensesById[question.senseId]?.definitionZh
+            else byHeadword[choice.lowercase()]?.senses?.firstOrNull()?.definitionZh
+        }
+        return (if (choice == question.correct) sensesById[question.senseId]
         else byDefinition[choice.lowercase()]?.singleOrNull()?.sense)?.definitionZh?.takeIf { it.isNotBlank() }
+    }
 
     fun search(query: String): List<NextWord> {
         val q = query.trim()
@@ -40,14 +48,41 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
         }
     }
 
-    fun generateMeaningQuestion(sense: NextSense, random: Random = Random.Default): NextQuestion? {
+    private fun definitionOptions(sense: NextSense, random: Random): List<String>? {
+        if (!sense.hasEnglishDefinition) return null
+        val answer = byId[sense.id] ?: return null
+        val wrong = distractors(answer)
+        if (wrong.size != 3) return null
+        return (wrong.map { requireNotNull(it.sense.definitionEn) } + requireNotNull(sense.definitionEn)).shuffled(random)
+    }
+
+    fun generateListenMeaningQuestion(sense: NextSense, random: Random = Random.Default): NextQuestion? {
+        val word = wordsById[sense.wordId] ?: return null
+        val options = definitionOptions(sense, random) ?: return null
+        val correct = requireNotNull(sense.definitionEn)
+        return NextQuestion(
+            "listen_meaning:" + sense.id, sense.id, word.word, word.word,
+            options, options.indexOf(correct), sense.definitionZh, sense.primaryExample?.zh ?: sense.definitionZh,
+        )
+    }
+
+    fun generateListenWordQuestion(sense: NextSense, random: Random = Random.Default): NextQuestion? {
         if (!sense.hasEnglishDefinition) return null
         val answer = byId[sense.id] ?: return null
         val word = wordsById[sense.wordId] ?: return null
-        val wrong = distractors(answer)
-        if (wrong.size != 3) return null
+        val wrong = distractors(answer).map { wordsById[it.sense.wordId]?.word ?: return null }
+        val options = (wrong + word.word).shuffled(random)
+        if (options.distinctBy { it.lowercase() }.size != 4) return null
+        return NextQuestion(
+            "listen_word:" + sense.id, sense.id, requireNotNull(sense.definitionEn), word.word,
+            options, options.indexOf(word.word), sense.definitionZh, sense.definitionZh,
+        )
+    }
+
+    fun generateMeaningQuestion(sense: NextSense, random: Random = Random.Default): NextQuestion? {
+        val word = wordsById[sense.wordId] ?: return null
+        val options = definitionOptions(sense, random) ?: return null
         val correct = requireNotNull(sense.definitionEn)
-        val options = (wrong.map { requireNotNull(it.sense.definitionEn) } + correct).shuffled(random)
         val variants = (word.forms + word.word).sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) }
         val pattern = Regex("(?<![\\p{L}\\p{N}_])(?:$variants)(?![\\p{L}\\p{N}_])", RegexOption.IGNORE_CASE)
         val match = sense.examples.firstNotNullOfOrNull { example ->

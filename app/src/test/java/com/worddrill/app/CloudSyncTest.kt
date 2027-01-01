@@ -19,6 +19,8 @@ import com.worddrill.app.data.sync.SyncTransport.PushResult
 import com.worddrill.app.data.sync.SyncTransport.RollbackResult
 import com.worddrill.app.data.sync.SyncTransport.SnapshotResult
 import com.worddrill.app.di.AppDispatchers
+import com.worddrill.app.domain.next.AppMode
+import com.worddrill.app.domain.next.NextBookId
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -87,6 +89,54 @@ class CloudSyncTest {
         assertEquals(1L, store.snapshot().settingsUpdatedAt)
         store.setSelfRatingEnabled(!initial.selfRatingEnabled)
         assertTrue(store.snapshot().settingsUpdatedAt > 1L)
+    }
+
+    @Test
+    fun appModeAndNextBookStayLocalWhenCloudIsBound() = runTest {
+        withCloud {
+            setDays(1)
+            createSpace()
+            val at = settings.snapshot().settingsUpdatedAt
+            settings.setAppMode(AppMode.NEXT)
+            testScheduler.runCurrent()
+            assertEquals(AppMode.NEXT, settings.snapshot().appMode)
+            assertEquals(at, settings.snapshot().settingsUpdatedAt)
+            assertFalse(manager.state.value.dirty)
+
+            settings.setNextSelectedBook(NextBookId.CET4)
+            testScheduler.runCurrent()
+            assertEquals(NextBookId.CET4, settings.snapshot().nextSelectedBook)
+            assertEquals(at, settings.snapshot().settingsUpdatedAt)
+            assertFalse(manager.state.value.dirty)
+            assertRevision(1, 1)
+
+            settings.setDailyGoal(45)
+            testScheduler.runCurrent()
+            assertTrue(manager.state.value.dirty)
+        }
+    }
+
+    @Test
+    fun syncableJsonExcludesAndIgnoresAppModeAndNextBook() {
+        val store = SettingsStore(context)
+        store.setAppMode(AppMode.NEXT)
+        store.setNextSelectedBook(NextBookId.CET4)
+        val exported = store.exportSyncableJson()
+        assertFalse(exported.has("appMode"))
+        assertFalse(exported.has("nextSelectedBook"))
+
+        val incoming = JSONObject()
+            .put("appMode", AppMode.STANDARD.name)
+            .put("nextSelectedBook", NextBookId.GAOKAO_3500.id)
+        val before = store.snapshot()
+        assertFalse(store.importSyncableJson(incoming, before.settingsUpdatedAt + 1))
+        assertEquals(before, store.snapshot())
+
+        incoming.put("dailyGoal", 45)
+        assertTrue(store.importSyncableJson(incoming, before.settingsUpdatedAt + 1))
+        assertEquals(45, store.snapshot().dailyGoal)
+        assertEquals(AppMode.NEXT, store.snapshot().appMode)
+        assertEquals(NextBookId.CET4, store.snapshot().nextSelectedBook)
     }
 
     @Test
@@ -227,7 +277,7 @@ class CloudSyncTest {
                 context, settings, repo, CloudSyncPrefs(context), cloud, backgroundScope, dispatchers,
                 isWifiConnectedProvider = { false }, nowProvider = { 1_000_000L + testScheduler.currentTime },
             )
-            Fixture(repo, cloud, manager).block()
+            Fixture(repo, cloud, manager, settings).block()
         }
     }
 
@@ -235,6 +285,7 @@ class CloudSyncTest {
         val repo: BackupRepository,
         val cloud: FakeTransport,
         val manager: CloudSyncManager,
+        val settings: SettingsStore,
     ) {
         fun assertSuccess(result: SyncOutcome) {
             assertTrue(result.toString(), result is SyncOutcome.Success)

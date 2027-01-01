@@ -12,8 +12,10 @@ enum class NextBookId(val id: String, val displayName: String, val assetPath: St
 }
 
 enum class NextFlashMastery { LEVEL_UP, MASTERED }
-enum class NextKind { FLASH, MEANING }
-enum class NextPracticeMode { TODAY, DUE, SPECIAL_FLASH, SPECIAL_MEANING, MISTAKES }
+enum class NextKind { FLASH, MEANING, LISTEN_MEANING, LISTEN_WORD }
+enum class NextPracticeMode {
+    TODAY, DUE, SPECIAL_FLASH, SPECIAL_MEANING, SPECIAL_LISTEN_MEANING, SPECIAL_LISTEN_WORD, MISTAKES
+}
 
 data class NextExample(val id: String, val en: String, val zh: String)
 

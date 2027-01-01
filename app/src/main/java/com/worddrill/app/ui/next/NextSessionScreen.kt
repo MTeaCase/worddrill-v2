@@ -97,6 +97,7 @@ fun NextSessionScreen(
     mode: NextPracticeMode,
     cards: List<NextCard>,
     catalog: NextCatalog,
+    lookupCatalogs: List<NextCatalog> = listOf(catalog),
     flashMastery: NextFlashMastery,
     accent: Accent,
     favorites: Set<String>,
@@ -129,6 +130,8 @@ fun NextSessionScreen(
         NextPracticeMode.DUE -> "到期复习 · Next"
         NextPracticeMode.SPECIAL_FLASH -> "英文闪卡 · Next"
         NextPracticeMode.SPECIAL_MEANING -> "英文释义选择 · Next"
+        NextPracticeMode.SPECIAL_LISTEN_MEANING -> "听音选义 · Next"
+        NextPracticeMode.SPECIAL_LISTEN_WORD -> "听义选词 · Next"
         NextPracticeMode.MISTAKES -> "错题重练 · Next"
     }
 
@@ -346,36 +349,60 @@ fun NextSessionScreen(
             modifier = Modifier.weight(1f),
             label = "nextCardTransition",
         ) { _ ->
-            if (card.kind == NextKind.FLASH || card.question == null) {
-                NextFlashcardBody(
-                    card = card,
-                    catalog = catalog,
-                    accent = accent,
-                    flipped = flipped,
-                    onToggleFlip = { flipped = !flipped },
-                    onSpeak = { tts.speak(it) },
-                    onOpenWord = { previewWord = it },
-                    onJudge = { remembered ->
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        submitAnswer(correct = remembered, choice = null, advanceImmediately = true)
-                    },
-                )
-            } else {
-                NextMeaningChoiceBody(
-                    card = card,
-                    catalog = catalog,
-                    selectedChoice = selectedChoice,
-                    nextEnabled = !busy,
-                    onSpeak = { tts.speak(it) },
-                    onSelectChoice = { choice ->
-                        if (selectedChoice != null || busy) return@NextMeaningChoiceBody
-                        selectedChoice = choice
-                        val isCorrect = choice == card.question.correct
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        submitAnswer(correct = isCorrect, choice = choice, advanceImmediately = false)
-                    },
-                    onNext = { if (!busy) index++ },
-                )
+            when {
+                card.kind == NextKind.FLASH || card.question == null -> {
+                    NextFlashcardBody(
+                        card = card,
+                        catalog = catalog,
+                        lookupCatalogs = lookupCatalogs,
+                        accent = accent,
+                        flipped = flipped,
+                        onToggleFlip = { flipped = !flipped },
+                        onSpeak = { tts.speak(it) },
+                        onOpenWord = { previewWord = it },
+                        onJudge = { remembered ->
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            submitAnswer(correct = remembered, choice = null, advanceImmediately = true)
+                        },
+                    )
+                }
+                card.kind == NextKind.LISTEN_MEANING || card.kind == NextKind.LISTEN_WORD -> {
+                    NextListeningChoiceBody(
+                        card = card,
+                        catalog = catalog,
+                        lookupCatalogs = lookupCatalogs,
+                        accent = accent,
+                        selectedChoice = selectedChoice,
+                        nextEnabled = !busy,
+                        onSpeak = { text, rate -> tts.speakIgnoringToggle(text, rateMultiplier = rate) },
+                        onOpenWord = { previewWord = it },
+                        onSelectChoice = { choice ->
+                            if (selectedChoice != null || busy) return@NextListeningChoiceBody
+                            selectedChoice = choice
+                            val isCorrect = choice == card.question.correct
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            submitAnswer(correct = isCorrect, choice = choice, advanceImmediately = false)
+                        },
+                        onNext = { if (!busy) index++ },
+                    )
+                }
+                else -> {
+                    NextMeaningChoiceBody(
+                        card = card,
+                        catalog = catalog,
+                        selectedChoice = selectedChoice,
+                        nextEnabled = !busy,
+                        onSpeak = { tts.speak(it) },
+                        onSelectChoice = { choice ->
+                            if (selectedChoice != null || busy) return@NextMeaningChoiceBody
+                            selectedChoice = choice
+                            val isCorrect = choice == card.question.correct
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            submitAnswer(correct = isCorrect, choice = choice, advanceImmediately = false)
+                        },
+                        onNext = { if (!busy) index++ },
+                    )
+                }
             }
         }
     }
@@ -384,6 +411,7 @@ fun NextSessionScreen(
         NextWordDetailSheet(
             word = w,
             catalog = catalog,
+            lookupCatalogs = lookupCatalogs,
             progressMap = progressMap,
             isFavorite = w.id in favorites,
             accent = accent,
@@ -400,6 +428,7 @@ fun NextSessionScreen(
 private fun NextFlashcardBody(
     card: NextCard,
     catalog: NextCatalog,
+    lookupCatalogs: List<NextCatalog>,
     accent: Accent,
     flipped: Boolean,
     onToggleFlip: () -> Unit,
@@ -556,6 +585,7 @@ private fun NextFlashcardBody(
                                             definition = card.sense.definitionEn.orEmpty(),
                                             ownerWordId = card.word.id,
                                             catalog = catalog,
+                                            lookupCatalogs = lookupCatalogs,
                                             onOpenWord = onOpenWord,
                                         )
                                     }
@@ -841,6 +871,296 @@ private fun NextMeaningChoiceBody(
 }
 
 @Composable
+private fun NextListeningChoiceBody(
+    card: NextCard,
+    catalog: NextCatalog,
+    lookupCatalogs: List<NextCatalog>,
+    accent: Accent,
+    selectedChoice: String?,
+    nextEnabled: Boolean,
+    onSpeak: (String, Float) -> Unit,
+    onOpenWord: (NextWord) -> Unit,
+    onSelectChoice: (String) -> Unit,
+    onNext: () -> Unit,
+) {
+    val p = WordDrillThemeTokens.palette
+    val question = requireNotNull(card.question)
+    val answered = selectedChoice != null
+    val isListenWord = card.kind == NextKind.LISTEN_WORD
+    var showScript by remember(card.attemptId) { mutableStateOf(false) }
+
+    val phonetic = if (accent == Accent.UK) {
+        card.word.phoneticUk.ifBlank { card.word.phoneticUs }
+    } else {
+        card.word.phoneticUs.ifBlank { card.word.phoneticUk }
+    }
+
+    LaunchedEffect(card.attemptId) {
+        onSpeak(question.prompt, 1.0f)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        GlassCard {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PillBadge(
+                            text = if (isListenWord) "听义选词" else "听音选义",
+                            containerColor = if (isListenWord) p.warmBg else p.mintContainer,
+                            contentColor = if (isListenWord) p.warn else p.mint,
+                        )
+                        PillBadge(card.sense.partOfSpeech, p.brandContainer, p.brand)
+                        if (card.sense.isRare) {
+                            PillBadge("僻义", p.warmBg, p.warn)
+                        }
+                    }
+                    PillBadge(
+                        text = if (accent == Accent.UK) "英式" else "美式",
+                        containerColor = p.surfaceVariant,
+                        contentColor = p.textSecondary,
+                    )
+                }
+
+                // 播报控制区
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = p.brand,
+                        onClick = { onSpeak(question.prompt, 1.0f) },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 15.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_volume_up),
+                                contentDescription = "重播",
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text("重播", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = p.brandSoft,
+                        onClick = { onSpeak(question.prompt, 0.7f) },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_speed),
+                                contentDescription = "慢速播报",
+                                tint = p.brand,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text("慢速 0.7×", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = p.brand)
+                        }
+                    }
+                    if (isListenWord && !answered) {
+                        Spacer(Modifier.weight(1f))
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = p.surfaceVariant,
+                            onClick = { showScript = !showScript },
+                        ) {
+                            Text(
+                                text = if (showScript) "隐藏文本" else "显示文本",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = p.textSecondary,
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+                }
+
+                if (!answered) {
+                    if (isListenWord && showScript) {
+                        Text(
+                            text = question.prompt,
+                            fontSize = 16.sp,
+                            lineHeight = 24.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = p.textPrimary,
+                        )
+                    } else {
+                        Text(
+                            text = if (isListenWord) "听英文释义朗读，选出对应的英文单词" else "听英文单词发音，选出正确的英文释义",
+                            fontSize = 13.5.sp,
+                            color = p.textHint,
+                        )
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = card.word.word,
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = p.textPrimary,
+                            )
+                            if (phonetic.isNotBlank()) {
+                                Text(
+                                    text = "/$phonetic/",
+                                    fontSize = 13.5.sp,
+                                    color = p.textSecondary,
+                                )
+                            }
+                        }
+                        if (card.sense.hasEnglishDefinition) {
+                            NextLinkedDefinition(
+                                definition = card.sense.definitionEn.orEmpty(),
+                                ownerWordId = card.word.id,
+                                catalog = catalog,
+                                lookupCatalogs = lookupCatalogs,
+                                onOpenWord = onOpenWord,
+                            )
+                        }
+                        if (card.sense.definitionZh.isNotBlank()) {
+                            Text(
+                                text = card.sense.definitionZh,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = p.textSecondary,
+                            )
+                        }
+                        card.sense.primaryExample?.let { ex ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = p.surfaceContainer,
+                                onClick = { onSpeak(ex.en, 1.0f) },
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(11.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Text(ex.en, fontSize = 13.sp, color = p.textPrimary)
+                                    if (ex.zh.isNotBlank()) {
+                                        Text(ex.zh, fontSize = 12.sp, color = p.textHint)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        card.choices.forEachIndexed { idx, choice ->
+            val isCorrect = choice == question.correct
+            val isSelected = choice == selectedChoice
+            val bg = when {
+                !answered -> p.glassCard
+                isCorrect -> p.correctBg
+                isSelected -> p.wrongBg
+                else -> p.glassCard.copy(alpha = 0.7f)
+            }
+            val border = when {
+                !answered -> p.glassStroke
+                isCorrect -> p.correct
+                isSelected -> p.wrong
+                else -> p.divider
+            }
+            val label = ('A' + idx).toString()
+            val zhAid = remember(answered, choice, question.id) {
+                if (answered) catalog.choiceTranslation(question, choice) else null
+            }
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = bg,
+                border = BorderStroke(if (answered && (isCorrect || isSelected)) 1.5.dp else 1.dp, border),
+                onClick = { onSelectChoice(choice) },
+                enabled = !answered,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = when {
+                            answered && isCorrect -> p.correct
+                            answered && isSelected -> p.wrong
+                            else -> p.surfaceVariant
+                        },
+                    ) {
+                        Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = label,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (answered && (isCorrect || isSelected)) Color.White else p.textSecondary,
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            text = choice,
+                            fontSize = if (isListenWord) 16.sp else 14.5.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = if (isListenWord) FontWeight.SemiBold else FontWeight.Medium,
+                            color = p.textPrimary,
+                        )
+                        if (zhAid != null) {
+                            Text(
+                                text = zhAid,
+                                fontSize = 12.5.sp,
+                                color = if (isCorrect) p.correct else p.textSecondary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (answered) {
+            Spacer(Modifier.height(4.dp))
+            Button(
+                onClick = onNext,
+                enabled = nextEnabled,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = p.brand),
+            ) {
+                Text("下一题", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+@Composable
 private fun NextSessionResultView(
     title: String,
     total: Int,
@@ -874,7 +1194,7 @@ private fun NextSessionResultView(
             Text(
                 text = buildString {
                     append("共完成 $total 项")
-                    if (meaningTotal > 0) append(" · 释义题 $meaningCorrect/$meaningTotal ($accuracy%)")
+                    if (meaningTotal > 0) append(" · 客观题 $meaningCorrect/$meaningTotal ($accuracy%)")
                     if (flashTotal > 0) append(" · 闪卡记得 $flashCorrect/$flashTotal")
                 },
                 fontSize = 13.sp,

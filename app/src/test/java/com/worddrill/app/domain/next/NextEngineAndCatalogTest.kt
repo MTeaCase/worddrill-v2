@@ -50,6 +50,8 @@ class NextEngineAndCatalogTest {
         assertTrue(article.notDefinableInEn)
         assertFalse(article.hasEnglishDefinition)
         assertNull(catalog.generateMeaningQuestion(article))
+        assertNull(catalog.generateListenMeaningQuestion(article))
+        assertNull(catalog.generateListenWordQuestion(article))
     }
 
     @Test
@@ -81,6 +83,97 @@ class NextEngineAndCatalogTest {
         assertEquals(translations.keys, question.options.toSet())
         for (choice in question.options) {
             assertEquals(translations.getValue(choice), catalog.choiceTranslation(question, choice))
+        }
+    }
+
+    @Test
+    fun listeningQuestionsRequireThreeSuitableDistractors() {
+        val small = NextCatalog(catalog.bookId, catalog.words.take(6))
+        val study = small.sensesById.getValue("study")
+        assertNull(small.generateListenMeaningQuestion(study))
+        assertNull(small.generateListenWordQuestion(study))
+    }
+
+    @Test
+    fun listenMeaningUsesHeadwordAndTranslatesDefinitionChoices() {
+        val q = requireNotNull(catalog.generateListenMeaningQuestion(catalog.sensesById.getValue("study"), Random(5)))
+        assertEquals("listen_meaning:study", q.id)
+        assertEquals("study", q.senseId)
+        assertEquals("learn", q.prompt)
+        assertEquals("learn", q.target)
+        assertEquals("gain knowledge", q.correct)
+        assertEquals("学习", q.explanation)
+        assertEquals("我们学了法语。", q.promptTranslation)
+        val translations = mapOf(
+            "gain knowledge" to "学习", "travel by boat" to "航行",
+            "cook in an oven" to "烘焙", "spring into the air" to "跳跃",
+        )
+        assertEquals(4, q.options.size)
+        assertEquals(translations.keys, q.options.toSet())
+        for (choice in q.options) assertEquals(translations[choice], catalog.choiceTranslation(q, choice))
+        val boat = catalog.sensesById.getValue("boat")
+        assertEquals("航行", catalog.generateListenMeaningQuestion(boat)?.promptTranslation)
+    }
+
+    @Test
+    fun listenWordUsesTargetSenseAndLooksUpOtherHeadwordsIgnoringCase() {
+        val q = requireNotNull(catalog.generateListenWordQuestion(catalog.sensesById.getValue("teach"), Random(6)))
+        assertEquals("listen_word:teach", q.id)
+        assertEquals("teach", q.senseId)
+        assertEquals("teach a lesson", q.prompt)
+        assertEquals("learn", q.target)
+        assertEquals("learn", q.correct)
+        assertEquals("教训", q.explanation)
+        assertEquals("教训", q.promptTranslation)
+        assertEquals(4, q.options.size)
+        assertEquals(4, q.options.distinctBy { it.lowercase() }.size)
+        assertEquals("教训", catalog.choiceTranslation(q, q.correct))
+        for (choice in q.options - q.correct) {
+            val word = catalog.words.single { it.word == choice }
+            assertEquals(word.senses.first().definitionZh, catalog.choiceTranslation(q, choice.uppercase()))
+        }
+        assertNull(catalog.choiceTranslation(q, "unknown"))
+    }
+
+    private val listeningModes = mapOf(
+        NextPracticeMode.SPECIAL_LISTEN_MEANING to NextKind.LISTEN_MEANING,
+        NextPracticeMode.SPECIAL_LISTEN_WORD to NextKind.LISTEN_WORD,
+    )
+
+    @Test
+    fun listeningPlansSkipMasteredAndUnbuildableQuestions() {
+        val filtered = NextPlanner(catalog, Random(7), skipMastered = true)
+        val states = mapOf("study" to NextProgress("study", level = NextScheduler.masteredLevel))
+        val small = NextCatalog(catalog.bookId, catalog.words.take(3))
+        for ((mode, kind) in listeningModes) {
+            val cards = filtered.plan(mode, states, today)
+            assertTrue(cards.any { it.sense.id == "teach" })
+            for (card in cards) {
+                assertTrue(card.sense.hasEnglishDefinition)
+                assertFalse(card.sense.id == "study")
+                assertEquals(kind, card.kind)
+                assertEquals(kind.name.lowercase() + ":" + card.sense.id, card.question?.id)
+                assertEquals(4, card.choices.size)
+            }
+            assertTrue(NextPlanner(small).plan(mode, emptyMap(), today).isEmpty())
+        }
+        assertTrue(planner.plan(NextPracticeMode.TODAY, emptyMap(), today).none { it.kind in listeningModes.values })
+    }
+
+    @Test
+    fun listeningMistakesNeedTwoConsecutiveSuccessesWithoutRescheduling() {
+        for ((mode, kind) in listeningModes) {
+            var state = NextProgress("study", level = 4, dueDay = "2026-01-08")
+            for ((correct, streak) in listOf(false to 0, true to 1, false to 0, true to 1, true to 0)) {
+                state = NextScheduler.after(state, attempt(mode, correct, kind))
+                assertEquals(kind.name, state.lastKind)
+                assertEquals(1L, state.updatedAt)
+                assertEquals(!correct || streak == 1, state.mistakeActive)
+                assertEquals(streak, state.streak)
+                assertEquals(4, state.level)
+                assertEquals("2026-01-08", state.dueDay)
+                assertNull(state.scheduledDay)
+            }
         }
     }
 
