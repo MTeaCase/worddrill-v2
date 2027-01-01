@@ -3,6 +3,7 @@
 
 # Keep enum names & valueOf/values intact (persisted in SQLite & SharedPreferences)
 -keep enum com.worddrill.app.domain.model.** { *; }
+-keep enum com.worddrill.app.domain.next.** { *; }
 -keepclassmembers enum * {
     public static **[] values();
     public static ** valueOf(java.lang.String);

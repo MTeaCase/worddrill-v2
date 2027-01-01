@@ -33,7 +33,14 @@ class NextRepository(
     suspend fun loadCatalog(bookId: NextBookId): Result<NextCatalog> = withContext(dispatchers.io) {
         try {
             Result.success(catalogs.computeIfAbsent(bookId) { book ->
-                context.assets.open(book.assetPath).use { NextCatalog.readGzip(book, it) }
+                try {
+                    context.assets.open(book.assetPath).use { NextCatalog.readGzip(book, it) }
+                } catch (_: java.io.FileNotFoundException) {
+                    val plainPath = book.assetPath.removeSuffix(".gzbin").removeSuffix(".gz")
+                    context.assets.open(plainPath).bufferedReader(Charsets.UTF_8).use {
+                        NextCatalog.parseJson(book, it.readText())
+                    }
+                }
             })
         } catch (e: CancellationException) {
             throw e
