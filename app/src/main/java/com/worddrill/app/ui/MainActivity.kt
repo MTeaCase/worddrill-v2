@@ -57,6 +57,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -85,7 +86,9 @@ import com.worddrill.app.domain.model.ThemeMode
 import com.worddrill.app.domain.model.WordFilter
 import com.worddrill.app.domain.next.AppMode
 import com.worddrill.app.domain.next.NextPracticeMode
+import com.worddrill.app.ui.next.LocalNextEnglishUi
 import com.worddrill.app.ui.next.NextLibraryScreen
+import com.worddrill.app.ui.next.NextOnboardingSheet
 import com.worddrill.app.ui.next.NextPracticeScreen
 import com.worddrill.app.ui.next.NextReviewScreen
 import com.worddrill.app.ui.next.NextSessionScreen
@@ -118,12 +121,13 @@ import com.worddrill.app.util.Updater
 enum class MainTab(
     val route: String,
     val label: String,
+    val enLabel: String,
     val iconRes: Int,
 ) {
-    PRACTICE("practice", "练习", R.drawable.ic_nav_practice),
-    REVIEW("review", "复习", R.drawable.ic_nav_review),
-    LIBRARY("library", "词库", R.drawable.ic_nav_library),
-    MINE("mine", "我的", R.drawable.ic_nav_mine),
+    PRACTICE("practice", "练习", "Practice", R.drawable.ic_nav_practice),
+    REVIEW("review", "复习", "Review", R.drawable.ic_nav_review),
+    LIBRARY("library", "词库", "Library", R.drawable.ic_nav_library),
+    MINE("mine", "我的", "Me", R.drawable.ic_nav_mine),
 }
 
 private object SubRoute {
@@ -469,7 +473,9 @@ private fun WordDrillShell(
 
     val isMainTab = MainTab.entries.any { it.route == currentRoute }
     val bookId = state.selectedBook?.id ?: 1L
+    val isNextEnglishUi = settings.appMode == AppMode.NEXT && settings.nextEnglishUi
 
+    CompositionLocalProvider(LocalNextEnglishUi provides isNextEnglishUi) {
     WordDrillBackdrop {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 600.dp
@@ -522,7 +528,7 @@ private fun WordDrillShell(
                                     },
                                     label = {
                                         Text(
-                                            text = tab.label,
+                                            text = if (isNextEnglishUi) tab.enLabel else tab.label,
                                             fontSize = 11.sp,
                                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                         )
@@ -931,6 +937,26 @@ private fun WordDrillShell(
         )
     }
 
+    if (settings.appMode == AppMode.NEXT && !settings.nextOnboardingDone) {
+        NextOnboardingSheet(
+            initialFlashMastery = settings.nextFlashMastery,
+            initialSkipMastered = settings.nextSkipMastered,
+            initialCefrLevels = settings.nextMeaningCefrLevels,
+            initialEnglishUi = settings.nextEnglishUi,
+            onSkip = {
+                container.settingsStore.setNextOnboardingDone(true)
+            },
+            onComplete = { flashMastery, skipMastered, cefrLevels, englishUi ->
+                container.settingsStore.setNextFlashMastery(flashMastery)
+                container.settingsStore.setNextSkipMastered(skipMastered)
+                nextVm.setMeaningCefrLevels(cefrLevels)
+                container.settingsStore.setNextEnglishUi(englishUi)
+                container.settingsStore.setNextOnboardingDone(true)
+                nextVm.refresh()
+            },
+        )
+    }
+
     if (showInstallPermDialog) {
         AppConfirmSheet(
             title = "需要「安装未知应用」权限",
@@ -948,6 +974,7 @@ private fun WordDrillShell(
             },
         )
     }
+    }
 }
 
 /** 悬浮磨砂玻璃胶囊底部 Dock：居中圆角玻璃底座 + 柔光选中胶囊 + 弹性图标反馈。 */
@@ -957,6 +984,7 @@ private fun FloatingGlassDock(
     onSelectTab: (MainTab) -> Unit,
 ) {
     val p = WordDrillThemeTokens.palette
+    val en = LocalNextEnglishUi.current
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -1051,7 +1079,7 @@ private fun FloatingGlassDock(
                                 )
                                 Spacer(Modifier.height(2.dp))
                                 Text(
-                                    text = tab.label,
+                                    text = if (en) tab.enLabel else tab.label,
                                     fontSize = 11.sp,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                     color = contentTint,

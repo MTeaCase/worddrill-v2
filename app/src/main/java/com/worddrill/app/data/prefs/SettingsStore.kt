@@ -55,6 +55,8 @@ data class SettingsSnapshot(
     val nextFlashMastery: NextFlashMastery = NextFlashMastery.LEVEL_UP,
     val nextSkipMastered: Boolean = false,
     val nextMeaningCefrLevels: Set<NextCefrLevel> = emptySet(),
+    val nextOnboardingDone: Boolean = false,
+    val nextEnglishUi: Boolean = false,
 )
 
 class SettingsStore(context: Context) {
@@ -183,6 +185,14 @@ class SettingsStore(context: Context) {
 
     fun setNextSelectedBook(book: NextBookId) {
         update { putString(KEY_NEXT_SELECTED_BOOK, book.id) }
+    }
+
+    fun setNextOnboardingDone(done: Boolean) {
+        update { putBoolean(KEY_NEXT_ONBOARDING_DONE, done) }
+    }
+
+    fun setNextEnglishUi(enabled: Boolean) {
+        update { putBoolean(KEY_NEXT_ENGLISH_UI, enabled) }
     }
 
     fun setNextMeaningCefrLevels(levels: Set<NextCefrLevel>) {
@@ -373,6 +383,8 @@ class SettingsStore(context: Context) {
             appMode = AppMode.entries.find { it.name == prefs.getString(KEY_APP_MODE, null) }
                 ?: AppMode.STANDARD,
             nextSelectedBook = NextBookId.fromId(prefs.getString(KEY_NEXT_SELECTED_BOOK, null)),
+            nextOnboardingDone = prefs.getBoolean(KEY_NEXT_ONBOARDING_DONE, false),
+            nextEnglishUi = prefs.getBoolean(KEY_NEXT_ENGLISH_UI, false),
             nextFlashMastery = NextFlashMastery.entries.find { it.name == prefs.getString(KEY_NEXT_FLASH_MASTERY, null) }
                 ?: NextFlashMastery.LEVEL_UP,
             nextSkipMastered = prefs.getBoolean(KEY_NEXT_SKIP_MASTERED, false),
@@ -386,6 +398,8 @@ class SettingsStore(context: Context) {
         private const val KEY_SYNC_SETTINGS_UPDATED_AT = "sync_settings_updated_at"
         private const val KEY_APP_MODE = "app_mode"
         private const val KEY_NEXT_SELECTED_BOOK = "next_selected_book"
+        private const val KEY_NEXT_ONBOARDING_DONE = "next_onboarding_done"
+        private const val KEY_NEXT_ENGLISH_UI = "next_english_ui"
         private const val KEY_NEXT_FLASH_MASTERY = "next_flash_mastery"
         private const val KEY_NEXT_SKIP_MASTERED = "next_skip_mastered"
         private const val KEY_NEXT_MEANING_CEFR = "next_meaning_cefr_levels"

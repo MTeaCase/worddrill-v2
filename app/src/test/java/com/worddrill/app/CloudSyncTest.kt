@@ -92,7 +92,7 @@ class CloudSyncTest {
     }
 
     @Test
-    fun appModeAndNextBookStayLocalWhenCloudIsBound() = runTest {
+    fun appModeAndNextSettingsStayLocalWhenCloudIsBound() = runTest {
         withCloud {
             setDays(1)
             createSpace()
@@ -108,6 +108,21 @@ class CloudSyncTest {
             assertEquals(NextBookId.CET4, settings.snapshot().nextSelectedBook)
             assertEquals(at, settings.snapshot().settingsUpdatedAt)
             assertFalse(manager.state.value.dirty)
+
+            assertFalse(settings.snapshot().nextOnboardingDone)
+            assertFalse(settings.snapshot().nextEnglishUi)
+            settings.setNextOnboardingDone(true)
+            testScheduler.runCurrent()
+            assertTrue(settings.snapshot().nextOnboardingDone)
+            assertFalse(settings.snapshot().nextEnglishUi)
+            assertEquals(at, settings.snapshot().settingsUpdatedAt)
+            assertFalse(manager.state.value.dirty)
+
+            settings.setNextEnglishUi(true)
+            testScheduler.runCurrent()
+            assertTrue(settings.snapshot().nextEnglishUi)
+            assertEquals(at, settings.snapshot().settingsUpdatedAt)
+            assertFalse(manager.state.value.dirty)
             assertRevision(1, 1)
 
             settings.setDailyGoal(45)
@@ -117,17 +132,27 @@ class CloudSyncTest {
     }
 
     @Test
-    fun syncableJsonExcludesAndIgnoresAppModeAndNextBook() {
+    fun syncableJsonExcludesAndIgnoresAppModeAndNextSettings() {
         val store = SettingsStore(context)
         store.setAppMode(AppMode.NEXT)
         store.setNextSelectedBook(NextBookId.CET4)
+        store.setNextOnboardingDone(true)
+        store.setNextEnglishUi(true)
         val exported = store.exportSyncableJson()
         assertFalse(exported.has("appMode"))
         assertFalse(exported.has("nextSelectedBook"))
+        assertFalse(exported.has("nextOnboardingDone"))
+        assertFalse(exported.has("nextEnglishUi"))
+        assertFalse(exported.has("next_onboarding_done"))
+        assertFalse(exported.has("next_english_ui"))
 
         val incoming = JSONObject()
             .put("appMode", AppMode.STANDARD.name)
             .put("nextSelectedBook", NextBookId.GAOKAO_3500.id)
+            .put("nextOnboardingDone", false)
+            .put("nextEnglishUi", false)
+            .put("next_onboarding_done", false)
+            .put("next_english_ui", false)
         val before = store.snapshot()
         assertFalse(store.importSyncableJson(incoming, before.settingsUpdatedAt + 1))
         assertEquals(before, store.snapshot())
@@ -137,6 +162,9 @@ class CloudSyncTest {
         assertEquals(45, store.snapshot().dailyGoal)
         assertEquals(AppMode.NEXT, store.snapshot().appMode)
         assertEquals(NextBookId.CET4, store.snapshot().nextSelectedBook)
+        val reloaded = SettingsStore(context).snapshot()
+        assertTrue(reloaded.nextOnboardingDone)
+        assertTrue(reloaded.nextEnglishUi)
     }
 
     @Test

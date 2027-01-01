@@ -68,7 +68,9 @@ import com.worddrill.app.domain.model.ThemeMode
 import com.worddrill.app.domain.next.AppMode
 import com.worddrill.app.domain.next.NextFlashMastery
 import com.worddrill.app.ui.MainUiState
+import com.worddrill.app.ui.next.LocalNextEnglishUi
 import com.worddrill.app.ui.next.NextUiState
+import com.worddrill.app.ui.next.nextText
 import com.worddrill.app.data.sync.SyncOutcome
 import com.worddrill.app.ui.components.AppBottomSheet
 import com.worddrill.app.ui.components.AppConfirmSheet
@@ -305,18 +307,19 @@ fun MineScreen(
 
         if (settings.appMode == AppMode.NEXT) {
             item {
+                val en = LocalNextEnglishUi.current
                 Column {
-                    SectionHeader(title = "Next 学习设置")
+                    SectionHeader(title = nextText(en, "Next 学习设置", "Next Settings"))
                     GlassCard {
                         SettingRowItem(
                             iconRes = R.drawable.ic_flashcard,
                             iconTint = p.brand,
                             iconBg = p.brandContainer,
-                            title = "闪卡掌握等级",
-                            subtitle = "英文闪卡点「记得」时的义项等级更新方式",
+                            title = nextText(en, "闪卡掌握等级", "Flashcard Mastery"),
+                            subtitle = nextText(en, "英文闪卡点「记得」时的义项等级更新方式", "Level update rule when marking a flashcard as known"),
                             trailingText = when (settings.nextFlashMastery) {
-                                NextFlashMastery.LEVEL_UP -> "升一级"
-                                NextFlashMastery.MASTERED -> "标为已掌握"
+                                NextFlashMastery.LEVEL_UP -> nextText(en, "升一级", "Level Up")
+                                NextFlashMastery.MASTERED -> nextText(en, "标为已掌握", "Mastered")
                             },
                             showChevron = true,
                             onClick = { showNextFlashMasterySheet = true },
@@ -326,14 +329,30 @@ fun MineScreen(
                             iconRes = R.drawable.ic_check_circle,
                             iconTint = p.mint,
                             iconBg = p.mintContainer,
-                            title = "不再抽取已掌握单词",
-                            subtitle = "自动抽题跳过 7 级义项；同词其他未掌握义项仍可练习",
+                            title = nextText(en, "不再抽取已掌握单词", "Skip Mastered Senses"),
+                            subtitle = nextText(en, "自动抽题跳过 7 级义项；同词其他未掌握义项仍可练习", "Exclude Level 7 senses from automatic practice pools"),
                             trailingContent = {
                                 Switch(
                                     checked = settings.nextSkipMastered,
                                     onCheckedChange = {
                                         container.settingsStore.setNextSkipMastered(it)
                                         onRefreshNext()
+                                    },
+                                )
+                            },
+                        )
+                        SettingRowDivider()
+                        SettingRowItem(
+                            iconRes = R.drawable.ic_translate,
+                            iconTint = p.cyan,
+                            iconBg = p.cyanContainer,
+                            title = nextText(en, "Next 全英文界面", "Full English UI (Next)"),
+                            subtitle = nextText(en, "仅在 Next 模式下将界面导航、按钮与提示切换为英文（仅本机生效）", "Display Next navigation, buttons and labels in English (local only)"),
+                            trailingContent = {
+                                Switch(
+                                    checked = settings.nextEnglishUi,
+                                    onCheckedChange = {
+                                        container.settingsStore.setNextEnglishUi(it)
                                     },
                                 )
                             },

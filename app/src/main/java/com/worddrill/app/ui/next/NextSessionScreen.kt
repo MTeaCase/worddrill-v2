@@ -110,6 +110,7 @@ fun NextSessionScreen(
     onBack: () -> Unit,
 ) {
     val p = WordDrillThemeTokens.palette
+    val en = LocalNextEnglishUi.current
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val sessionId = remember(cards) { UUID.randomUUID().toString() }
@@ -126,13 +127,13 @@ fun NextSessionScreen(
     val undoStack = remember(cards) { mutableStateListOf<NextUndoRecord>() }
 
     val title = when (mode) {
-        NextPracticeMode.TODAY -> "今日练习 · Next"
-        NextPracticeMode.DUE -> "到期复习 · Next"
-        NextPracticeMode.SPECIAL_FLASH -> "英文闪卡 · Next"
-        NextPracticeMode.SPECIAL_MEANING -> "英文释义选择 · Next"
-        NextPracticeMode.SPECIAL_LISTEN_MEANING -> "听音选义 · Next"
-        NextPracticeMode.SPECIAL_LISTEN_WORD -> "听义选词 · Next"
-        NextPracticeMode.MISTAKES -> "错题重练 · Next"
+        NextPracticeMode.TODAY -> nextText(en, "今日练习 · Next", "Today's Drill")
+        NextPracticeMode.DUE -> nextText(en, "到期复习 · Next", "Due Review")
+        NextPracticeMode.SPECIAL_FLASH -> nextText(en, "英文闪卡 · Next", "Flashcards")
+        NextPracticeMode.SPECIAL_MEANING -> nextText(en, "英文释义选择 · Next", "Meaning Choice")
+        NextPracticeMode.SPECIAL_LISTEN_MEANING -> nextText(en, "听音选义 · Next", "Listen → Meaning")
+        NextPracticeMode.SPECIAL_LISTEN_WORD -> nextText(en, "听义选词 · Next", "Listen → Word")
+        NextPracticeMode.MISTAKES -> nextText(en, "错题重练 · Next", "Mistakes Drill")
     }
 
     if (cards.isEmpty()) {
@@ -296,7 +297,7 @@ fun NextSessionScreen(
                         onClick = ::undoLast,
                     ) {
                         Text(
-                            text = "撤销",
+                            text = nextText(en, "撤销", "Undo"),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = p.textSecondary,
@@ -661,7 +662,7 @@ private fun NextFlashcardBody(
                 onClick = { onJudge(false) },
             ) {
                 Box(modifier = Modifier.padding(vertical = 13.dp), contentAlignment = Alignment.Center) {
-                    Text("忘了 (左滑)", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = p.wrong)
+                    Text(nextText(LocalNextEnglishUi.current, "忘了 (左滑)", "Forgot"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = p.wrong)
                 }
             }
             Surface(
@@ -671,7 +672,7 @@ private fun NextFlashcardBody(
                 onClick = onToggleFlip,
             ) {
                 Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp), contentAlignment = Alignment.Center) {
-                    Text("翻面", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = p.textPrimary)
+                    Text(nextText(LocalNextEnglishUi.current, "翻面", "Flip"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = p.textPrimary)
                 }
             }
             Surface(
@@ -681,7 +682,7 @@ private fun NextFlashcardBody(
                 onClick = { onJudge(true) },
             ) {
                 Box(modifier = Modifier.padding(vertical = 13.dp), contentAlignment = Alignment.Center) {
-                    Text("记得 (右滑)", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text(nextText(LocalNextEnglishUi.current, "记得 (右滑)", "Known"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 }
             }
         }
@@ -863,7 +864,7 @@ private fun NextMeaningChoiceBody(
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = p.brand),
             ) {
-                Text("下一题", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Text(nextText(LocalNextEnglishUi.current, "下一题", "Next"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -955,7 +956,7 @@ private fun NextListeningChoiceBody(
                                 tint = Color.White,
                                 modifier = Modifier.size(16.dp),
                             )
-                            Text("重播", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            Text(nextText(LocalNextEnglishUi.current, "重播", "Replay"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
                         }
                     }
                     Surface(
@@ -974,7 +975,7 @@ private fun NextListeningChoiceBody(
                                 tint = p.brand,
                                 modifier = Modifier.size(15.dp),
                             )
-                            Text("慢速 0.7×", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = p.brand)
+                            Text(nextText(LocalNextEnglishUi.current, "慢速 0.7×", "Slow 0.7×"), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = p.brand)
                         }
                     }
                     if (isListenWord && !answered) {
@@ -1153,7 +1154,7 @@ private fun NextListeningChoiceBody(
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = p.brand),
             ) {
-                Text("下一题", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Text(nextText(LocalNextEnglishUi.current, "下一题", "Next"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -1172,6 +1173,7 @@ private fun NextSessionResultView(
     onBack: () -> Unit,
 ) {
     val p = WordDrillThemeTokens.palette
+    val en = LocalNextEnglishUi.current
     val accuracy = if (meaningTotal > 0) meaningCorrect * 100 / meaningTotal else 100
 
     Column(
@@ -1185,7 +1187,7 @@ private fun NextSessionResultView(
             Text(title, fontSize = 13.sp, color = Color(0xFFBAE6FD))
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "本轮已完成！",
+                text = nextText(en, "本轮已完成！", "Session Complete!"),
                 fontSize = 26.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color(0xFFF1F5F9),
@@ -1193,9 +1195,9 @@ private fun NextSessionResultView(
             Spacer(Modifier.height(10.dp))
             Text(
                 text = buildString {
-                    append("共完成 $total 项")
-                    if (meaningTotal > 0) append(" · 客观题 $meaningCorrect/$meaningTotal ($accuracy%)")
-                    if (flashTotal > 0) append(" · 闪卡记得 $flashCorrect/$flashTotal")
+                    append(nextText(en, "共完成 $total 项", "$total items completed"))
+                    if (meaningTotal > 0) append(nextText(en, " · 客观题 $meaningCorrect/$meaningTotal ($accuracy%)", " · Quiz $meaningCorrect/$meaningTotal ($accuracy%)"))
+                    if (flashTotal > 0) append(nextText(en, " · 闪卡记得 $flashCorrect/$flashTotal", " · Flashcards $flashCorrect/$flashTotal"))
                 },
                 fontSize = 13.sp,
                 color = Color(0xFFBAE6FD),
@@ -1213,7 +1215,7 @@ private fun NextSessionResultView(
                     .height(48.dp),
                 shape = RoundedCornerShape(16.dp),
             ) {
-                Text("返回首页", color = p.textPrimary, fontWeight = FontWeight.SemiBold)
+                Text(nextText(en, "返回首页", "Back"), color = p.textPrimary, fontWeight = FontWeight.SemiBold)
             }
             Button(
                 onClick = onPlayAgain,
@@ -1223,7 +1225,7 @@ private fun NextSessionResultView(
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = p.brand),
             ) {
-                Text("再来一轮", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(nextText(en, "再来一轮", "Play Again"), color = Color.White, fontWeight = FontWeight.Bold)
             }
         }
     }
