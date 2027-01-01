@@ -10,6 +10,7 @@ import com.worddrill.app.di.AppContainer
 import com.worddrill.app.domain.next.NextBookId
 import com.worddrill.app.domain.next.NextCard
 import com.worddrill.app.domain.next.NextCatalog
+import com.worddrill.app.domain.next.NextCefrLevel
 import com.worddrill.app.domain.next.NextDays
 import com.worddrill.app.domain.next.NextLearningSnapshot
 import com.worddrill.app.domain.next.NextPlanner
@@ -67,6 +68,8 @@ data class NextUiState(
     val weekCorrect: Int = 0,
     val levelCounts: List<Int> = List(NextScheduler.intervals.size) { 0 },
     val activeSession: NextActiveSession? = null,
+    val meaningCefrLevels: Set<NextCefrLevel> = emptySet(),
+    val cefrWordCounts: Map<NextCefrLevel, Int> = emptyMap(),
 ) {
     val weekAccuracyPercent: Int
         get() = if (weekObjective > 0) (weekCorrect * 100 / weekObjective) else 0
@@ -121,6 +124,7 @@ class NextViewModel(
             val snap = settingsStore.snapshot()
             val bookId = snap.nextSelectedBook
             val skipMastered = snap.nextSkipMastered
+            _uiState.update { it.copy(meaningCefrLevels = snap.nextMeaningCefrLevels) }
             val cached = nextRepo.cachedCatalog(bookId)
             val switchingBook = _uiState.value.catalog?.bookId != bookId
             if (switchingBook && cached == null) {
@@ -151,6 +155,14 @@ class NextViewModel(
                         val newCount = planner.newSenses(learning.progress).size
                         val mistakes = planner.mistakes(learning.progress)
                         val nextDue = planner.nextDueDay(learning.progress)
+
+                        val cefrCounts = NextCefrLevel.entries.associateWith { 0 }.toMutableMap()
+                        for (word in catalog.words) {
+                            val level = NextCefrLevel.fromCode(word.cefrLevel) ?: continue
+                            if (word.senses.any { it.hasEnglishDefinition }) {
+                                cefrCounts[level] = cefrCounts.getValue(level) + 1
+                            }
+                        }
 
                         val levelBuckets = IntArray(NextScheduler.intervals.size)
                         var mastered = 0
@@ -188,10 +200,12 @@ class NextViewModel(
                             weekObjective = weekObjective,
                             weekCorrect = weekCorrect,
                             levelCounts = levelBuckets.toList(),
+                            cefrWordCounts = cefrCounts,
                         )
                     }
                     searchJob?.cancel()
-                    _uiState.value = computed
+                    // Keep any selection made while the catalog was loading.
+                    _uiState.update { computed.copy(meaningCefrLevels = it.meaningCefrLevels) }
                     if (computed.query != curQuery || computed.filter != curFilter) updateFilter(computed.filter)
                     preloadOtherCatalogs()
                 },
@@ -202,6 +216,7 @@ class NextViewModel(
                             isSwitchingBook = false,
                             bookId = bookId,
                             catalog = null,
+                            cefrWordCounts = emptyMap(),
                             errorMessage = err.message?.takeIf { m -> m.isNotBlank() }
                                 ?: "Next 词库加载失败，请检查资源完整性",
                             snapshot = learning,
@@ -275,6 +290,11 @@ class NextViewModel(
         }
     }
 
+    fun setMeaningCefrLevels(levels: Set<NextCefrLevel>) {
+        settingsStore.setNextMeaningCefrLevels(levels)
+        _uiState.update { it.copy(meaningCefrLevels = levels) }
+    }
+
     suspend fun startSession(
         mode: NextPracticeMode,
         onlySenseId: String? = null,
@@ -297,6 +317,9 @@ class NextViewModel(
                     today = today,
                     onlySenseId = onlySenseId,
                     limit = limit,
+                    cefrLevels = if (mode == NextPracticeMode.SPECIAL_MEANING) {
+                        snap.nextMeaningCefrLevels
+                    } else emptySet(),
                 )
             }
             if (cards.isNotEmpty()) {

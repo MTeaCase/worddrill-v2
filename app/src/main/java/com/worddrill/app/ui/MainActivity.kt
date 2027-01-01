@@ -379,9 +379,11 @@ private fun WordDrillShell(
             val cards = nextVm.startSession(mode = mode, onlySenseId = onlySenseId, limit = 10) ?: return@launch
             if (cards.isEmpty()) {
                 vm.showNotice(
-                    when (mode) {
-                        NextPracticeMode.DUE -> "当前没有到期的义项"
-                        NextPracticeMode.MISTAKES -> "当前没有可重练的错题"
+                    when {
+                        mode == NextPracticeMode.DUE -> "当前没有到期的义项"
+                        mode == NextPracticeMode.MISTAKES -> "当前没有可重练的错题"
+                        mode == NextPracticeMode.SPECIAL_MEANING && nextState.meaningCefrLevels.isNotEmpty() ->
+                            "所选 CEFR 等级下暂无可练习的义项"
                         else -> "当前没有可练习的义项"
                     },
                 )
@@ -581,6 +583,7 @@ private fun WordDrillShell(
                                     NextPracticeScreen(
                                         state = nextState,
                                         onSelectBook = nextVm::selectBook,
+                                        onSetMeaningCefrLevels = nextVm::setMeaningCefrLevels,
                                         onSwitchToStandard = { switchAppMode(AppMode.STANDARD) },
                                         onRetryLoad = nextVm::refresh,
                                         onStartPractice = { mode -> launchNextPractice(mode) },

@@ -101,13 +101,18 @@ class NextPlanner(
         today: String,
         onlySenseId: String? = null,
         limit: Int = 10,
+        cefrLevels: Set<NextCefrLevel> = emptySet(),
     ): List<NextCard> {
+        val filterByCefr = mode == NextPracticeMode.SPECIAL_MEANING && cefrLevels.isNotEmpty()
         val pool = when (mode) {
             NextPracticeMode.TODAY -> due(states, today) + newSenses(states)
             NextPracticeMode.DUE -> due(states, today)
             NextPracticeMode.SPECIAL_FLASH -> eligible(states).shuffled(random)
             NextPracticeMode.SPECIAL_MEANING, NextPracticeMode.SPECIAL_LISTEN_MEANING,
-            NextPracticeMode.SPECIAL_LISTEN_WORD -> eligible(states).filter { it.hasEnglishDefinition }.shuffled(random)
+            NextPracticeMode.SPECIAL_LISTEN_WORD -> eligible(states).filter { sense ->
+                sense.hasEnglishDefinition && (!filterByCefr ||
+                    NextCefrLevel.fromCode(catalog.wordsById[sense.wordId]?.cefrLevel) in cefrLevels)
+            }.shuffled(random)
             NextPracticeMode.MISTAKES -> if (onlySenseId == null) practiceMistakes(states)
                 else mistakes(states).filter { it.id == onlySenseId }
         }

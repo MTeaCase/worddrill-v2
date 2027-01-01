@@ -12,6 +12,7 @@ import com.worddrill.app.domain.model.PracticeOrder
 import com.worddrill.app.domain.model.ThemeMode
 import com.worddrill.app.domain.next.AppMode
 import com.worddrill.app.domain.next.NextBookId
+import com.worddrill.app.domain.next.NextCefrLevel
 import com.worddrill.app.domain.next.NextFlashMastery
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -53,6 +54,7 @@ data class SettingsSnapshot(
     val nextSelectedBook: NextBookId = NextBookId.GAOKAO_3500,
     val nextFlashMastery: NextFlashMastery = NextFlashMastery.LEVEL_UP,
     val nextSkipMastered: Boolean = false,
+    val nextMeaningCefrLevels: Set<NextCefrLevel> = emptySet(),
 )
 
 class SettingsStore(context: Context) {
@@ -181,6 +183,10 @@ class SettingsStore(context: Context) {
 
     fun setNextSelectedBook(book: NextBookId) {
         update { putString(KEY_NEXT_SELECTED_BOOK, book.id) }
+    }
+
+    fun setNextMeaningCefrLevels(levels: Set<NextCefrLevel>) {
+        update { putString(KEY_NEXT_MEANING_CEFR, levels.sorted().joinToString(",") { it.code }) }
     }
 
     fun setNextFlashMastery(mastery: NextFlashMastery) {
@@ -370,6 +376,8 @@ class SettingsStore(context: Context) {
             nextFlashMastery = NextFlashMastery.entries.find { it.name == prefs.getString(KEY_NEXT_FLASH_MASTERY, null) }
                 ?: NextFlashMastery.LEVEL_UP,
             nextSkipMastered = prefs.getBoolean(KEY_NEXT_SKIP_MASTERED, false),
+            nextMeaningCefrLevels = prefs.getString(KEY_NEXT_MEANING_CEFR, null).orEmpty()
+                .split(',').mapNotNull { NextCefrLevel.fromCode(it) }.toSet(),
         )
     }
 
@@ -380,6 +388,7 @@ class SettingsStore(context: Context) {
         private const val KEY_NEXT_SELECTED_BOOK = "next_selected_book"
         private const val KEY_NEXT_FLASH_MASTERY = "next_flash_mastery"
         private const val KEY_NEXT_SKIP_MASTERED = "next_skip_mastered"
+        private const val KEY_NEXT_MEANING_CEFR = "next_meaning_cefr_levels"
         private const val KEY_GOAL = "daily_goal"
         private const val KEY_TTS = "tts_enabled"
         private const val KEY_OFFLINE_TTS = "tts_offline"

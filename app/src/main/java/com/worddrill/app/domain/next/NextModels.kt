@@ -11,6 +11,15 @@ enum class NextBookId(val id: String, val displayName: String, val assetPath: St
     }
 }
 
+enum class NextCefrLevel(val code: String) {
+    A1("A1"), A2("A2"), B1("B1"), B2("B2"), C1("C1"), C2("C2");
+
+    companion object {
+        fun fromCode(raw: String?): NextCefrLevel? =
+            raw?.trim()?.uppercase()?.let { code -> entries.firstOrNull { it.code == code } }
+    }
+}
+
 enum class NextFlashMastery { LEVEL_UP, MASTERED }
 enum class NextKind { FLASH, MEANING, LISTEN_MEANING, LISTEN_WORD }
 enum class NextPracticeMode {

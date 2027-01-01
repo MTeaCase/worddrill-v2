@@ -13,7 +13,7 @@ class NextEngineAndCatalogTest {
         NextBookId.GAOKAO_3500,
         """
         [
-          {"word_id":"w1","word":"learn","forms":{"past":"learned / learnt"},
+          {"word_id":"w1","word":"learn","tags":{"cefr_level":"B2"},"forms":{"past":"learned / learnt"},
            "phrases":[{"phrase_id":"p1","phrase_en":"learn by heart","definition_zh":"背熟"}],
            "senses":[
              {"sense_id":"study","definition_en":"gain knowledge","definition_zh":"学习",
@@ -27,7 +27,7 @@ class NextEngineAndCatalogTest {
             {"sense_id":"student","definition_en":"a pupil","definition_zh":"学生"}]},
           {"word_id":"w4","word":"relearn","senses":[
             {"sense_id":"again","definition_en":"study again","definition_zh":"重新学习"}]},
-          {"word_id":"w5","word":"sail","senses":[
+          {"word_id":"w5","word":"sail","tags":{"cefr_level":"A2"},"senses":[
             {"sense_id":"boat","definition_en":"travel by boat","definition_zh":"航行"}]},
           {"word_id":"w6","word":"bake","senses":[
             {"sense_id":"oven","definition_en":"cook in an oven","definition_zh":"烘焙"}]},
@@ -84,6 +84,30 @@ class NextEngineAndCatalogTest {
         for (choice in question.options) {
             assertEquals(translations.getValue(choice), catalog.choiceTranslation(question, choice))
         }
+    }
+
+    @Test
+    fun meaningCefrFilterKeepsBothB2SensesAndUsesOtherWordsForDistractors() {
+        val cards = planner.plan(
+            NextPracticeMode.SPECIAL_MEANING, emptyMap(), today, cefrLevels = setOf(NextCefrLevel.B2),
+        )
+        assertEquals(setOf("study", "teach"), cards.map { it.sense.id }.toSet())
+        assertTrue(cards.all { it.word.cefrLevel == "B2" && it.choices.size == 4 })
+    }
+
+    @Test
+    fun emptyMeaningCefrFilterIncludesAllDefinableSensesEvenWithoutTags() {
+        val cards = planner.plan(NextPracticeMode.SPECIAL_MEANING, emptyMap(), today, cefrLevels = emptySet())
+        val expected = catalog.senses.filter { it.hasEnglishDefinition }.map { it.id }.toSet()
+        assertEquals(expected, cards.map { it.sense.id }.toSet())
+    }
+
+    @Test
+    fun unmatchedMeaningCefrFilterReturnsNoCards() {
+        val cards = planner.plan(
+            NextPracticeMode.SPECIAL_MEANING, emptyMap(), today, cefrLevels = setOf(NextCefrLevel.C2),
+        )
+        assertTrue(cards.isEmpty())
     }
 
     @Test

@@ -52,6 +52,7 @@ import com.worddrill.app.domain.model.Accent
 import com.worddrill.app.domain.next.AppMode
 import com.worddrill.app.domain.next.NextBookId
 import com.worddrill.app.domain.next.NextCatalog
+import com.worddrill.app.domain.next.NextCefrLevel
 import com.worddrill.app.domain.next.NextPracticeMode
 import com.worddrill.app.domain.next.NextProgress
 import com.worddrill.app.domain.next.NextScheduler
@@ -136,12 +137,14 @@ fun NextCatalogErrorView(
 fun NextPracticeScreen(
     state: NextUiState,
     onSelectBook: (NextBookId) -> Unit,
+    onSetMeaningCefrLevels: (Set<NextCefrLevel>) -> Unit,
     onSwitchToStandard: () -> Unit,
     onRetryLoad: () -> Unit,
     onStartPractice: (NextPracticeMode) -> Unit,
     onOpenReview: () -> Unit,
 ) {
     val p = WordDrillThemeTokens.palette
+    var showCefrSheet by remember { mutableStateOf(false) }
 
     if (state.errorMessage != null) {
         NextCatalogErrorView(
@@ -343,12 +346,23 @@ fun NextPracticeScreen(
                 modifier = Modifier.weight(1f),
                 onClick = { onStartPractice(NextPracticeMode.SPECIAL_FLASH) },
             )
+            val cefrBadge = remember(state.meaningCefrLevels) {
+                val sorted = NextCefrLevel.entries.filter { it in state.meaningCefrLevels }
+                when {
+                    sorted.isEmpty() -> "CEFR 全部"
+                    sorted.size <= 2 -> sorted.joinToString("·") { it.code }
+                    else -> "CEFR ${sorted.size}级"
+                }
+            }
             NextModeEntryCard(
                 title = "英文释义选择",
                 subtitle = "例句语境 · 四选一英英辨析",
                 iconRes = R.drawable.ic_translate,
                 accentColor = p.cyan,
                 accentBg = p.cyanContainer,
+                badgeText = cefrBadge,
+                badgeActive = state.meaningCefrLevels.isNotEmpty(),
+                onBadgeClick = { showCefrSheet = true },
                 modifier = Modifier.weight(1f),
                 onClick = { onStartPractice(NextPracticeMode.SPECIAL_MEANING) },
             )
@@ -408,6 +422,199 @@ fun NextPracticeScreen(
             }
         }
     }
+
+    if (showCefrSheet) {
+        NextCefrFilterSheet(
+            bookName = state.bookId.displayName,
+            selectedLevels = state.meaningCefrLevels,
+            levelCounts = state.cefrWordCounts,
+            onDismiss = { showCefrSheet = false },
+            onApply = { levels, startNow ->
+                onSetMeaningCefrLevels(levels)
+                showCefrSheet = false
+                if (startNow) onStartPractice(NextPracticeMode.SPECIAL_MEANING)
+            },
+        )
+    }
+}
+
+@Composable
+private fun NextCefrFilterSheet(
+    bookName: String,
+    selectedLevels: Set<NextCefrLevel>,
+    levelCounts: Map<NextCefrLevel, Int>,
+    onDismiss: () -> Unit,
+    onApply: (Set<NextCefrLevel>, Boolean) -> Unit,
+) {
+    val p = WordDrillThemeTokens.palette
+    var draft by remember(selectedLevels) { mutableStateOf(selectedLevels) }
+    val allAvailable = remember(levelCounts) { levelCounts.values.sum() }
+    val selectedAvailable = remember(draft, levelCounts) {
+        if (draft.isEmpty()) allAvailable else draft.sumOf { levelCounts[it] ?: 0 }
+    }
+
+    AppBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = "英文释义选择 · CEFR 范围",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.textPrimary,
+                    )
+                    Text(
+                        text = "$bookName · 当前范围 $selectedAvailable 词（支持多选）",
+                        fontSize = 12.sp,
+                        color = p.textSecondary,
+                    )
+                }
+                if (draft.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = p.surfaceVariant,
+                        onClick = { draft = emptySet() },
+                    ) {
+                        Text(
+                            text = "重置全部",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = p.textSecondary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
+                }
+            }
+
+            // 全部选项
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = if (draft.isEmpty()) p.brandContainer else p.surfaceVariant.copy(alpha = 0.7f),
+                border = BorderStroke(
+                    width = if (draft.isEmpty()) 1.5.dp else 1.dp,
+                    color = if (draft.isEmpty()) p.brand else p.divider,
+                ),
+                onClick = { draft = emptySet() },
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "全部 CEFR 等级",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (draft.isEmpty()) p.brand else p.textPrimary,
+                    )
+                    Text(
+                        text = "$allAvailable 词",
+                        fontSize = 12.sp,
+                        color = if (draft.isEmpty()) p.brand else p.textHint,
+                    )
+                }
+            }
+
+            // A1-C2 2×3 网格
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                NextCefrLevel.entries.chunked(3).forEach { rowLevels ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        rowLevels.forEach { level ->
+                            val count = levelCounts[level] ?: 0
+                            val checked = level in draft
+                            val enabled = count > 0 || checked
+                            Surface(
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(14.dp),
+                                color = when {
+                                    checked -> p.cyanContainer
+                                    enabled -> p.glassCard
+                                    else -> p.surfaceVariant.copy(alpha = 0.45f)
+                                },
+                                border = BorderStroke(
+                                    width = if (checked) 1.5.dp else 1.dp,
+                                    color = when {
+                                        checked -> p.cyan
+                                        enabled -> p.glassStroke
+                                        else -> p.divider.copy(alpha = 0.5f)
+                                    },
+                                ),
+                                enabled = enabled,
+                                onClick = {
+                                    draft = if (checked) draft - level else draft + level
+                                },
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = level.code,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = when {
+                                            checked -> p.cyan
+                                            enabled -> p.textPrimary
+                                            else -> p.textHint
+                                        },
+                                    )
+                                    Text(
+                                        text = if (count > 0) "$count 词" else "暂无",
+                                        fontSize = 11.sp,
+                                        color = if (checked) p.cyan.copy(alpha = 0.85f) else p.textHint,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, bottom = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedButton(
+                    onClick = { onApply(draft, false) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Text("仅保存", color = p.textPrimary, fontWeight = FontWeight.SemiBold)
+                }
+                Button(
+                    onClick = { onApply(draft, true) },
+                    enabled = selectedAvailable > 0,
+                    modifier = Modifier
+                        .weight(1.3f)
+                        .height(46.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = p.brand),
+                ) {
+                    Text("保存并开始练习", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -434,24 +641,49 @@ private fun NextModeEntryCard(
     accentColor: Color,
     accentBg: Color,
     modifier: Modifier = Modifier,
+    badgeText: String? = null,
+    badgeActive: Boolean = false,
+    onBadgeClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val p = WordDrillThemeTokens.palette
     GlassCard(modifier = modifier, onClick = onClick) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(accentBg),
-                contentAlignment = Alignment.Center,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    painter = painterResource(iconRes),
-                    contentDescription = null,
-                    tint = accentColor,
-                    modifier = Modifier.size(20.dp),
-                )
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(accentBg),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(iconRes),
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                if (badgeText != null && onBadgeClick != null) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (badgeActive) accentBg else p.surfaceVariant,
+                        border = BorderStroke(1.dp, if (badgeActive) accentColor.copy(alpha = 0.45f) else p.divider),
+                        onClick = onBadgeClick,
+                    ) {
+                        Text(
+                            text = badgeText,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (badgeActive) accentColor else p.textSecondary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                }
             }
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
