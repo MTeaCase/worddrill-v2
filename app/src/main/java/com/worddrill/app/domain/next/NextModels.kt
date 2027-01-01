@@ -1,0 +1,110 @@
+package com.worddrill.app.domain.next
+
+enum class AppMode { STANDARD, NEXT }
+
+enum class NextBookId(val id: String, val displayName: String, val assetPath: String) {
+    GAOKAO_3500("gaokao_3500", "高中 3500 词", "next/words3500.min.json.gz"),
+    CET4("cet4", "大学英语四级", "next/words_cet4.min.json.gz");
+
+    companion object {
+        fun fromId(id: String?): NextBookId = entries.firstOrNull { it.id == id } ?: GAOKAO_3500
+    }
+}
+
+enum class NextFlashMastery { LEVEL_UP, MASTERED }
+enum class NextKind { FLASH, MEANING }
+enum class NextPracticeMode { TODAY, DUE, SPECIAL_FLASH, SPECIAL_MEANING, MISTAKES }
+
+data class NextExample(val id: String, val en: String, val zh: String)
+
+data class NextPhrase(
+    val id: String,
+    val en: String,
+    val definitionEn: String,
+    val definitionZh: String,
+    val exampleEn: String,
+    val exampleZh: String,
+)
+
+data class NextSense(
+    val id: String,
+    val wordId: String,
+    val word: String,
+    val partOfSpeech: String,
+    val senseType: String,
+    val definitionEn: String?,
+    val definitionZh: String,
+    val notDefinableInEn: Boolean,
+    val usageNote: String,
+    val examples: List<NextExample>,
+) {
+    val isRare get() = senseType == "rare"
+    val hasEnglishDefinition get() = !definitionEn.isNullOrBlank() && !notDefinableInEn
+    val primaryExample get() = examples.firstOrNull()
+}
+
+data class NextWord(
+    val id: String,
+    val lemmaId: String,
+    val word: String,
+    val phoneticUs: String,
+    val phoneticUk: String,
+    val senses: List<NextSense>,
+    val phrases: List<NextPhrase>,
+    val forms: Set<String>,
+    val cefrLevel: String,
+    val frequencyBand: Int,
+)
+
+data class NextQuestion(
+    val id: String,
+    val senseId: String,
+    val prompt: String,
+    val target: String,
+    val options: List<String>,
+    val answerIndex: Int,
+    val explanation: String,
+    val promptTranslation: String,
+) {
+    val correct: String get() = options[answerIndex]
+}
+
+data class NextCard(
+    val sense: NextSense,
+    val word: NextWord,
+    val kind: NextKind,
+    val question: NextQuestion?,
+    val choices: List<String>,
+    val attemptId: String,
+)
+
+data class NextProgress(
+    val senseId: String,
+    val level: Int = 0,
+    val dueDay: String? = null,
+    val scheduledDay: String? = null,
+    val mistakeActive: Boolean = false,
+    val streak: Int = 0,
+    val lastKind: String? = null,
+    val updatedAt: Long = 0L,
+)
+
+data class NextDayCount(val day: String, val total: Int, val objective: Int, val correct: Int)
+
+data class NextAttempt(
+    val id: String,
+    val sessionId: String,
+    val mode: NextPracticeMode,
+    val senseId: String,
+    val kind: NextKind,
+    val correct: Boolean,
+    val day: String,
+    val timeMs: Long,
+    val choice: String?,
+)
+
+data class NextLearningSnapshot(
+    val progress: Map<String, NextProgress>,
+    val favorites: Set<String>,
+    val recentDays: List<NextDayCount>,
+)

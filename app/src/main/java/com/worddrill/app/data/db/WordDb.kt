@@ -14,7 +14,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * SQLite 存储：与 1.x 系列完全同构（库名 worddrill.db、VERSION = 12），
+ * SQLite 存储：兼容 1.x 系列（库名 worddrill.db），
  * 保证 1.x 用户覆盖安装 2.0 时全部词库、错题、星标、复习排期与打卡记录无缝继承。
  */
 class WordDb(context: Context) : SQLiteOpenHelper(
@@ -140,6 +140,7 @@ class WordDb(context: Context) : SQLiteOpenHelper(
             """.trimIndent(),
         )
         createPhraseProgress(db)
+        createNextTables(db)
         seedBuiltin(db)
         WordlistMigration.markCurrent(appContext)
     }
@@ -237,6 +238,31 @@ class WordDb(context: Context) : SQLiteOpenHelper(
             runCatching { db.execSQL("ALTER TABLE words ADD COLUMN note TEXT NOT NULL DEFAULT ''") }
         }
         if (oldVersion < 12) createPhraseProgress(db)
+        if (oldVersion < 13) createNextTables(db)
+    }
+
+    private fun createNextTables(db: SQLiteDatabase) {
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS next_progress(
+                sense_id TEXT PRIMARY KEY, level INTEGER NOT NULL DEFAULT 0,
+                due_day TEXT, scheduled_day TEXT, mistake_active INTEGER NOT NULL DEFAULT 0,
+                streak INTEGER NOT NULL DEFAULT 0, last_kind TEXT, updated_at INTEGER NOT NULL DEFAULT 0
+            )
+        """.trimIndent())
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS next_favorites(
+                word_id TEXT PRIMARY KEY, created_at INTEGER NOT NULL DEFAULT 0
+            )
+        """.trimIndent())
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS next_attempts(
+                id TEXT PRIMARY KEY, session_id TEXT NOT NULL, mode TEXT NOT NULL,
+                sense_id TEXT NOT NULL, kind TEXT NOT NULL, correct INTEGER NOT NULL,
+                day TEXT NOT NULL, time_ms INTEGER NOT NULL, choice TEXT
+            )
+        """.trimIndent())
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_next_attempts_day ON next_attempts(day)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_next_progress_due ON next_progress(due_day)")
     }
 
     private fun createPhraseProgress(db: SQLiteDatabase) {
@@ -359,7 +385,7 @@ class WordDb(context: Context) : SQLiteOpenHelper(
 
     companion object {
         const val NAME = "worddrill.db"
-        const val VERSION = 12
+        const val VERSION = 13
         const val BUILTIN_NAME = "高中 3500 词"
         const val CET4_NAME = "大学英语四级"
         private const val ASSET_3500 = "words3500.json"

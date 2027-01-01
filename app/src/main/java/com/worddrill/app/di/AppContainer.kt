@@ -4,6 +4,7 @@ import android.content.Context
 import com.worddrill.app.data.db.WordDb
 import com.worddrill.app.data.prefs.SettingsStore
 import com.worddrill.app.data.repo.BackupRepository
+import com.worddrill.app.data.repo.NextRepository
 import com.worddrill.app.data.repo.PhraseProgressRepository
 import com.worddrill.app.data.repo.ReviewRepository
 import com.worddrill.app.data.repo.StatsRepository
@@ -37,6 +38,11 @@ class AppContainer(context: Context) {
 
     val wordDb: WordDb by lazy { WordDb(appContext) }
     val settingsStore: SettingsStore by lazy { SettingsStore(appContext) }
+    val nextRepository: NextRepository by lazy {
+        NextRepository(appContext, wordDb, dispatchers) {
+            cloudSyncManager.markDirtyAndSchedulePush()
+        }
+    }
     val wordBookRepository: WordBookRepository by lazy {
         WordBookRepository(appContext, wordDb, dispatchers) {
             cloudSyncManager.markDirtyAndSchedulePush()
@@ -54,7 +60,10 @@ class AppContainer(context: Context) {
         StatsRepository(wordDb, dispatchers)
     }
     val backupRepository: BackupRepository by lazy {
-        BackupRepository(appContext, wordDb, wordBookRepository, reviewRepository, dispatchers, settingsStore)
+        BackupRepository(
+            appContext, wordDb, wordBookRepository, reviewRepository, dispatchers, settingsStore,
+            nextRepository = nextRepository,
+        )
     }
     val cloudSyncPrefs: CloudSyncPrefs by lazy { CloudSyncPrefs(appContext) }
     val cloudSyncClient: HttpCloudSyncClient by lazy {

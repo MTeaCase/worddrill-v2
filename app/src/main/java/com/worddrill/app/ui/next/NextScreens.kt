@@ -1,0 +1,1152 @@
+package com.worddrill.app.ui.next
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.worddrill.app.R
+import com.worddrill.app.domain.model.Accent
+import com.worddrill.app.domain.next.AppMode
+import com.worddrill.app.domain.next.NextBookId
+import com.worddrill.app.domain.next.NextCatalog
+import com.worddrill.app.domain.next.NextPracticeMode
+import com.worddrill.app.domain.next.NextProgress
+import com.worddrill.app.domain.next.NextScheduler
+import com.worddrill.app.domain.next.NextWord
+import com.worddrill.app.ui.components.AppBottomSheet
+import com.worddrill.app.ui.components.GlassCard
+import com.worddrill.app.ui.components.NextHeroGradientCard
+import com.worddrill.app.ui.components.PillBadge
+import com.worddrill.app.ui.components.PillChoiceChip
+import com.worddrill.app.ui.components.TopModeBadge
+import com.worddrill.app.ui.components.sheetTextFieldColors
+import com.worddrill.app.ui.theme.WordDrillDimens
+import com.worddrill.app.ui.theme.WordDrillThemeTokens
+import com.worddrill.app.util.TtsManager
+
+private val NextCyan = Color(0xFF38BDF8)
+private val NextHeroText = Color(0xFFF1F5F9)
+private val NextHeroSub = Color(0xFFBAE6FD)
+
+@Composable
+fun NextCatalogErrorView(
+    message: String,
+    onRetry: () -> Unit,
+    onSwitchToStandard: () -> Unit,
+) {
+    val p = WordDrillThemeTokens.palette
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        GlassCard {
+            Column(
+                modifier = Modifier.padding(22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_error_outline),
+                    contentDescription = null,
+                    tint = p.wrong,
+                    modifier = Modifier.size(36.dp),
+                )
+                Text(
+                    text = "Next 词库加载失败",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.textPrimary,
+                )
+                Text(
+                    text = message,
+                    fontSize = 13.sp,
+                    color = p.textSecondary,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onRetry,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Text("重试加载", color = p.textPrimary)
+                    }
+                    Button(
+                        onClick = onSwitchToStandard,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = p.brand),
+                    ) {
+                        Text("切回标准模式", color = Color.White)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun NextPracticeScreen(
+    state: NextUiState,
+    onSelectBook: (NextBookId) -> Unit,
+    onSwitchToStandard: () -> Unit,
+    onRetryLoad: () -> Unit,
+    onStartPractice: (NextPracticeMode) -> Unit,
+    onOpenReview: () -> Unit,
+) {
+    val p = WordDrillThemeTokens.palette
+
+    if (state.errorMessage != null) {
+        NextCatalogErrorView(
+            message = state.errorMessage,
+            onRetry = onRetryLoad,
+            onSwitchToStandard = onSwitchToStandard,
+        )
+        return
+    }
+
+    if (state.loading && state.catalog == null) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                CircularProgressIndicator(color = p.brand, strokeWidth = 3.dp)
+                Text("正在加载 Next 词库…", fontSize = 13.sp, color = p.textSecondary)
+            }
+        }
+        return
+    }
+
+    val totalSenses = state.catalog?.senses?.size ?: 0
+    val todayAvailable = (state.dueSenses.size + state.newSenseCount).coerceAtMost(10)
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = WordDrillDimens.ScreenPadding,
+            end = WordDrillDimens.ScreenPadding,
+            top = 14.dp,
+            bottom = 24.dp,
+        ),
+        verticalArrangement = Arrangement.spacedBy(WordDrillDimens.CardGap),
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "WordDrill",
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.textPrimary,
+                        letterSpacing = (-0.4).sp,
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color(0xFF10203A),
+                    ) {
+                        Text(
+                            text = "NEXT",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp,
+                            color = NextCyan,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+                TopModeBadge(
+                    currentMode = AppMode.NEXT,
+                    onToggle = onSwitchToStandard,
+                )
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                NextBookId.entries.forEach { book ->
+                    val selected = state.bookId == book
+                    val suffix = if (selected && state.catalog != null) " · ${state.catalog.words.size}" else ""
+                    PillChoiceChip(
+                        selected = selected,
+                        label = "${book.displayName}$suffix",
+                        onClick = { onSelectBook(book) },
+                    )
+                }
+            }
+        }
+
+        item {
+            NextHeroGradientCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column {
+                        Text(
+                            text = "今日英文练习",
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = NextHeroText,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "到期义项优先 · 跨词交错补齐",
+                            fontSize = 12.sp,
+                            color = NextHeroSub.copy(alpha = 0.85f),
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color.White.copy(alpha = 0.10f),
+                        border = BorderStroke(1.dp, NextCyan.copy(alpha = 0.35f)),
+                    ) {
+                        Text(
+                            text = "今日已练 ${state.todayCount}",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = NextCyan,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HeroMetricPill("待复习 ${state.dueSenses.size}")
+                    HeroMetricPill("新义项 ${state.newSenseCount}")
+                    HeroMetricPill("错题 ${state.mistakeSenses.size}")
+                }
+
+                Spacer(Modifier.height(16.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column {
+                        Text(
+                            text = "已掌握 ${state.masteredSenseCount} / $totalSenses",
+                            fontSize = 12.5.sp,
+                            color = NextHeroSub,
+                        )
+                        if (state.nextDueDay != null && state.dueSenses.isEmpty()) {
+                            Text(
+                                text = "下次复习：${state.nextDueDay}",
+                                fontSize = 11.sp,
+                                color = NextHeroSub.copy(alpha = 0.72f),
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = { onStartPractice(NextPracticeMode.TODAY) },
+                        enabled = todayAvailable > 0,
+                        shape = RoundedCornerShape(999.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = NextCyan,
+                            contentColor = Color(0xFF081220),
+                        ),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                    ) {
+                        Text(
+                            text = if (todayAvailable > 0) "开始练习 ($todayAvailable)" else "今日已完成",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Text(
+                text = "专项练习",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                color = p.textPrimary,
+            )
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                NextModeEntryCard(
+                    title = "英文闪卡",
+                    subtitle = "点击翻面 · 左滑忘右滑过",
+                    iconRes = R.drawable.ic_flashcard,
+                    accentColor = p.brand,
+                    accentBg = p.brandContainer,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onStartPractice(NextPracticeMode.SPECIAL_FLASH) },
+                )
+                NextModeEntryCard(
+                    title = "英文释义选择",
+                    subtitle = "例句语境 · 四选一英英辨析",
+                    iconRes = R.drawable.ic_translate,
+                    accentColor = p.cyan,
+                    accentBg = p.cyanContainer,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onStartPractice(NextPracticeMode.SPECIAL_MEANING) },
+                )
+            }
+        }
+
+        item {
+            GlassCard(onClick = onOpenReview) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            text = "近 7 天学习概况",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.textPrimary,
+                        )
+                        Text(
+                            text = "共练 ${state.weekTotal} 次 · 释义题正确率 ${state.weekAccuracyPercent}% · 学习中 ${state.learningSenseCount} 义项",
+                            fontSize = 12.sp,
+                            color = p.textSecondary,
+                        )
+                    }
+                    Icon(
+                        painter = painterResource(R.drawable.ic_chevron_right),
+                        contentDescription = null,
+                        tint = p.textHint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroMetricPill(text: String) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = Color.White.copy(alpha = 0.12f),
+    ) {
+        Text(
+            text = text,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = NextHeroText,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+        )
+    }
+}
+
+@Composable
+private fun NextModeEntryCard(
+    title: String,
+    subtitle: String,
+    iconRes: Int,
+    accentColor: Color,
+    accentBg: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val p = WordDrillThemeTokens.palette
+    GlassCard(modifier = modifier, onClick = onClick) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(accentBg),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(iconRes),
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = title,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    fontSize = 11.5.sp,
+                    color = p.textSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun NextReviewScreen(
+    state: NextUiState,
+    onSwitchToStandard: () -> Unit,
+    onRetryLoad: () -> Unit,
+    onStartDue: () -> Unit,
+    onStartAllMistakes: () -> Unit,
+    onRetryMistake: (String) -> Unit,
+) {
+    val p = WordDrillThemeTokens.palette
+
+    if (state.errorMessage != null) {
+        NextCatalogErrorView(
+            message = state.errorMessage,
+            onRetry = onRetryLoad,
+            onSwitchToStandard = onSwitchToStandard,
+        )
+        return
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = WordDrillDimens.ScreenPadding,
+            end = WordDrillDimens.ScreenPadding,
+            top = 14.dp,
+            bottom = 24.dp,
+        ),
+        verticalArrangement = Arrangement.spacedBy(WordDrillDimens.CardGap),
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "复习 · Next",
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.textPrimary,
+                    letterSpacing = (-0.4).sp,
+                )
+                PillBadge(
+                    text = state.bookId.displayName,
+                    containerColor = p.glassCard,
+                    contentColor = p.textSecondary,
+                )
+            }
+        }
+
+        item {
+            NextHeroGradientCard {
+                Text("到期义项复习", fontSize = 13.sp, color = NextHeroSub)
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column {
+                        Text(
+                            text = "${state.dueSenses.size} 项待复习",
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = NextHeroText,
+                        )
+                        Text(
+                            text = when {
+                                state.dueSenses.isNotEmpty() -> "按到期先后安排，同日答错降一级"
+                                state.nextDueDay != null -> "全部复习完成 · 下次到期 ${state.nextDueDay}"
+                                else -> "完成练习后将自动安排 0–7 级复习"
+                            },
+                            fontSize = 12.sp,
+                            color = NextHeroSub.copy(alpha = 0.85f),
+                        )
+                    }
+                    Button(
+                        onClick = onStartDue,
+                        enabled = state.dueSenses.isNotEmpty(),
+                        shape = RoundedCornerShape(999.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = NextCyan,
+                            contentColor = Color(0xFF081220),
+                        ),
+                    ) {
+                        Text("开始复习", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        item {
+            GlassCard {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "掌握等级分布（0–7 级）",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.textPrimary,
+                        )
+                        Text(
+                            text = "7 级已掌握 ${state.masteredSenseCount}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.mint,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        state.levelCounts.forEachIndexed { level, count ->
+                            val isMastered = level == NextScheduler.masteredLevel
+                            Surface(
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isMastered) p.mintContainer else p.surfaceVariant,
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(vertical = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Text(
+                                        text = "$count",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isMastered) p.mint else p.textPrimary,
+                                    )
+                                    Text(
+                                        text = "L$level",
+                                        fontSize = 10.sp,
+                                        color = p.textHint,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "错题本 (${state.mistakeSenses.size})",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.textPrimary,
+                )
+                if (state.mistakeSenses.isNotEmpty()) {
+                    PillBadge(
+                        text = "批量重练",
+                        containerColor = p.brandContainer,
+                        contentColor = p.brand,
+                        modifier = Modifier.clickable(onClick = onStartAllMistakes),
+                    )
+                }
+            }
+        }
+
+        if (state.mistakeSenses.isEmpty()) {
+            item {
+                GlassCard {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_check_circle),
+                            contentDescription = null,
+                            tint = p.mint,
+                            modifier = Modifier.size(28.dp),
+                        )
+                        Text("暂无待攻克错题", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = p.textPrimary)
+                        Text("英文释义题答错后会自动收录，连续答对 2 次移出", fontSize = 12.sp, color = p.textSecondary)
+                    }
+                }
+            }
+        } else {
+            items(state.mistakeSenses, key = { it.id }) { sense ->
+                val progress = state.snapshot.progress[sense.id]
+                GlassCard(onClick = { onRetryMistake(sense.id) }) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = sense.word,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = p.textPrimary,
+                                )
+                                Text(
+                                    text = sense.partOfSpeech,
+                                    fontSize = 11.sp,
+                                    color = p.textHint,
+                                )
+                                if (sense.isRare) {
+                                    PillBadge("僻义", p.warmBg, p.warn)
+                                }
+                            }
+                            Text(
+                                text = sense.definitionEn ?: sense.definitionZh,
+                                fontSize = 12.5.sp,
+                                color = p.textSecondary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "等级 L${progress?.level ?: 0} · 连对 ${progress?.streak ?: 0}/2",
+                                fontSize = 11.sp,
+                                color = p.textHint,
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        PillBadge(
+                            text = "重练",
+                            containerColor = p.wrongBg,
+                            contentColor = p.wrong,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun NextLibraryScreen(
+    state: NextUiState,
+    accent: Accent,
+    tts: TtsManager,
+    onSelectBook: (NextBookId) -> Unit,
+    onSearchChange: (String) -> Unit,
+    onFilterChange: (NextLibraryFilter) -> Unit,
+    onToggleFavorite: (String) -> Unit,
+    onSetManualLevel: (String, Int) -> Unit,
+    onSwitchToStandard: () -> Unit,
+    onRetryLoad: () -> Unit,
+) {
+    val p = WordDrillThemeTokens.palette
+    var selectedWord by remember { mutableStateOf<NextWord?>(null) }
+
+    if (state.errorMessage != null) {
+        NextCatalogErrorView(
+            message = state.errorMessage,
+            onRetry = onRetryLoad,
+            onSwitchToStandard = onSwitchToStandard,
+        )
+        return
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = WordDrillDimens.ScreenPadding),
+    ) {
+        Spacer(Modifier.height(14.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "词库 · Next",
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+                color = p.textPrimary,
+                letterSpacing = (-0.4).sp,
+            )
+            PillBadge(
+                text = "${state.filteredWords.size} 词",
+                containerColor = p.glassCard,
+                contentColor = p.textSecondary,
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            NextBookId.entries.forEach { book ->
+                PillChoiceChip(
+                    selected = state.bookId == book,
+                    label = book.displayName,
+                    onClick = { onSelectBook(book) },
+                )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        OutlinedTextField(
+            value = state.query,
+            onValueChange = onSearchChange,
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("搜索英文词头、释义或词组…", fontSize = 14.sp) },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            leadingIcon = {
+                Icon(
+                    painter = painterResource(R.drawable.ic_search),
+                    contentDescription = null,
+                    tint = p.textHint,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+            trailingIcon = {
+                if (state.query.isNotEmpty()) {
+                    IconButton(onClick = { onSearchChange("") }) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_close),
+                            contentDescription = "清除",
+                            tint = p.textHint,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            },
+            colors = sheetTextFieldColors(),
+        )
+
+        Spacer(Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            NextLibraryFilter.entries.forEach { filter ->
+                PillChoiceChip(
+                    selected = state.filter == filter,
+                    label = filter.label,
+                    onClick = { onFilterChange(filter) },
+                )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(state.filteredWords, key = { it.id }) { word ->
+                val isFav = word.id in state.snapshot.favorites
+                val maxLevel = word.senses.maxOfOrNull { state.snapshot.progress[it.id]?.level ?: -1 } ?: -1
+                val hasRare = word.senses.any { it.isRare }
+                val firstSense = word.senses.firstOrNull()
+
+                GlassCard(onClick = { selectedWord = word }) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = word.word,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = p.textPrimary,
+                                )
+                                if (word.cefrLevel.isNotBlank()) {
+                                    Text(word.cefrLevel, fontSize = 10.5.sp, color = p.brand, fontWeight = FontWeight.SemiBold)
+                                }
+                                if (hasRare) {
+                                    PillBadge("僻义", p.warmBg, p.warn)
+                                }
+                                if (maxLevel >= 0) {
+                                    PillBadge(
+                                        text = if (maxLevel == NextScheduler.masteredLevel) "已掌握" else "L$maxLevel",
+                                        containerColor = if (maxLevel == NextScheduler.masteredLevel) p.mintContainer else p.brandContainer,
+                                        contentColor = if (maxLevel == NextScheduler.masteredLevel) p.mint else p.brand,
+                                    )
+                                }
+                            }
+                            if (firstSense != null) {
+                                Text(
+                                    text = "${firstSense.partOfSpeech} ${firstSense.definitionEn ?: firstSense.definitionZh}",
+                                    fontSize = 12.5.sp,
+                                    color = p.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        IconButton(onClick = { onToggleFavorite(word.id) }) {
+                            Icon(
+                                painter = painterResource(
+                                    if (isFav) R.drawable.ic_star_filled else R.drawable.ic_star_outline,
+                                ),
+                                contentDescription = if (isFav) "取消收藏" else "收藏",
+                                tint = if (isFav) p.star else p.textHint,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val activeWord = selectedWord
+    val catalog = state.catalog
+    if (activeWord != null && catalog != null) {
+        NextWordDetailSheet(
+            word = activeWord,
+            catalog = catalog,
+            progressMap = state.snapshot.progress,
+            isFavorite = activeWord.id in state.snapshot.favorites,
+            accent = accent,
+            tts = tts,
+            onToggleFavorite = { onToggleFavorite(activeWord.id) },
+            onSetManualLevel = onSetManualLevel,
+            onOpenWord = { next -> selectedWord = next },
+            onDismiss = { selectedWord = null },
+        )
+    }
+}
+
+@Composable
+fun NextWordDetailSheet(
+    word: NextWord,
+    catalog: NextCatalog,
+    progressMap: Map<String, NextProgress>,
+    isFavorite: Boolean,
+    accent: Accent,
+    tts: TtsManager,
+    onToggleFavorite: () -> Unit,
+    onSetManualLevel: (String, Int) -> Unit,
+    onOpenWord: (NextWord) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val p = WordDrillThemeTokens.palette
+    val phonetic = if (accent == Accent.UK) word.phoneticUk.ifBlank { word.phoneticUs } else word.phoneticUs.ifBlank { word.phoneticUk }
+
+    AppBottomSheet(
+        onDismissRequest = onDismiss,
+        title = word.word,
+        subtitle = buildString {
+            if (phonetic.isNotBlank()) append("/$phonetic/  ")
+            if (word.cefrLevel.isNotBlank()) append("${word.cefrLevel}  ")
+            append("${word.senses.size} 个义项")
+        },
+        trailingHeader = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { tts.speak(word.word) }) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_volume_up),
+                        contentDescription = "朗读",
+                        tint = p.brand,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                IconButton(onClick = onToggleFavorite) {
+                    Icon(
+                        painter = painterResource(
+                            if (isFavorite) R.drawable.ic_star_filled else R.drawable.ic_star_outline,
+                        ),
+                        contentDescription = if (isFavorite) "取消收藏" else "收藏",
+                        tint = if (isFavorite) p.star else p.textHint,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            word.senses.forEachIndexed { idx, sense ->
+                val prog = progressMap[sense.id]
+                val curLevel = prog?.level ?: -1
+
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = p.surfaceContainer,
+                    border = BorderStroke(1.dp, p.divider),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            PillBadge(
+                                text = "${idx + 1}. ${sense.partOfSpeech}",
+                                containerColor = p.brandContainer,
+                                contentColor = p.brand,
+                            )
+                            if (sense.isRare) {
+                                PillBadge("僻义", p.warmBg, p.warn)
+                            }
+                            if (prog?.mistakeActive == true) {
+                                PillBadge("错题", p.wrongBg, p.wrong)
+                            }
+                        }
+
+                        if (sense.hasEnglishDefinition) {
+                            NextLinkedDefinition(
+                                definition = sense.definitionEn.orEmpty(),
+                                ownerWordId = word.id,
+                                catalog = catalog,
+                                onOpenWord = onOpenWord,
+                            )
+                        }
+                        if (sense.definitionZh.isNotBlank()) {
+                            Text(
+                                text = sense.definitionZh,
+                                fontSize = 13.5.sp,
+                                color = p.textSecondary,
+                            )
+                        }
+                        if (sense.usageNote.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = p.surfaceVariant,
+                            ) {
+                                Text(
+                                    text = sense.usageNote,
+                                    fontSize = 12.sp,
+                                    lineHeight = 17.sp,
+                                    color = p.textSecondary,
+                                    modifier = Modifier.padding(10.dp),
+                                )
+                            }
+                        }
+                        sense.examples.forEach { ex ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { tts.speak(ex.en) }
+                                    .padding(vertical = 3.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = ex.en,
+                                    fontSize = 13.sp,
+                                    color = p.textPrimary,
+                                )
+                                if (ex.zh.isNotBlank()) {
+                                    Text(
+                                        text = ex.zh,
+                                        fontSize = 12.sp,
+                                        color = p.textHint,
+                                    )
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(color = p.divider)
+
+                        // 手动设置 0–7 级掌握度
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "掌握等级（点击调级）",
+                                    fontSize = 11.5.sp,
+                                    color = p.textHint,
+                                )
+                                Text(
+                                    text = if (curLevel >= 0) {
+                                        if (curLevel == NextScheduler.masteredLevel) "L7 已掌握" else "当前 L$curLevel"
+                                    } else {
+                                        "未学习"
+                                    },
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (curLevel == NextScheduler.masteredLevel) p.mint else p.brand,
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                for (lv in 0..NextScheduler.masteredLevel) {
+                                    val selected = curLevel == lv
+                                    val bg by animateColorAsState(
+                                        targetValue = when {
+                                            selected && lv == NextScheduler.masteredLevel -> p.mint
+                                            selected -> p.brand
+                                            else -> p.surfaceVariant
+                                        },
+                                        label = "lvChipBg",
+                                    )
+                                    Surface(
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = bg,
+                                        onClick = { onSetManualLevel(sense.id, lv) },
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.padding(vertical = 6.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = "$lv",
+                                                fontSize = 12.sp,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (selected) Color.White else p.textSecondary,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (word.phrases.isNotEmpty()) {
+                Text(
+                    text = "常用词组 (${word.phrases.size})",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.textPrimary,
+                )
+                word.phrases.forEach { ph ->
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        color = p.surfaceContainer,
+                        border = BorderStroke(1.dp, p.divider),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .clickable { tts.speak(ph.en) }
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = ph.en,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = p.brand,
+                            )
+                            if (ph.definitionEn.isNotBlank()) {
+                                Text(ph.definitionEn, fontSize = 12.5.sp, color = p.textPrimary)
+                            }
+                            if (ph.definitionZh.isNotBlank()) {
+                                Text(ph.definitionZh, fontSize = 12.sp, color = p.textSecondary)
+                            }
+                            if (ph.exampleEn.isNotBlank()) {
+                                Text(ph.exampleEn, fontSize = 12.sp, color = p.textSecondary)
+                                if (ph.exampleZh.isNotBlank()) {
+                                    Text(ph.exampleZh, fontSize = 11.5.sp, color = p.textHint)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+}

@@ -12,8 +12,8 @@ android {
         applicationId = "com.worddrill.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 212
-        versionName = "2.0.0"
+        versionCode = 213
+        versionName = "2.1.0"
 
         // 2.0 独立更新清单（Gitee raw 优先，Cloudflare Pages 兜底），与 1.x 主清单完全隔离，发版前不改 1.x 清单
         buildConfigField(
@@ -108,6 +108,7 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("androidx.test:core:1.6.1")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")

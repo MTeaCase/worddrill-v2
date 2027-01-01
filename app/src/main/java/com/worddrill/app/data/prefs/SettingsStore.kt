@@ -10,6 +10,9 @@ import com.worddrill.app.domain.model.KnownBehavior
 import com.worddrill.app.domain.model.PracticeMode
 import com.worddrill.app.domain.model.PracticeOrder
 import com.worddrill.app.domain.model.ThemeMode
+import com.worddrill.app.domain.next.AppMode
+import com.worddrill.app.domain.next.NextBookId
+import com.worddrill.app.domain.next.NextFlashMastery
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,6 +49,10 @@ data class SettingsSnapshot(
     val featuredModes: List<PracticeMode> = SettingsStore.DEFAULT_FEATURED_MODES,
     val keepMistakesPermanently: Boolean = false,
     val settingsUpdatedAt: Long = 0L,
+    val appMode: AppMode = AppMode.STANDARD,
+    val nextSelectedBook: NextBookId = NextBookId.GAOKAO_3500,
+    val nextFlashMastery: NextFlashMastery = NextFlashMastery.LEVEL_UP,
+    val nextSkipMastered: Boolean = false,
 )
 
 class SettingsStore(context: Context) {
@@ -168,7 +175,25 @@ class SettingsStore(context: Context) {
         updateSyncable { putBoolean(KEY_KEEP_MISTAKES_PERMANENTLY, enabled) }
     }
 
-    fun exportSyncableSettingsJson(): JSONObject {
+    fun setAppMode(mode: AppMode) {
+        updateSyncable { putString(KEY_APP_MODE, mode.name) }
+    }
+
+    fun setNextSelectedBook(book: NextBookId) {
+        updateSyncable { putString(KEY_NEXT_SELECTED_BOOK, book.id) }
+    }
+
+    fun setNextFlashMastery(mastery: NextFlashMastery) {
+        updateSyncable { putString(KEY_NEXT_FLASH_MASTERY, mastery.name) }
+    }
+
+    fun setNextSkipMastered(skip: Boolean) {
+        updateSyncable { putBoolean(KEY_NEXT_SKIP_MASTERED, skip) }
+    }
+
+    fun exportSyncableSettingsJson(): JSONObject = exportSyncableJson()
+
+    fun exportSyncableJson(): JSONObject {
         val settings = snapshot()
         return JSONObject().apply {
             put("dailyGoal", settings.dailyGoal)
@@ -187,11 +212,18 @@ class SettingsStore(context: Context) {
             put("practiceOrder", settings.practiceOrder.name)
             put("featuredModes", JSONArray(settings.featuredModes.map { it.name }))
             put("keepMistakesPermanently", settings.keepMistakesPermanently)
+            put("appMode", settings.appMode.name)
+            put("nextSelectedBook", settings.nextSelectedBook.id)
+            put("nextFlashMastery", settings.nextFlashMastery.name)
+            put("nextSkipMastered", settings.nextSkipMastered)
         }
     }
 
+    fun applySyncableSettingsJson(obj: JSONObject, updatedAt: Long, force: Boolean = false): Boolean =
+        importSyncableJson(obj, updatedAt, force)
+
     @Synchronized
-    fun applySyncableSettingsJson(obj: JSONObject, updatedAt: Long, force: Boolean = false): Boolean {
+    fun importSyncableJson(obj: JSONObject, updatedAt: Long, force: Boolean = false): Boolean {
         val localUpdatedAt = snapshot().settingsUpdatedAt
         if (!force && updatedAt > 0L && updatedAt <= localUpdatedAt) return false
         if (!force && updatedAt <= 0L && localUpdatedAt > 0L) return false
@@ -219,12 +251,18 @@ class SettingsStore(context: Context) {
             }.distinct().takeIf { it.isNotEmpty() }
         }
         val keepMistakesPermanently = obj.opt("keepMistakesPermanently") as? Boolean
+        val appMode = AppMode.entries.find { it.name == obj.opt("appMode") }
+        val book = obj.opt("nextSelectedBook")
+        val nextSelectedBook = NextBookId.entries.find { it.id == book || it.name == book }
+        val nextFlashMastery = NextFlashMastery.entries.find { it.name == obj.opt("nextFlashMastery") }
+        val nextSkipMastered = obj.opt("nextSkipMastered") as? Boolean
 
         val hasAnyValid = dailyGoal != null || newQuota != null || reviewQuota != null ||
             mistakeQuota != null || examName != null || examDate != null || accent != null ||
             selfRatingEnabled != null || varyDistractors != null || revealOptionMeanings != null ||
             themeMode != null || colorPalette != null || knownBehavior != null ||
-            practiceOrder != null || featuredModes != null || keepMistakesPermanently != null
+            practiceOrder != null || featuredModes != null || keepMistakesPermanently != null ||
+            appMode != null || nextSelectedBook != null || nextFlashMastery != null || nextSkipMastered != null
         if (!hasAnyValid) return false
 
         update {
@@ -244,6 +282,10 @@ class SettingsStore(context: Context) {
             practiceOrder?.let { putString(KEY_PRACTICE_ORDER, it.name) }
             featuredModes?.let { putString(KEY_FEATURED_MODES, it.joinToString(",") { m -> m.name }) }
             keepMistakesPermanently?.let { putBoolean(KEY_KEEP_MISTAKES_PERMANENTLY, it) }
+            appMode?.let { putString(KEY_APP_MODE, it.name) }
+            nextSelectedBook?.let { putString(KEY_NEXT_SELECTED_BOOK, it.id) }
+            nextFlashMastery?.let { putString(KEY_NEXT_FLASH_MASTERY, it.name) }
+            nextSkipMastered?.let { putBoolean(KEY_NEXT_SKIP_MASTERED, it) }
             putLong(KEY_SYNC_SETTINGS_UPDATED_AT, if (updatedAt > 0L) updatedAt else nextMonotonicTimestamp(localUpdatedAt))
         }
         return true
@@ -329,12 +371,22 @@ class SettingsStore(context: Context) {
             featuredModes = featuredModes,
             keepMistakesPermanently = prefs.getBoolean(KEY_KEEP_MISTAKES_PERMANENTLY, false),
             settingsUpdatedAt = prefs.getLong(KEY_SYNC_SETTINGS_UPDATED_AT, 0L),
+            appMode = AppMode.entries.find { it.name == prefs.getString(KEY_APP_MODE, null) }
+                ?: AppMode.STANDARD,
+            nextSelectedBook = NextBookId.fromId(prefs.getString(KEY_NEXT_SELECTED_BOOK, null)),
+            nextFlashMastery = NextFlashMastery.entries.find { it.name == prefs.getString(KEY_NEXT_FLASH_MASTERY, null) }
+                ?: NextFlashMastery.LEVEL_UP,
+            nextSkipMastered = prefs.getBoolean(KEY_NEXT_SKIP_MASTERED, false),
         )
     }
 
     companion object {
         const val PREFS = "worddrill_settings"
         private const val KEY_SYNC_SETTINGS_UPDATED_AT = "sync_settings_updated_at"
+        private const val KEY_APP_MODE = "app_mode"
+        private const val KEY_NEXT_SELECTED_BOOK = "next_selected_book"
+        private const val KEY_NEXT_FLASH_MASTERY = "next_flash_mastery"
+        private const val KEY_NEXT_SKIP_MASTERED = "next_skip_mastered"
         private const val KEY_GOAL = "daily_goal"
         private const val KEY_TTS = "tts_enabled"
         private const val KEY_OFFLINE_TTS = "tts_offline"

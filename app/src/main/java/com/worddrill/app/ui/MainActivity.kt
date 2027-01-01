@@ -83,6 +83,13 @@ import com.worddrill.app.di.AppContainer
 import com.worddrill.app.domain.model.PracticeMode
 import com.worddrill.app.domain.model.ThemeMode
 import com.worddrill.app.domain.model.WordFilter
+import com.worddrill.app.domain.next.AppMode
+import com.worddrill.app.domain.next.NextPracticeMode
+import com.worddrill.app.ui.next.NextLibraryScreen
+import com.worddrill.app.ui.next.NextPracticeScreen
+import com.worddrill.app.ui.next.NextReviewScreen
+import com.worddrill.app.ui.next.NextSessionScreen
+import com.worddrill.app.ui.next.NextViewModel
 import com.worddrill.app.ui.practice.PracticeLaunch
 import com.worddrill.app.ui.practice.PracticeSessionScreen
 import com.worddrill.app.ui.practice.PracticeSessionViewModel
@@ -121,6 +128,7 @@ enum class MainTab(
 
 private object SubRoute {
     const val SESSION = "session"
+    const val NEXT_SESSION = "next_session"
     const val MISTAKES = "mistakes"
     const val LEARNED = "learned"
     const val STARRED = "starred"
@@ -273,6 +281,8 @@ private fun WordDrillShell(
     settings: com.worddrill.app.data.prefs.SettingsSnapshot,
 ) {
     val navController = rememberNavController()
+    val nextVm: NextViewModel = viewModel(factory = NextViewModel.Factory(container))
+    val nextState by nextVm.uiState.collectAsStateWithLifecycle()
     val backStack by navController.currentBackStackEntryAsState()
     val mainTabRoutes = remember { MainTab.entries.map { it.route }.toSet() }
     val currentRoute = backStack?.destination?.route ?: startRoute
@@ -296,8 +306,15 @@ private fun WordDrillShell(
     LaunchedEffect(currentRoute) {
         if (previousRoute != currentRoute && previousRoute !in mainTabRoutes && currentRoute in mainTabRoutes) {
             vm.refreshAll()
+            if (settings.appMode == AppMode.NEXT) nextVm.refresh()
         }
         previousRoute = currentRoute
+    }
+
+    LaunchedEffect(settings.appMode, settings.nextSelectedBook, settings.nextSkipMastered) {
+        if (settings.appMode == AppMode.NEXT) {
+            nextVm.refresh()
+        }
     }
 
     var pendingLaunch by remember { mutableStateOf<PracticeLaunch?>(null) }
@@ -326,6 +343,7 @@ private fun WordDrillShell(
         if (remoteChangeSeq > lastConsumedRemoteSeq) {
             lastConsumedRemoteSeq = remoteChangeSeq
             vm.refreshAll()
+            if (settings.appMode == AppMode.NEXT) nextVm.refresh()
         }
     }
 
@@ -342,6 +360,37 @@ private fun WordDrillShell(
             }
             launchSingleTop = true
             restoreState = true
+        }
+    }
+
+    fun switchAppMode(target: AppMode) {
+        if (settings.appMode == target) return
+        container.settingsStore.setAppMode(target)
+        if (target == AppMode.NEXT) {
+            nextVm.refresh()
+            vm.showNotice("已切换至 Next 模式")
+        } else {
+            vm.refreshAll()
+            vm.showNotice("已切换至标准模式")
+        }
+    }
+
+    fun launchNextPractice(mode: NextPracticeMode, onlySenseId: String? = null) {
+        rootScope.launch {
+            val cards = nextVm.startSession(mode = mode, onlySenseId = onlySenseId, limit = 10) ?: return@launch
+            if (cards.isEmpty()) {
+                vm.showNotice(
+                    when (mode) {
+                        NextPracticeMode.DUE -> "当前没有到期的义项"
+                        NextPracticeMode.MISTAKES -> "当前没有可重练的错题"
+                        else -> "当前没有可练习的义项"
+                    },
+                )
+                return@launch
+            }
+            navController.navigate(SubRoute.NEXT_SESSION) {
+                launchSingleTop = true
+            }
         }
     }
 
@@ -362,8 +411,23 @@ private fun WordDrillShell(
         else -> mode
     }
 
-    LaunchedEffect(pendingWidgetAction, state.loading) {
+    LaunchedEffect(pendingWidgetAction, state.loading, nextState.loading, settings.appMode) {
         val (_, action) = pendingWidgetAction ?: return@LaunchedEffect
+        if (settings.appMode == AppMode.NEXT) {
+            if (nextState.loading) return@LaunchedEffect
+            onConsumeWidgetAction()
+            if (nextState.errorMessage != null || nextState.catalog == null) {
+                navigateTab(MainTab.PRACTICE)
+                vm.showNotice(nextState.errorMessage ?: "Next 词库尚未就绪")
+                return@LaunchedEffect
+            }
+            when (action) {
+                MainActivity.WIDGET_ACTION_DAILY_PACK -> launchNextPractice(NextPracticeMode.TODAY)
+                MainActivity.WIDGET_ACTION_FLASHCARD -> launchNextPractice(NextPracticeMode.SPECIAL_FLASH)
+                MainActivity.WIDGET_ACTION_HOME -> navigateTab(MainTab.PRACTICE)
+            }
+            return@LaunchedEffect
+        }
         if (state.loading) return@LaunchedEffect
         onConsumeWidgetAction()
         val targetBookId = state.selectedBook?.id ?: 1L
@@ -514,90 +578,176 @@ private fun WordDrillShell(
                             },
                         ) {
                             composable(MainTab.PRACTICE.route) {
-                                PracticeScreen(
-                                    container = container,
-                                    state = state,
-                                    settings = settings,
-                                    onSelectBook = vm::selectBook,
-                                    onSelectMode = vm::selectMode,
-                                    onPracticeOrderChange = { container.settingsStore.setPracticeOrder(it) },
-                                    onSaveFeaturedModes = { container.settingsStore.setFeaturedModes(it) },
-                                    onStartDailyPack = {
-                                        launchPractice(PracticeLaunch.DailyPackLaunch(bookId, wordModeFor(state.selectedMode)))
-                                    },
-                                    onStartPractice = { count, startOrd, endOrd, allowRepeat, order, startLetter, collocationCategory, phraseScope, phraseStatusFilter ->
-                                        launchPractice(
-                                            PracticeLaunch.Standard(
-                                                bookId = bookId,
-                                                mode = state.selectedMode,
-                                                count = count,
-                                                startOrd = startOrd,
-                                                endOrd = endOrd,
-                                                allowRepeat = allowRepeat,
-                                                order = order,
-                                                startLetter = startLetter,
-                                                collocationCategory = collocationCategory,
-                                                phraseScope = phraseScope,
-                                                phraseStatusFilter = phraseStatusFilter,
-                                            ),
-                                        )
-                                    },
-                                )
+                                if (settings.appMode == AppMode.NEXT) {
+                                    NextPracticeScreen(
+                                        state = nextState,
+                                        onSelectBook = nextVm::selectBook,
+                                        onSwitchToStandard = { switchAppMode(AppMode.STANDARD) },
+                                        onRetryLoad = nextVm::refresh,
+                                        onStartPractice = { mode -> launchNextPractice(mode) },
+                                        onOpenReview = { navigateTab(MainTab.REVIEW) },
+                                    )
+                                } else {
+                                    PracticeScreen(
+                                        container = container,
+                                        state = state,
+                                        settings = settings,
+                                        onSelectBook = vm::selectBook,
+                                        onSelectMode = vm::selectMode,
+                                        onPracticeOrderChange = { container.settingsStore.setPracticeOrder(it) },
+                                        onSaveFeaturedModes = { container.settingsStore.setFeaturedModes(it) },
+                                        onStartDailyPack = {
+                                            launchPractice(PracticeLaunch.DailyPackLaunch(bookId, wordModeFor(state.selectedMode)))
+                                        },
+                                        onSwitchToNext = { switchAppMode(AppMode.NEXT) },
+                                        onStartPractice = { count, startOrd, endOrd, allowRepeat, order, startLetter, collocationCategory, phraseScope, phraseStatusFilter ->
+                                            launchPractice(
+                                                PracticeLaunch.Standard(
+                                                    bookId = bookId,
+                                                    mode = state.selectedMode,
+                                                    count = count,
+                                                    startOrd = startOrd,
+                                                    endOrd = endOrd,
+                                                    allowRepeat = allowRepeat,
+                                                    order = order,
+                                                    startLetter = startLetter,
+                                                    collocationCategory = collocationCategory,
+                                                    phraseScope = phraseScope,
+                                                    phraseStatusFilter = phraseStatusFilter,
+                                                ),
+                                            )
+                                        },
+                                    )
+                                }
                             }
 
                             composable(MainTab.REVIEW.route) {
-                                ReviewScreen(
-                                    state = state,
-                                    onStartDueReview = {
-                                        launchPractice(
-                                            PracticeLaunch.DueReview(
-                                                bookId = bookId,
-                                                mode = wordModeFor(state.selectedMode),
-                                            ),
-                                        )
-                                    },
-                                    onOpenCustomQuiz = { showCustomQuizSheet = true },
-                                    onOpenMistakes = { navController.navigate(SubRoute.MISTAKES) },
-                                    onOpenLearned = { navController.navigate(SubRoute.LEARNED) },
-                                    onOpenStarred = { navController.navigate(SubRoute.STARRED) },
-                                    onOpenBlocked = { navController.navigate(SubRoute.BLOCKED) },
-                                    onOpenReport = { navController.navigate(SubRoute.REPORT) },
-                                    onOpenAchievements = { navController.navigate(SubRoute.ACHIEVEMENTS) },
-                                    onOpenVocabTest = { navController.navigate(SubRoute.VOCAB_TEST) },
-                                )
+                                if (settings.appMode == AppMode.NEXT) {
+                                    NextReviewScreen(
+                                        state = nextState,
+                                        onSwitchToStandard = { switchAppMode(AppMode.STANDARD) },
+                                        onRetryLoad = nextVm::refresh,
+                                        onStartDue = { launchNextPractice(NextPracticeMode.DUE) },
+                                        onStartAllMistakes = { launchNextPractice(NextPracticeMode.MISTAKES) },
+                                        onRetryMistake = { senseId -> launchNextPractice(NextPracticeMode.MISTAKES, onlySenseId = senseId) },
+                                    )
+                                } else {
+                                    ReviewScreen(
+                                        state = state,
+                                        onStartDueReview = {
+                                            launchPractice(
+                                                PracticeLaunch.DueReview(
+                                                    bookId = bookId,
+                                                    mode = wordModeFor(state.selectedMode),
+                                                ),
+                                            )
+                                        },
+                                        onOpenCustomQuiz = { showCustomQuizSheet = true },
+                                        onOpenMistakes = { navController.navigate(SubRoute.MISTAKES) },
+                                        onOpenLearned = { navController.navigate(SubRoute.LEARNED) },
+                                        onOpenStarred = { navController.navigate(SubRoute.STARRED) },
+                                        onOpenBlocked = { navController.navigate(SubRoute.BLOCKED) },
+                                        onOpenReport = { navController.navigate(SubRoute.REPORT) },
+                                        onOpenAchievements = { navController.navigate(SubRoute.ACHIEVEMENTS) },
+                                        onOpenVocabTest = { navController.navigate(SubRoute.VOCAB_TEST) },
+                                    )
+                                }
                             }
 
                             composable(MainTab.LIBRARY.route) {
-                                LibraryScreen(
-                                    container = container,
-                                    state = state,
-                                    settings = settings,
-                                    onSelectBook = vm::selectBook,
-                                    onSearchChange = vm::updateSearchQuery,
-                                    onToggleStar = vm::toggleStar,
-                                    onOpenImport = { navController.navigate(SubRoute.IMPORT) },
-                                    onOpenCustomQuiz = { showCustomQuizSheet = true },
-                                    onPracticeWord = { wordId ->
-                                        launchPractice(PracticeLaunch.SpecificWords(longArrayOf(wordId), wordModeFor(state.selectedMode)))
-                                    },
-                                    onRefreshAll = vm::refreshAll,
-                                    onNotice = vm::showNotice,
-                                )
+                                if (settings.appMode == AppMode.NEXT) {
+                                    NextLibraryScreen(
+                                        state = nextState,
+                                        accent = settings.accent,
+                                        tts = container.ttsManager,
+                                        onSelectBook = nextVm::selectBook,
+                                        onSearchChange = nextVm::updateQuery,
+                                        onFilterChange = nextVm::updateFilter,
+                                        onToggleFavorite = nextVm::toggleFavorite,
+                                        onSetManualLevel = nextVm::setManualLevel,
+                                        onSwitchToStandard = { switchAppMode(AppMode.STANDARD) },
+                                        onRetryLoad = nextVm::refresh,
+                                    )
+                                } else {
+                                    LibraryScreen(
+                                        container = container,
+                                        state = state,
+                                        settings = settings,
+                                        onSelectBook = vm::selectBook,
+                                        onSearchChange = vm::updateSearchQuery,
+                                        onToggleStar = vm::toggleStar,
+                                        onOpenImport = { navController.navigate(SubRoute.IMPORT) },
+                                        onOpenCustomQuiz = { showCustomQuizSheet = true },
+                                        onPracticeWord = { wordId ->
+                                            launchPractice(PracticeLaunch.SpecificWords(longArrayOf(wordId), wordModeFor(state.selectedMode)))
+                                        },
+                                        onRefreshAll = vm::refreshAll,
+                                        onNotice = vm::showNotice,
+                                    )
+                                }
                             }
 
                             composable(MainTab.MINE.route) {
                                 MineScreen(
                                     container = container,
                                     state = state,
+                                    nextState = nextState,
                                     settings = settings,
+                                    onSetAppMode = ::switchAppMode,
                                     onSetAccent = vm::setAccent,
                                     onSetTheme = vm::setThemeMode,
                                     onSetColorPalette = vm::setColorPalette,
                                     onSetDailyGoal = vm::setDailyGoal,
-                                    onRefreshAll = vm::refreshAll,
+                                    onRefreshAll = {
+                                        vm.refreshAll()
+                                        if (settings.appMode == AppMode.NEXT) nextVm.refresh()
+                                    },
+                                    onRefreshNext = nextVm::refresh,
                                     onNotice = vm::showNotice,
                                     onShowUpdate = { info -> updateInfo = info },
                                 )
+                            }
+
+                            composable(SubRoute.NEXT_SESSION) {
+                                val catalog = nextState.catalog
+                                val session = nextState.activeSession
+                                if (catalog != null && session != null) {
+                                    NextSessionScreen(
+                                        mode = session.mode,
+                                        cards = session.cards,
+                                        catalog = catalog,
+                                        flashMastery = settings.nextFlashMastery,
+                                        accent = settings.accent,
+                                        favorites = nextState.snapshot.favorites,
+                                        progressMap = nextState.snapshot.progress,
+                                        tts = container.ttsManager,
+                                        nextRepo = container.nextRepository,
+                                        onToggleFavorite = nextVm::toggleFavorite,
+                                        onSetManualLevel = nextVm::setManualLevel,
+                                        onPlayAgain = {
+                                            rootScope.launch {
+                                                val nextRound = nextVm.startSession(
+                                                    mode = session.mode,
+                                                    onlySenseId = session.onlySenseId,
+                                                    limit = 10,
+                                                ) ?: return@launch
+                                                nextVm.refresh()
+                                                if (nextRound.isEmpty()) {
+                                                    nextVm.clearActiveSession()
+                                                    navController.popBackStack()
+                                                    vm.showNotice("本轮可练义项已全部完成")
+                                                }
+                                            }
+                                        },
+                                        onBack = {
+                                            nextVm.clearActiveSession()
+                                            nextVm.refresh()
+                                            navController.popBackStack()
+                                        },
+                                    )
+                                } else {
+                                    LaunchedEffect(Unit) { navController.popBackStack() }
+                                }
                             }
 
                             composable(SubRoute.SESSION) {

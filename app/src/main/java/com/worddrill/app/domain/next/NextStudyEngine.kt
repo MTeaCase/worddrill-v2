@@ -1,0 +1,135 @@
+package com.worddrill.app.domain.next
+
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+import kotlin.random.Random
+
+object NextDays {
+    private fun format() = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }
+
+    fun todayIso(nowMs: Long = System.currentTimeMillis()): String = format().format(Date(nowMs))
+
+    fun addDays(isoDay: String, days: Int): String {
+        val formatter = format()
+        val calendar = Calendar.getInstance(Locale.US)
+        calendar.time = requireNotNull(formatter.parse(isoDay))
+        calendar.add(Calendar.DAY_OF_MONTH, days)
+        return formatter.format(calendar.time)
+    }
+
+    fun recentDays(todayIso: String, count: Int): List<String> =
+        List(count) { addDays(todayIso, it + 1 - count) }
+}
+
+object NextScheduler {
+    val intervals = listOf(1, 1, 2, 4, 7, 15, 30, 60)
+    val masteredLevel = intervals.lastIndex
+
+    fun setLevel(
+        state: NextProgress,
+        level: Int,
+        today: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): NextProgress {
+        require(level in intervals.indices)
+        return state.copy(
+            level = level, dueDay = NextDays.addDays(today, intervals[level]),
+            scheduledDay = today, updatedAt = nowMs,
+        )
+    }
+
+    fun after(
+        current: NextProgress,
+        attempt: NextAttempt,
+        flashMastery: NextFlashMastery = NextFlashMastery.LEVEL_UP,
+    ): NextProgress {
+        require(current.senseId == attempt.senseId)
+        val next = (current.level + 1).coerceAtMost(masteredLevel)
+        val base = current.copy(lastKind = attempt.kind.name, updatedAt = attempt.timeMs)
+        if (attempt.kind == NextKind.FLASH && attempt.correct) {
+            val level = if (flashMastery == NextFlashMastery.MASTERED) masteredLevel else next
+            return setLevel(base, level, attempt.day, attempt.timeMs)
+        }
+        val state = when {
+            attempt.kind == NextKind.FLASH -> base
+            !attempt.correct -> base.copy(mistakeActive = true, streak = 0)
+            !base.mistakeActive -> base
+            base.streak == 0 -> base.copy(streak = 1)
+            else -> base.copy(mistakeActive = false, streak = 0)
+        }
+        if (attempt.mode != NextPracticeMode.TODAY && attempt.mode != NextPracticeMode.DUE) return state
+        val scheduled = state.scheduledDay == attempt.day
+        if (attempt.correct) {
+            return if (scheduled) state else setLevel(state, next, attempt.day, attempt.timeMs)
+        }
+        return state.copy(
+            level = if (scheduled) (state.level - 1).coerceAtLeast(0) else 0,
+            dueDay = NextDays.addDays(attempt.day, 1), scheduledDay = attempt.day,
+        )
+    }
+}
+
+class NextPlanner(
+    private val catalog: NextCatalog,
+    private val random: Random = Random.Default,
+    private val skipMastered: Boolean = false,
+) {
+    private val order = catalog.words.flatMap { it.senses.withIndex() }
+        .sortedBy { it.index }.map { it.value }
+
+    private fun eligible(states: Map<String, NextProgress>) =
+        if (skipMastered) order.filter { states[it.id]?.level != NextScheduler.masteredLevel } else order
+
+    fun due(states: Map<String, NextProgress>, today: String) =
+        eligible(states).filter { states[it.id]?.dueDay?.let { day -> day <= today } == true }
+            .sortedBy { states[it.id]?.dueDay }
+
+    fun newSenses(states: Map<String, NextProgress>) = eligible(states).filter { states[it.id]?.dueDay == null }
+
+    fun nextDueDay(states: Map<String, NextProgress>) = eligible(states).mapNotNull { states[it.id]?.dueDay }.minOrNull()
+
+    fun mistakes(states: Map<String, NextProgress>) = order.filter { states[it.id]?.mistakeActive == true }
+
+    fun practiceMistakes(states: Map<String, NextProgress>) =
+        eligible(states).filter { states[it.id]?.mistakeActive == true }
+
+    fun plan(
+        mode: NextPracticeMode,
+        states: Map<String, NextProgress>,
+        today: String,
+        onlySenseId: String? = null,
+        limit: Int = 10,
+    ): List<NextCard> {
+        val pool = when (mode) {
+            NextPracticeMode.TODAY -> due(states, today) + newSenses(states)
+            NextPracticeMode.DUE -> due(states, today)
+            NextPracticeMode.SPECIAL_FLASH -> eligible(states).shuffled(random)
+            NextPracticeMode.SPECIAL_MEANING -> eligible(states).filter { it.hasEnglishDefinition }.shuffled(random)
+            NextPracticeMode.MISTAKES -> if (onlySenseId == null) practiceMistakes(states)
+                else mistakes(states).filter { it.id == onlySenseId }
+        }
+        var meanings = 0
+        var flashes = 0
+        return pool.asSequence().mapNotNull { sense ->
+            val preferMeaning = when (mode) {
+                NextPracticeMode.SPECIAL_FLASH -> false
+                NextPracticeMode.SPECIAL_MEANING, NextPracticeMode.MISTAKES -> true
+                else -> meanings <= flashes || (sense.isRare && states[sense.id]?.dueDay == null)
+            }
+            val question = if (preferMeaning) catalog.generateMeaningQuestion(sense, random) else null
+            if (question == null && mode == NextPracticeMode.SPECIAL_MEANING) return@mapNotNull null
+            val kind = if (question == null) {
+                flashes++
+                NextKind.FLASH
+            } else {
+                meanings++
+                NextKind.MEANING
+            }
+            NextCard(sense, catalog.wordsById.getValue(sense.wordId), kind, question,
+                question?.options.orEmpty().shuffled(random), UUID.randomUUID().toString())
+        }.take(limit).toList()
+    }
+}

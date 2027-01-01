@@ -83,6 +83,7 @@ import com.worddrill.app.domain.model.PhraseStatusFilter
 import com.worddrill.app.domain.model.PracticeMode
 import com.worddrill.app.domain.model.PracticeModeGroup
 import com.worddrill.app.domain.model.PracticeOrder
+import com.worddrill.app.domain.next.AppMode
 import com.worddrill.app.domain.quiz.SpecialPracticeLoader
 import com.worddrill.app.domain.scheduler.ReviewScheduler
 import com.worddrill.app.ui.MainUiState
@@ -91,6 +92,7 @@ import com.worddrill.app.ui.components.GlassCard
 import com.worddrill.app.ui.components.HeroGradientCard
 import com.worddrill.app.ui.components.PillBadge
 import com.worddrill.app.ui.components.PillChoiceChip
+import com.worddrill.app.ui.components.TopModeBadge
 import com.worddrill.app.ui.components.pressScale
 import com.worddrill.app.ui.theme.WordDrillDimens
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
@@ -125,6 +127,7 @@ fun PracticeScreen(
     onPracticeOrderChange: (PracticeOrder) -> Unit,
     onSaveFeaturedModes: (List<PracticeMode>) -> Unit,
     onStartDailyPack: () -> Unit,
+    onSwitchToNext: () -> Unit = {},
     onStartPractice: (
         count: Int,
         startOrd: Int,
@@ -288,12 +291,21 @@ fun PracticeScreen(
                     )
                 }
             }
-            PillBadge(
-                text = "连续 ${state.summary.streak} 天",
-                containerColor = p.warmBg,
-                contentColor = p.accent,
-                iconRes = R.drawable.ic_ach_streak7,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                PillBadge(
+                    text = "连续 ${state.summary.streak} 天",
+                    containerColor = p.warmBg,
+                    contentColor = p.accent,
+                    iconRes = R.drawable.ic_ach_streak7,
+                )
+                TopModeBadge(
+                    currentMode = AppMode.STANDARD,
+                    onToggle = onSwitchToNext,
+                )
+            }
         }
 
         if (daysLeft > 0) {

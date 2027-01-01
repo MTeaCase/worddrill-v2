@@ -1,0 +1,207 @@
+package com.worddrill.app.domain.next
+
+import kotlin.random.Random
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class NextEngineAndCatalogTest {
+    private val today = "2026-01-01"
+    private val catalog = NextCatalog.parseJson(
+        NextBookId.GAOKAO_3500,
+        """
+        [
+          {"word_id":"w1","word":"learn","forms":{"past":"learned / learnt"},
+           "phrases":[{"phrase_id":"p1","phrase_en":"learn by heart","definition_zh":"背熟"}],
+           "senses":[
+             {"sense_id":"study","definition_en":"gain knowledge","definition_zh":"学习",
+              "examples":[{"example_en":"We learnt French.","example_zh":"我们学了法语。"}]},
+             {"sense_id":"teach","sense_type":"rare","definition_en":"teach a lesson","definition_zh":"教训",
+              "examples":[{"example_en":"That will help the learner."}]}
+           ]},
+          {"word_id":"w2","word":"the","senses":[
+            {"sense_id":"article","definition_en":null,"not_definable_in_en":true,"definition_zh":"定冠词"}]},
+          {"word_id":"w3","word":"learner","senses":[
+            {"sense_id":"student","definition_en":"a pupil","definition_zh":"学生"}]},
+          {"word_id":"w4","word":"relearn","senses":[
+            {"sense_id":"again","definition_en":"study again","definition_zh":"重新学习"}]},
+          {"word_id":"w5","word":"sail","senses":[
+            {"sense_id":"boat","definition_en":"travel by boat","definition_zh":"航行"}]},
+          {"word_id":"w6","word":"bake","senses":[
+            {"sense_id":"oven","definition_en":"cook in an oven","definition_zh":"烘焙"}]},
+          {"word_id":"w7","word":"jump","senses":[
+            {"sense_id":"leap","definition_en":"spring into the air","definition_zh":"跳跃"}]}
+        ]
+        """.trimIndent(),
+    )
+    private val planner = NextPlanner(catalog, Random(1))
+
+    @Test
+    fun parsesFormsPhrasesRareSensesAndFunctionWords() {
+        val word = catalog.wordsById.getValue("w1")
+        assertEquals(setOf("learned", "learnt"), word.forms)
+        assertEquals("learn by heart", word.phrases.single().en)
+        assertEquals("背熟", word.phrases.single().definitionZh)
+        assertTrue(word.senses.last().isRare)
+        val article = catalog.sensesById.getValue("article")
+        assertNull(article.definitionEn)
+        assertTrue(article.notDefinableInEn)
+        assertFalse(article.hasEnglishDefinition)
+        assertNull(catalog.generateMeaningQuestion(article))
+    }
+
+    @Test
+    fun lookupIsScopedToTheCurrentBook() {
+        val other = NextCatalog.parseJson(
+            NextBookId.CET4,
+            """[{"word_id":"w1","word":"sun","senses":[{"sense_id":"sunlight","definition_zh":"阳光"}]}]""",
+        )
+        for (token in listOf(" Learn ", "learned", "LEARNT")) {
+            assertEquals("w1", catalog.findWord(token)?.id)
+            assertNull(other.findWord(token))
+        }
+        assertEquals("sun", other.findWord("sun")?.word)
+        assertNull(catalog.findWord("sun"))
+    }
+
+    @Test
+    fun meaningChoicesExcludeFamilyAndOverlappingTranslations() {
+        val question = requireNotNull(catalog.generateMeaningQuestion(catalog.sensesById.getValue("study"), Random(2)))
+        assertEquals("learnt", question.target)
+        assertEquals("We learnt French.", question.prompt)
+        assertEquals("gain knowledge", question.correct)
+        // Only these three distractors survive the same-head, learner and 重新学习 exclusions.
+        val translations = mapOf(
+            "gain knowledge" to "学习", "travel by boat" to "航行",
+            "cook in an oven" to "烘焙", "spring into the air" to "跳跃",
+        )
+        assertEquals(4, question.options.size)
+        assertEquals(translations.keys, question.options.toSet())
+        for (choice in question.options) {
+            assertEquals(translations.getValue(choice), catalog.choiceTranslation(question, choice))
+        }
+    }
+
+    @Test
+    fun substringInsideLearnerDoesNotMatchLearn() {
+        val question = requireNotNull(catalog.generateMeaningQuestion(catalog.sensesById.getValue("teach"), Random(3)))
+        assertEquals("learn", question.target)
+        assertEquals("learn", question.prompt)
+    }
+
+    private fun attempt(
+        mode: NextPracticeMode,
+        correct: Boolean,
+        kind: NextKind = NextKind.MEANING,
+    ) = NextAttempt("a", "session", mode, "study", kind, correct, today, 1L, null)
+
+    @Test
+    fun flashLevelUpAdvancesOneAtATimeAndMasteredJumpsToSeven() {
+        val flash = attempt(NextPracticeMode.SPECIAL_FLASH, true, NextKind.FLASH)
+        val initial = NextProgress("study")
+        var state = initial
+        for (expected in listOf(1, 2, 3, 4, 5, 6, 7, 7)) {
+            state = NextScheduler.after(state, flash, NextFlashMastery.LEVEL_UP)
+            assertEquals(expected, state.level)
+        }
+        assertEquals(7, NextScheduler.after(initial, flash, NextFlashMastery.MASTERED).level)
+    }
+
+    @Test
+    fun mistakesRequireTwoConsecutiveCorrectAnswers() {
+        val wrong = attempt(NextPracticeMode.SPECIAL_MEANING, false)
+        val right = attempt(NextPracticeMode.MISTAKES, true)
+        var state = NextProgress("study")
+        repeat(2) {
+            state = NextScheduler.after(state, wrong)
+            assertTrue(state.mistakeActive)
+            assertEquals(0, state.streak)
+            state = NextScheduler.after(state, right)
+            assertTrue(state.mistakeActive)
+            assertEquals(1, state.streak)
+        }
+        state = NextScheduler.after(state, right)
+        assertFalse(state.mistakeActive)
+        assertEquals(0, state.streak)
+    }
+
+    @Test
+    fun sameDayReviewPromotesOnceAndDemotesNoLowerThanZero() {
+        for (mode in listOf(NextPracticeMode.TODAY, NextPracticeMode.DUE)) {
+            val right = attempt(mode, true)
+            val wrong = attempt(mode, false)
+            val promoted = NextScheduler.after(NextProgress("study", level = 2, dueDay = today), right)
+            assertEquals(3, promoted.level)
+            assertEquals("2026-01-05", promoted.dueDay)
+            assertEquals(promoted, NextScheduler.after(promoted, right))
+            var state = promoted
+            for (expected in listOf(2, 1, 0, 0)) {
+                state = NextScheduler.after(state, wrong)
+                assertEquals(expected, state.level)
+                assertEquals("2026-01-02", state.dueDay)
+            }
+            assertEquals(0, NextScheduler.after(state, right).level)
+        }
+    }
+
+    @Test
+    fun manualLevelsUseTheirOwnReviewIntervals() {
+        val dueDays = listOf(
+            "2026-01-02", "2026-01-02", "2026-01-03", "2026-01-05",
+            "2026-01-08", "2026-01-16", "2026-01-31", "2026-03-02",
+        )
+        dueDays.forEachIndexed { level, due ->
+            val state = NextScheduler.setLevel(NextProgress("study", level = 4), level, today, 1L)
+            assertEquals(level, state.level)
+            assertEquals(due, state.dueDay)
+            assertEquals(today, state.scheduledDay)
+        }
+    }
+
+    @Test
+    fun newSensesInterleaveWordsBeforeReturningToSecondSense() {
+        assertEquals(
+            listOf("study", "article", "student", "again", "boat", "oven", "leap", "teach"),
+            planner.newSenses(emptyMap()).map { it.id },
+        )
+    }
+
+    @Test
+    fun todayTakesOldestDueFirstThenFillsWithDistinctNewSenses() {
+        val states = listOf(
+            NextProgress("teach", dueDay = "2025-12-31"),
+            NextProgress("boat", dueDay = today),
+            NextProgress("student", dueDay = "2026-01-02"),
+        ).associateBy { it.senseId }
+        val cards = planner.plan(NextPracticeMode.TODAY, states, today, limit = 5)
+        assertEquals(listOf("teach", "boat", "study", "article", "again"), cards.map { it.sense.id })
+    }
+
+    @Test
+    fun masteredSenseIsSkippedExceptForExplicitMistakePractice() {
+        val filtered = NextPlanner(catalog, Random(4), skipMastered = true)
+        val states = mapOf("study" to NextProgress("study", level = 7, dueDay = today, mistakeActive = true))
+        val ids = filtered.plan(NextPracticeMode.TODAY, states, today).map { it.sense.id }
+        assertFalse("study" in ids)
+        assertTrue("teach" in ids)
+        assertTrue(filtered.plan(NextPracticeMode.MISTAKES, states, today).isEmpty())
+        val retry = filtered.plan(NextPracticeMode.MISTAKES, states, today, onlySenseId = "study").single()
+        assertEquals("study", retry.sense.id)
+        assertEquals(NextKind.MEANING, retry.kind)
+    }
+
+    @Test
+    fun functionWordsOnlyAppearAsFlashcards() {
+        val states = mapOf("article" to NextProgress("article", dueDay = today))
+        val meanings = planner.plan(NextPracticeMode.SPECIAL_MEANING, states, today)
+        assertTrue(meanings.any { it.sense.id == "study" })
+        assertFalse(meanings.any { it.sense.id == "article" })
+        for (mode in listOf(NextPracticeMode.TODAY, NextPracticeMode.SPECIAL_FLASH)) {
+            val article = planner.plan(mode, states, today).single { it.sense.id == "article" }
+            assertEquals(NextKind.FLASH, article.kind)
+            assertNull(article.question)
+        }
+    }
+}

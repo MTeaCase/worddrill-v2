@@ -24,6 +24,7 @@ class BackupRepository @JvmOverloads constructor(
     private val reviewRepo: ReviewRepository,
     private val dispatchers: AppDispatchers,
     private val settingsStore: SettingsStore? = null,
+    private val nextRepository: NextRepository? = null,
 ) {
     private val appContext = context.applicationContext
 
@@ -37,6 +38,9 @@ class BackupRepository @JvmOverloads constructor(
                 OR EXISTS (SELECT 1 FROM practice_log)
                 OR EXISTS (SELECT 1 FROM phrase_progress)
                 OR EXISTS (SELECT 1 FROM achievements)
+                OR EXISTS (SELECT 1 FROM next_progress)
+                OR EXISTS (SELECT 1 FROM next_favorites)
+                OR EXISTS (SELECT 1 FROM next_attempts)
                 OR EXISTS (SELECT 1 FROM words WHERE starred = 1 OR known = 1 OR blocked = 1 OR note <> '')
             """.trimIndent(),
             null,
@@ -218,6 +222,7 @@ class BackupRepository @JvmOverloads constructor(
             }
         }
         root.put("achievements", achievements)
+        if (nextRepository != null) root.put("nextData", nextRepository.exportNextDataJson())
         root.toString()
     }
 
@@ -567,6 +572,9 @@ class BackupRepository @JvmOverloads constructor(
                     "INSERT OR IGNORE INTO achievements(key, unlocked_at) VALUES(?, ?)",
                     arrayOf<Any>(key, unlockedAt),
                 )
+            }
+            if (nextRepository != null && root.has("nextData")) {
+                nextRepository.mergeNextDataJson(root.optJSONObject("nextData"), replace = isReplace, db = db)
             }
             db.setTransactionSuccessful()
         } finally {

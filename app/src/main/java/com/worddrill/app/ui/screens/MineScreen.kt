@@ -65,15 +65,20 @@ import com.worddrill.app.domain.model.Accent
 import com.worddrill.app.domain.model.ColorSchemePreset
 import com.worddrill.app.domain.model.KnownBehavior
 import com.worddrill.app.domain.model.ThemeMode
+import com.worddrill.app.domain.next.AppMode
+import com.worddrill.app.domain.next.NextFlashMastery
 import com.worddrill.app.ui.MainUiState
+import com.worddrill.app.ui.next.NextUiState
 import com.worddrill.app.data.sync.SyncOutcome
 import com.worddrill.app.ui.components.AppBottomSheet
 import com.worddrill.app.ui.components.AppConfirmSheet
+import com.worddrill.app.ui.components.AppModeSwitchCard
 import com.worddrill.app.ui.components.AppTextSheet
 import com.worddrill.app.ui.components.CloudSyncSheet
 import com.worddrill.app.ui.components.CloudSyncStatusCard
 import com.worddrill.app.ui.components.GlassCard
 import com.worddrill.app.ui.components.HeroGradientCard
+import com.worddrill.app.ui.components.NextHeroGradientCard
 import com.worddrill.app.ui.components.PillBadge
 import com.worddrill.app.ui.components.SectionHeader
 import com.worddrill.app.ui.components.SettingRowDivider
@@ -100,12 +105,15 @@ import java.util.Locale
 fun MineScreen(
     container: AppContainer,
     state: MainUiState,
+    nextState: NextUiState,
     settings: SettingsSnapshot,
+    onSetAppMode: (AppMode) -> Unit,
     onSetAccent: (Accent) -> Unit,
     onSetTheme: (ThemeMode) -> Unit,
     onSetColorPalette: (ColorSchemePreset) -> Unit,
     onSetDailyGoal: (Int) -> Unit,
     onRefreshAll: () -> Unit,
+    onRefreshNext: () -> Unit,
     onNotice: (String) -> Unit,
     onShowUpdate: (Updater.UpdateInfo) -> Unit,
 ) {
@@ -117,6 +125,7 @@ fun MineScreen(
     var showPaletteSheet by remember { mutableStateOf(false) }
     var showGoalDialog by remember { mutableStateOf(false) }
     var showKnownBehaviorSheet by remember { mutableStateOf(false) }
+    var showNextFlashMasterySheet by remember { mutableStateOf(false) }
     var showQuotaDialog by remember { mutableStateOf(false) }
     var showExamDialog by remember { mutableStateOf(false) }
     var showRateDialog by remember { mutableStateOf(false) }
@@ -238,25 +247,96 @@ fun MineScreen(
         }
 
         item {
-            HeroGradientCard {
-                Text("今日已练", fontSize = 13.sp, color = p.heroSub)
-                Spacer(Modifier.height(4.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Bottom,
-                ) {
-                    Text(
-                        text = "${state.summary.todayAnswered} 词",
-                        fontSize = 28.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = p.heroText,
-                    )
-                    Text(
-                        text = "连续 ${state.summary.streak} 天打卡 · 待复习 ${state.summary.dueReview} 词",
-                        fontSize = 12.sp,
-                        color = p.heroSub,
-                    )
+            AppModeSwitchCard(
+                currentMode = settings.appMode,
+                onSelectMode = onSetAppMode,
+            )
+        }
+
+        item {
+            if (settings.appMode == AppMode.NEXT) {
+                NextHeroGradientCard {
+                    Text("Next 今日已练", fontSize = 13.sp, color = androidx.compose.ui.graphics.Color(0xFFBAE6FD))
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Bottom,
+                    ) {
+                        Text(
+                            text = "${nextState.todayCount} 项",
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = androidx.compose.ui.graphics.Color(0xFFF1F5F9),
+                        )
+                        Text(
+                            text = "待复习 ${nextState.dueSenses.size} 项 · 已掌握 ${nextState.masteredSenseCount} 项",
+                            fontSize = 12.sp,
+                            color = androidx.compose.ui.graphics.Color(0xFFBAE6FD),
+                        )
+                    }
+                }
+            } else {
+                HeroGradientCard {
+                    Text("今日已练", fontSize = 13.sp, color = p.heroSub)
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Bottom,
+                    ) {
+                        Text(
+                            text = "${state.summary.todayAnswered} 词",
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.heroText,
+                        )
+                        Text(
+                            text = "连续 ${state.summary.streak} 天打卡 · 待复习 ${state.summary.dueReview} 词",
+                            fontSize = 12.sp,
+                            color = p.heroSub,
+                        )
+                    }
+                }
+            }
+        }
+
+        if (settings.appMode == AppMode.NEXT) {
+            item {
+                Column {
+                    SectionHeader(title = "Next 学习设置")
+                    GlassCard {
+                        SettingRowItem(
+                            iconRes = R.drawable.ic_flashcard,
+                            iconTint = p.brand,
+                            iconBg = p.brandContainer,
+                            title = "闪卡掌握等级",
+                            subtitle = "英文闪卡点「记得」时的义项等级更新方式",
+                            trailingText = when (settings.nextFlashMastery) {
+                                NextFlashMastery.LEVEL_UP -> "升一级"
+                                NextFlashMastery.MASTERED -> "标为已掌握"
+                            },
+                            showChevron = true,
+                            onClick = { showNextFlashMasterySheet = true },
+                        )
+                        SettingRowDivider()
+                        SettingRowItem(
+                            iconRes = R.drawable.ic_check_circle,
+                            iconTint = p.mint,
+                            iconBg = p.mintContainer,
+                            title = "不再抽取已掌握单词",
+                            subtitle = "自动抽题跳过 7 级义项；同词其他未掌握义项仍可练习",
+                            trailingContent = {
+                                Switch(
+                                    checked = settings.nextSkipMastered,
+                                    onCheckedChange = {
+                                        container.settingsStore.setNextSkipMastered(it)
+                                        onRefreshNext()
+                                    },
+                                )
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -278,10 +358,11 @@ fun MineScreen(
             )
         }
 
-        item {
-            Column {
-                SectionHeader(title = "学习设置")
-                GlassCard {
+        if (settings.appMode == AppMode.STANDARD) {
+            item {
+                Column {
+                    SectionHeader(title = "学习设置")
+                    GlassCard {
                     SettingRowItem(
                         iconRes = R.drawable.ic_tune,
                         iconTint = p.brand,
@@ -384,6 +465,7 @@ fun MineScreen(
                     )
                 }
             }
+        }
         }
 
         item {
@@ -536,15 +618,17 @@ fun MineScreen(
                         showChevron = true,
                         onClick = { showBackupManage = true },
                     )
-                    SettingRowDivider()
-                    SettingRowItem(
-                        iconRes = R.drawable.ic_delete_sweep,
-                        iconTint = p.wrong,
-                        iconBg = p.wrongBg,
-                        title = "清空练习记录",
-                        subtitle = "所有词重置为未练习，保留星标与错题",
-                        onClick = { showClearLogConfirm = true },
-                    )
+                    if (settings.appMode == AppMode.STANDARD) {
+                        SettingRowDivider()
+                        SettingRowItem(
+                            iconRes = R.drawable.ic_delete_sweep,
+                            iconTint = p.wrong,
+                            iconBg = p.wrongBg,
+                            title = "清空练习记录",
+                            subtitle = "所有词重置为未练习，保留星标与错题",
+                            onClick = { showClearLogConfirm = true },
+                        )
+                    }
                 }
             }
         }
@@ -1107,6 +1191,33 @@ fun MineScreen(
                 }
             },
         )
+    }
+
+    if (showNextFlashMasterySheet) {
+        AppBottomSheet(
+            onDismissRequest = { showNextFlashMasterySheet = false },
+            title = "闪卡掌握等级",
+            subtitle = "选择 Next 英文闪卡点「记得」时的升级规则（7 级为已掌握）",
+        ) {
+            SheetOptionCard(
+                title = "升一级",
+                subtitle = "每次点「记得」将该义项掌握等级 +1，逐步进入长期复习",
+                selected = settings.nextFlashMastery == NextFlashMastery.LEVEL_UP,
+                onClick = {
+                    container.settingsStore.setNextFlashMastery(NextFlashMastery.LEVEL_UP)
+                    showNextFlashMasterySheet = false
+                },
+            )
+            SheetOptionCard(
+                title = "标为已掌握",
+                subtitle = "点「记得」直接将该义项设为 7 级（已掌握）",
+                selected = settings.nextFlashMastery == NextFlashMastery.MASTERED,
+                onClick = {
+                    container.settingsStore.setNextFlashMastery(NextFlashMastery.MASTERED)
+                    showNextFlashMasterySheet = false
+                },
+            )
+        }
     }
 
     if (showHelpDialog) {
