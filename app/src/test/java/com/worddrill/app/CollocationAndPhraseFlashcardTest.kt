@@ -68,7 +68,7 @@ class CollocationAndPhraseFlashcardTest {
         WordDb(ctx).use { helper ->
             val db = helper.writableDatabase
             val repo = PhraseProgressRepository(helper, AppDispatchers())
-            assertEquals(12, db.version)
+            assertEquals(WordDb.VERSION, db.version)
             db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='phrase_progress'", null)
                 .use { assertTrue(it.moveToFirst()) }
 
