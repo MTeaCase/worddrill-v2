@@ -57,6 +57,8 @@ data class NextUiState(
     val snapshot: NextLearningSnapshot = NextLearningSnapshot(emptyMap(), emptySet(), emptyList()),
     val query: String = "",
     val filter: NextLibraryFilter = NextLibraryFilter.ALL,
+    val libraryCefrLevels: Set<NextCefrLevel> = emptySet(),
+    val libraryCefrWordCounts: Map<NextCefrLevel, Int> = emptyMap(),
     val filteredWords: List<NextWord> = emptyList(),
     val dueSenses: List<NextSense> = emptyList(),
     val newSenseCount: Int = 0,
@@ -151,6 +153,7 @@ class NextViewModel(
                 onSuccess = { catalog ->
                     val curQuery = _uiState.value.query
                     val curFilter = _uiState.value.filter
+                    val curLibCefr = _uiState.value.libraryCefrLevels
                     val computed = withContext(Dispatchers.Default) {
                         val planner = NextPlanner(
                             catalog = catalog,
@@ -162,14 +165,8 @@ class NextViewModel(
                         val mistakes = planner.mistakes(learning.progress)
                         val nextDue = planner.nextDueDay(learning.progress)
 
-                        val cefrCounts = nextRepo.loadGlobalCefrCounts().ifEmpty {
-                            val counts = NextCefrLevel.entries.associateWith { 0 }.toMutableMap()
-                            for (word in catalog.words) {
-                                val level = NextCefrLevel.fromCode(word.cefrLevel) ?: continue
-                                counts[level] = counts.getValue(level) + 1
-                            }
-                            counts
-                        }
+                        val bookCefrCounts = computeBookCefrCounts(catalog)
+                        val cefrCounts = nextRepo.loadGlobalCefrCounts().ifEmpty { bookCefrCounts }
 
                         val levelBuckets = IntArray(NextScheduler.intervals.size)
                         var mastered = 0
@@ -185,7 +182,7 @@ class NextViewModel(
                         val weekTotal = learning.recentDays.sumOf { it.total }
                         val weekObjective = learning.recentDays.sumOf { it.objective }
                         val weekCorrect = learning.recentDays.sumOf { it.correct }
-                        val filtered = applyFilter(catalog, learning, curQuery, curFilter)
+                        val filtered = applyFilter(catalog, learning, curQuery, curFilter, curLibCefr)
 
                         _uiState.value.copy(
                             loading = false,
@@ -195,6 +192,7 @@ class NextViewModel(
                             lookupCatalogs = buildLookupCatalogs(catalog),
                             errorMessage = null,
                             snapshot = learning,
+                            libraryCefrWordCounts = bookCefrCounts,
                             filteredWords = filtered,
                             dueSenses = due,
                             newSenseCount = newCount,
@@ -212,7 +210,25 @@ class NextViewModel(
                     }
                     searchJob?.cancel()
                     // Keep any selection made while the catalog was loading.
-                    _uiState.update { computed.copy(meaningCefrLevels = it.meaningCefrLevels) }
+                    _uiState.update {
+                        val merged = computed.copy(
+                            meaningCefrLevels = it.meaningCefrLevels,
+                            libraryCefrLevels = it.libraryCefrLevels,
+                        )
+                        if (merged.libraryCefrLevels != curLibCefr) {
+                            merged.copy(
+                                filteredWords = applyFilter(
+                                    catalog = catalog,
+                                    snapshot = learning,
+                                    query = merged.query,
+                                    filter = merged.filter,
+                                    cefrLevels = merged.libraryCefrLevels,
+                                ),
+                            )
+                        } else {
+                            merged
+                        }
+                    }
                     if (computed.query != curQuery || computed.filter != curFilter) updateFilter(computed.filter)
                     preloadOtherCatalogs()
                 },
@@ -263,11 +279,12 @@ class NextViewModel(
         val catalog = _uiState.value.catalog ?: return
         val snapshot = _uiState.value.snapshot
         val filter = _uiState.value.filter
+        val cefrLevels = _uiState.value.libraryCefrLevels
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
             if (query.isNotBlank()) delay(140)
             val filtered = withContext(Dispatchers.Default) {
-                applyFilter(catalog, snapshot, query, filter)
+                applyFilter(catalog, snapshot, query, filter, cefrLevels)
             }
             _uiState.update { it.copy(filteredWords = filtered) }
         }
@@ -278,10 +295,26 @@ class NextViewModel(
         val catalog = _uiState.value.catalog ?: return
         val snapshot = _uiState.value.snapshot
         val query = _uiState.value.query
+        val cefrLevels = _uiState.value.libraryCefrLevels
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
             val filtered = withContext(Dispatchers.Default) {
-                applyFilter(catalog, snapshot, query, filter)
+                applyFilter(catalog, snapshot, query, filter, cefrLevels)
+            }
+            _uiState.update { it.copy(filteredWords = filtered) }
+        }
+    }
+
+    fun setLibraryCefrLevels(levels: Set<NextCefrLevel>) {
+        _uiState.update { it.copy(libraryCefrLevels = levels) }
+        val catalog = _uiState.value.catalog ?: return
+        val snapshot = _uiState.value.snapshot
+        val query = _uiState.value.query
+        val filter = _uiState.value.filter
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            val filtered = withContext(Dispatchers.Default) {
+                applyFilter(catalog, snapshot, query, filter, levels)
             }
             _uiState.update { it.copy(filteredWords = filtered) }
         }
@@ -355,13 +388,28 @@ class NextViewModel(
         _uiState.update { it.copy(activeSession = null) }
     }
 
+    private fun computeBookCefrCounts(catalog: NextCatalog): Map<NextCefrLevel, Int> {
+        val counts = NextCefrLevel.entries.associateWith { 0 }.toMutableMap()
+        for (word in catalog.words) {
+            val level = NextCefrLevel.fromCode(word.cefrLevel) ?: continue
+            counts[level] = counts.getValue(level) + 1
+        }
+        return counts
+    }
+
     private fun applyFilter(
         catalog: NextCatalog,
         snapshot: NextLearningSnapshot,
         query: String,
         filter: NextLibraryFilter,
+        cefrLevels: Set<NextCefrLevel>,
     ): List<NextWord> {
-        val base = catalog.search(query)
+        val searched = catalog.search(query)
+        val base = if (cefrLevels.isEmpty()) {
+            searched
+        } else {
+            searched.filter { NextCefrLevel.fromCode(it.cefrLevel) in cefrLevels }
+        }
         return when (filter) {
             NextLibraryFilter.ALL -> base
             NextLibraryFilter.FAVORITES -> base.filter { it.id in snapshot.favorites }

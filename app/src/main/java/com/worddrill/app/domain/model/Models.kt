@@ -71,12 +71,14 @@ enum class KnownBehavior(val label: String, val subtitle: String) {
 enum class ColorSchemePreset(
     val label: String,
     val subtitle: String,
+    val labelEn: String = label,
+    val subtitleEn: String = subtitle,
 ) {
-    INDIGO_MIST("墨蓝澄雾", "经典克制 · 深夜靛蓝"),
-    AZURE_SKY("晴空钴蓝", "明朗清透 · 活力晴空"),
-    FOREST_JADE("松烟翠青", "自然森系 · 专注护眼"),
-    CORAL_SUNSET("珊瑚暮橘", "温暖明快 · 热烈元气"),
-    VIOLET_AURORA("极光靛紫", "摩登灵动 · 魅影星夜"),
+    INDIGO_MIST("墨蓝澄雾", "经典克制 · 深夜靛蓝", "Indigo Mist", "Classic & calm · deep indigo"),
+    AZURE_SKY("晴空钴蓝", "明朗清透 · 活力晴空", "Azure Sky", "Bright & crisp · vibrant sky"),
+    FOREST_JADE("松烟翠青", "自然森系 · 专注护眼", "Forest Jade", "Natural calm · easy on eyes"),
+    CORAL_SUNSET("珊瑚暮橘", "温暖明快 · 热烈元气", "Coral Sunset", "Warm & lively · sunset glow"),
+    VIOLET_AURORA("极光靛紫", "摩登灵动 · 魅影星夜", "Violet Aurora", "Modern & sleek · starry violet"),
 }
 
 data class DailyStat(

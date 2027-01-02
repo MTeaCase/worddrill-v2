@@ -30,6 +30,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.worddrill.app.di.AppContainer
+import com.worddrill.app.ui.next.LocalNextEnglishUi
+import com.worddrill.app.ui.next.nextText
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
 import com.worddrill.app.util.ApkDownloader
 import com.worddrill.app.util.ApkInstaller
@@ -49,6 +51,7 @@ fun TtsPackModalSheet(
     onNotice: (String) -> Unit,
 ) {
     val p = WordDrillThemeTokens.palette
+    val en = LocalNextEnglishUi.current
     val context = LocalContext.current
     val activity = context as? Activity
     val scope = rememberCoroutineScope()
@@ -79,7 +82,7 @@ fun TtsPackModalSheet(
         onDismissRequest = {
             if (!downloading) onDismiss()
         },
-        title = "离线语音包",
+        title = nextText(en, "离线语音包", "Offline Voice Pack"),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -89,17 +92,38 @@ fun TtsPackModalSheet(
             val installedName = TtsPack.installedName(context)
             val body = when (mode) {
                 TtsPack.SheetMode.UNSUPPORTED ->
-                    "离线语音包目前只提供 64 位（arm64）版本，这台设备装不了；可以继续用系统语音。"
+                    nextText(
+                        en,
+                        "离线语音包目前只提供 64 位（arm64）版本，这台设备装不了；可以继续用系统语音。",
+                        "The offline voice pack only supports 64-bit (arm64) devices. Please continue using system TTS.",
+                    )
                 TtsPack.SheetMode.NO_MANIFEST ->
-                    "连不上语音包清单服务器，请检查网络后重试。"
+                    nextText(
+                        en,
+                        "连不上语音包清单服务器，请检查网络后重试。",
+                        "Could not reach the voice pack manifest server. Check your connection and try again.",
+                    )
                 TtsPack.SheetMode.NOT_INSTALLED -> {
-                    val sizeHint = newest?.size?.takeIf { it > 0L }?.let { ApkDownloader.formatSize(it) } ?: "约 42MB"
-                    "装上之后，单词朗读由本机模型合成，完全不联网（美式 / 英式双发音，$sizeHint）。"
+                    val sizeHint = newest?.size?.takeIf { it > 0L }?.let { ApkDownloader.formatSize(it) }
+                        ?: nextText(en, "约 42MB", "~42MB")
+                    nextText(
+                        en,
+                        "装上之后，单词朗读由本机模型合成，完全不联网（美式 / 英式双发音，$sizeHint）。",
+                        "Once installed, speech is synthesized locally without internet (US & UK voices, $sizeHint).",
+                    )
                 }
                 TtsPack.SheetMode.INSTALLED ->
-                    "当前已安装 v$installedName。打开「使用离线语音」后，朗读由本机模型合成。"
+                    nextText(
+                        en,
+                        "当前已安装 v$installedName。打开「使用离线语音」后，朗读由本机模型合成。",
+                        "v$installedName is installed. Enable \"Offline Voice Engine\" to synthesize speech locally.",
+                    )
                 TtsPack.SheetMode.UPDATE ->
-                    "发现新版本 v${newest?.versionName}，可以直接覆盖更新，已下载的模型会保留。"
+                    nextText(
+                        en,
+                        "发现新版本 v${newest?.versionName}，可以直接覆盖更新，已下载的模型会保留。",
+                        "Update v${newest?.versionName} is available. Installing over the current version keeps downloaded models.",
+                    )
             }
             Text(body, fontSize = 13.sp, color = p.textSecondary, lineHeight = 19.sp)
 
@@ -117,10 +141,10 @@ fun TtsPackModalSheet(
                         downloadCancelled = true
                         activeDownloader?.cancel()
                         downloading = false
-                        onNotice("已取消下载")
+                        onNotice(nextText(en, "已取消下载", "Download cancelled"))
                     },
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("取消下载") }
+                ) { Text(nextText(en, "取消下载", "Cancel Download")) }
             } else {
                 when (mode) {
                     TtsPack.SheetMode.NO_MANIFEST -> {
@@ -135,7 +159,7 @@ fun TtsPackModalSheet(
                             },
                             modifier = Modifier.fillMaxWidth().height(48.dp),
                             shape = RoundedCornerShape(24.dp),
-                        ) { Text("重新检查") }
+                        ) { Text(nextText(en, "重新检查", "Retry")) }
                     }
 
                     TtsPack.SheetMode.NOT_INSTALLED, TtsPack.SheetMode.UPDATE -> {
@@ -145,7 +169,7 @@ fun TtsPackModalSheet(
                                 onClick = {
                                     val dir = TtsPack.apkDir(context)
                                     if (dir == null || activity == null) {
-                                        onNotice("无法写入下载目录")
+                                        onNotice(nextText(en, "无法写入下载目录", "Cannot write to download directory"))
                                         return@Button
                                     }
                                     val file = File(dir, "WordDrill-tts-engine.apk")
@@ -153,16 +177,24 @@ fun TtsPackModalSheet(
                                     activeDownloader = dl
                                     downloadCancelled = false
                                     downloading = true
-                                    statusText = "正在连接…"
+                                    statusText = nextText(en, "正在连接…", "Connecting…")
                                     scope.launch {
                                         val res = withContext(Dispatchers.IO) {
                                             runCatching {
                                                 dl.download { pct, done, total ->
                                                     if (pct >= 0) {
                                                         progress = pct
-                                                        statusText = "已下载 $pct% (${ApkDownloader.formatSize(done)} / ${ApkDownloader.formatSize(total)})"
+                                                        statusText = nextText(
+                                                            en,
+                                                            "已下载 $pct% (${ApkDownloader.formatSize(done)} / ${ApkDownloader.formatSize(total)})",
+                                                            "Downloaded $pct% (${ApkDownloader.formatSize(done)} / ${ApkDownloader.formatSize(total)})",
+                                                        )
                                                     } else {
-                                                        statusText = "已下载 ${ApkDownloader.formatSize(done)}"
+                                                        statusText = nextText(
+                                                            en,
+                                                            "已下载 ${ApkDownloader.formatSize(done)}",
+                                                            "Downloaded ${ApkDownloader.formatSize(done)}",
+                                                        )
                                                     }
                                                 }
                                                 file
@@ -173,22 +205,22 @@ fun TtsPackModalSheet(
                                         res.onSuccess { apk ->
                                             val err = ApkInstaller.verify(context, apk, info.md5, info.versionCode, TtsPack.ENGINE_PACKAGE)
                                             if (err != null) {
-                                                onNotice("语音包校验未通过：$err")
+                                                onNotice(nextText(en, "语音包校验未通过：$err", "Verification failed: $err"))
                                                 return@onSuccess
                                             }
                                             when (val ir = ApkInstaller.install(activity, apk)) {
                                                 ApkInstaller.InstallResult.Launched -> {
-                                                    onNotice("下载完成，正在拉起系统安装程序…")
+                                                    onNotice(nextText(en, "下载完成，正在拉起系统安装程序…", "Download complete. Launching installer…"))
                                                     onStateChanged()
                                                 }
                                                 ApkInstaller.InstallResult.NeedsPermission -> {
                                                     ApkInstaller.openUnknownSourcesSettings(activity)
-                                                    onNotice("请在系统设置允许「安装未知应用」后返回继续")
+                                                    onNotice(nextText(en, "请在系统设置允许「安装未知应用」后返回继续", "Allow \"Install unknown apps\" in system settings, then return."))
                                                 }
                                                 is ApkInstaller.InstallResult.Failed -> onNotice(ir.message)
                                             }
                                         }.onFailure { err ->
-                                            onNotice("下载失败：${err.message}")
+                                            onNotice(nextText(en, "下载失败：${err.message}", "Download failed: ${err.message}"))
                                         }
                                     }
                                 },
@@ -197,11 +229,15 @@ fun TtsPackModalSheet(
                             ) {
                                 Text(
                                     if (mode == TtsPack.SheetMode.UPDATE) {
-                                        "更新到 v${info.versionName}"
+                                        nextText(en, "更新到 v${info.versionName}", "Update to v${info.versionName}")
                                     } else if (info.size > 0L) {
-                                        "下载并安装 (${ApkDownloader.formatSize(info.size)})"
+                                        nextText(
+                                            en,
+                                            "下载并安装 (${ApkDownloader.formatSize(info.size)})",
+                                            "Download & Install (${ApkDownloader.formatSize(info.size)})",
+                                        )
                                     } else {
-                                        "下载并安装"
+                                        nextText(en, "下载并安装", "Download & Install")
                                     },
                                 )
                             }
@@ -216,13 +252,13 @@ fun TtsPackModalSheet(
                             OutlinedButton(
                                 onClick = { showUninstallConfirm = true },
                                 modifier = Modifier.weight(1f),
-                            ) { Text("卸载", color = p.wrong) }
+                            ) { Text(nextText(en, "卸载", "Uninstall"), color = p.wrong) }
                             Button(
                                 onClick = {
                                     container.ttsManager.speakIgnoringToggle("WordDrill") { onNotice(it) }
                                 },
                                 modifier = Modifier.weight(1f),
-                            ) { Text("试听") }
+                            ) { Text(nextText(en, "试听", "Preview")) }
                         }
                     }
 
@@ -234,9 +270,13 @@ fun TtsPackModalSheet(
 
     if (showUninstallConfirm) {
         AppConfirmSheet(
-            title = "卸载离线语音包？",
-            message = "卸载后单词朗读会退回系统语音，已下载的模型会一起删除。",
-            confirmLabel = "确认卸载",
+            title = nextText(en, "卸载离线语音包？", "Uninstall Offline Voice Pack?"),
+            message = nextText(
+                en,
+                "卸载后单词朗读会退回系统语音，已下载的模型会一起删除。",
+                "Speech will fall back to system TTS and downloaded models will be removed.",
+            ),
+            confirmLabel = nextText(en, "确认卸载", "Uninstall"),
             destructive = true,
             onDismiss = { showUninstallConfirm = false },
             onConfirm = {
@@ -245,10 +285,10 @@ fun TtsPackModalSheet(
                     when (TtsPack.uninstall(activity)) {
                         TtsPack.UninstallResult.LAUNCHED -> onDismiss()
                         TtsPack.UninstallResult.OPENED_SETTINGS -> {
-                            onNotice("已打开应用信息页，请点「卸载」")
+                            onNotice(nextText(en, "已打开应用信息页，请点「卸载」", "App info opened. Tap \"Uninstall\" there."))
                             onDismiss()
                         }
-                        TtsPack.UninstallResult.FAILED -> onNotice("未找到系统卸载界面")
+                        TtsPack.UninstallResult.FAILED -> onNotice(nextText(en, "未找到系统卸载界面", "System uninstall screen not found"))
                     }
                 }
             },

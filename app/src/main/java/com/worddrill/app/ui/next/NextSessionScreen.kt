@@ -1237,27 +1237,35 @@ private fun NextListeningChoiceBody(
                 // 播报控制区
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (isListenWord && !answered) 6.dp else 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val en = LocalNextEnglishUi.current
+                    val compactControls = isListenWord && !answered
                     Surface(
                         shape = RoundedCornerShape(999.dp),
                         color = p.brand,
                         onClick = { onSpeak(question.prompt, 1.0f) },
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 15.dp, vertical = 9.dp),
+                            modifier = Modifier.padding(horizontal = if (compactControls) 12.dp else 15.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_volume_up),
                                 contentDescription = nextText(en, "重播", "Replay"),
                                 tint = Color.White,
-                                modifier = Modifier.size(16.dp),
+                                modifier = Modifier.size(15.dp),
                             )
-                            Text(nextText(en, "重播", "Replay"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            Text(
+                                text = nextText(en, "重播", "Replay"),
+                                fontSize = if (compactControls) 12.5.sp else 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
                         }
                     }
                     Surface(
@@ -1266,9 +1274,9 @@ private fun NextListeningChoiceBody(
                         onClick = { onSpeak(question.prompt, 0.7f) },
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+                            modifier = Modifier.padding(horizontal = if (compactControls) 10.dp else 13.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_speed),
@@ -1276,7 +1284,14 @@ private fun NextListeningChoiceBody(
                                 tint = p.brand,
                                 modifier = Modifier.size(15.dp),
                             )
-                            Text(nextText(en, "慢速 0.7×", "Slow 0.7×"), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = p.brand)
+                            Text(
+                                text = nextText(en, "慢速 0.7×", "Slow 0.7×"),
+                                fontSize = if (compactControls) 12.sp else 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = p.brand,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
                         }
                     }
                     if (isListenWord && !answered) {
@@ -1291,7 +1306,9 @@ private fun NextListeningChoiceBody(
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = p.textSecondary,
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
                             )
                         }
                     }

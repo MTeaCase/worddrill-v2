@@ -685,6 +685,7 @@ private fun WordDrillShell(
                                         onSelectBook = nextVm::selectBook,
                                         onSearchChange = nextVm::updateQuery,
                                         onFilterChange = nextVm::updateFilter,
+                                        onLibraryCefrChange = nextVm::setLibraryCefrLevels,
                                         onToggleFavorite = nextVm::toggleFavorite,
                                         onSetManualLevel = nextVm::setManualLevel,
                                         onSwitchToStandard = { switchAppMode(AppMode.STANDARD) },

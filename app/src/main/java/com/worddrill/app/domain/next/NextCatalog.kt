@@ -30,7 +30,27 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
     private val byId = meanings.associateBy { it.sense.id }
     private val byDefinition = meanings.groupBy { it.definition }
 
-    fun findWord(token: String): NextWord? = token.trim().lowercase().let { byHeadword[it] ?: byForm[it] }
+    private fun lookupExact(key: String): NextWord? = byHeadword[key] ?: byForm[key]
+
+    fun findWord(token: String): NextWord? {
+        val raw = token.trim().lowercase()
+        if (raw.isEmpty()) return null
+        lookupExact(raw)?.let { return it }
+
+        // Strip trailing possessive markers ('s / ’s / s').
+        val base = when {
+            raw.endsWith("'s") || raw.endsWith("’s") -> raw.dropLast(2)
+            raw.endsWith("s'") || raw.endsWith("s’") -> raw.dropLast(1)
+            else -> raw
+        }
+        if (base.isEmpty()) return null
+        if (base != raw) lookupExact(base)?.let { return it }
+
+        for (candidate in lookupCandidates(base)) {
+            lookupExact(candidate)?.let { return it }
+        }
+        return null
+    }
 
     fun choiceTranslation(question: NextQuestion, choice: String): String? {
         if (question.id.startsWith("listen_word:")) {
@@ -45,9 +65,7 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
         val q = query.trim()
         if (q.isEmpty()) return words
         return words.filter { word ->
-            word.word.contains(q, true) || word.forms.any { it.contains(q, true) } ||
-                word.senses.any { it.definitionZh.contains(q) || it.definitionEn.orEmpty().contains(q, true) } ||
-                word.phrases.any { it.en.contains(q, true) || it.definitionZh.contains(q) }
+            word.word.contains(q, true) || word.forms.any { it.contains(q, true) }
         }
     }
 
@@ -197,6 +215,149 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
         private val nonChinese = Regex("[^\u3400-\u9fff]")
         private val stop = "a an the to of in on for with into as or and is be someone something".split(' ').toSet()
         private val suffixes = setOf("able", "ible", "ment", "ness", "tion", "sion", "ally", "less")
+
+        private val tokenAliases = mapOf(
+            "an" to "a",
+            "cannot" to "can",
+            "were" to "be",
+            "us" to "we",
+            "towards" to "toward",
+            "toothed" to "tooth",
+            "flavor" to "flavour",
+            "flavour" to "flavor",
+            "judgment" to "judgement",
+            "judgement" to "judgment",
+            "theater" to "theatre",
+            "theatre" to "theater",
+            "centimeter" to "centimetre",
+            "centimeters" to "centimetres",
+            "centimetre" to "centimeter",
+            "centimetres" to "centimeters",
+            "disc" to "disk",
+            "disk" to "disc",
+            "math" to "maths",
+            "maths" to "math",
+            "color" to "colour",
+            "colour" to "color",
+            "honor" to "honour",
+            "honour" to "honor",
+            "favor" to "favour",
+            "favour" to "favor",
+            "labor" to "labour",
+            "labour" to "labor",
+            "humor" to "humour",
+            "humour" to "humor",
+            "neighbor" to "neighbour",
+            "neighbour" to "neighbor",
+            "center" to "centre",
+            "centre" to "center",
+            "meter" to "metre",
+            "metre" to "meter",
+            "liter" to "litre",
+            "litre" to "liter",
+            "gray" to "grey",
+            "grey" to "gray",
+            "defense" to "defence",
+            "defence" to "defense",
+            "offense" to "offence",
+            "offence" to "offense",
+            "license" to "licence",
+            "licence" to "license",
+            "practice" to "practise",
+            "practise" to "practice",
+            "catalog" to "catalogue",
+            "catalogue" to "catalog",
+            "dialog" to "dialogue",
+            "dialogue" to "dialog",
+            "program" to "programme",
+            "programme" to "program",
+            "traveler" to "traveller",
+            "traveller" to "traveler",
+            "traveling" to "travelling",
+            "travelling" to "traveling",
+            "traveled" to "travelled",
+            "travelled" to "traveled",
+            "organize" to "organise",
+            "organise" to "organize",
+            "realize" to "realise",
+            "realise" to "realize",
+            "recognize" to "recognise",
+            "recognise" to "recognize",
+            "analyze" to "analyse",
+            "analyse" to "analyze",
+        )
+
+        private fun spellingVariants(token: String): List<String> = buildList {
+            tokenAliases[token]?.let(this::add)
+            if (token.length >= 5) {
+                if (token.endsWith("ize")) add(token.dropLast(3) + "ise")
+                if (token.endsWith("ise")) add(token.dropLast(3) + "ize")
+                if (token.endsWith("ized")) add(token.dropLast(4) + "ised")
+                if (token.endsWith("ised")) add(token.dropLast(4) + "ized")
+                if (token.endsWith("izing")) add(token.dropLast(5) + "ising")
+                if (token.endsWith("ising")) add(token.dropLast(5) + "izing")
+                if (token.endsWith("izes")) add(token.dropLast(4) + "ises")
+                if (token.endsWith("ises")) add(token.dropLast(4) + "izes")
+                if (token.endsWith("yze")) add(token.dropLast(3) + "yse")
+                if (token.endsWith("yse")) add(token.dropLast(3) + "yze")
+                if (token.endsWith("our")) add(token.dropLast(3) + "or")
+                if (token.endsWith("ours")) add(token.dropLast(4) + "ors")
+                if (token.endsWith("or")) add(token.dropLast(2) + "our")
+                if (token.endsWith("ors")) add(token.dropLast(3) + "ours")
+                if (token.endsWith("er")) add(token.dropLast(2) + "re")
+                if (token.endsWith("ers")) add(token.dropLast(3) + "res")
+                if (token.endsWith("re")) add(token.dropLast(2) + "er")
+                if (token.endsWith("res")) add(token.dropLast(3) + "ers")
+            }
+        }
+
+        private fun lookupCandidates(token: String): List<String> {
+            val out = LinkedHashSet<String>()
+            spellingVariants(token).forEach(out::add)
+
+            val len = token.length
+            if (len >= 4 && token.endsWith("ly")) {
+                if (len > 6 && token.endsWith("ically")) out.add(token.dropLast(4))
+                if (len > 4 && token.endsWith("ily")) out.add(token.dropLast(3) + "y")
+                if (len > 4 && token.endsWith("bly")) out.add(token.dropLast(1) + "e")
+                if (len > 4 && token.endsWith("lly")) out.add(token.dropLast(2))
+                out.add(token.dropLast(2))
+                out.add(token.dropLast(2) + "e")
+                out.add(token.dropLast(1) + "e")
+                for (stem in out.toList()) {
+                    spellingVariants(stem).forEach(out::add)
+                }
+            }
+
+            if (len > 3) {
+                if (token.endsWith("ies") && len > 4) out.add(token.dropLast(3) + "y")
+                if (token.endsWith("es") && len > 3) {
+                    out.add(token.dropLast(2))
+                    out.add(token.dropLast(1))
+                }
+                if (token.endsWith("s") && !token.endsWith("ss")) out.add(token.dropLast(1))
+                if (token.endsWith("ied") && len > 4) out.add(token.dropLast(3) + "y")
+                if (token.endsWith("ed") && len > 4) {
+                    out.add(token.dropLast(2))
+                    out.add(token.dropLast(1))
+                    if (len > 5 && token[len - 3] == token[len - 4]) out.add(token.dropLast(3))
+                }
+                if (token.endsWith("ing") && len > 5) {
+                    out.add(token.dropLast(3))
+                    out.add(token.dropLast(3) + "e")
+                    if (len > 6 && token[len - 4] == token[len - 5]) out.add(token.dropLast(4))
+                }
+                if (token.endsWith("er") && len > 4) {
+                    out.add(token.dropLast(2))
+                    out.add(token.dropLast(1))
+                }
+                if (token.endsWith("est") && len > 5) {
+                    out.add(token.dropLast(3))
+                    out.add(token.dropLast(2))
+                }
+            }
+            return out.toList()
+        }
 
         private fun sameFamily(a: String, b: String): Boolean {
             val short = if (a.length <= b.length) a else b

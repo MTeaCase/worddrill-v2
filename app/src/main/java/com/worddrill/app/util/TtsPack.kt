@@ -71,16 +71,18 @@ object TtsPack {
         context.packageManager.getPackageInfo(ENGINE_PACKAGE, 0).versionName.orEmpty()
     }.getOrDefault("")
 
-    fun label(context: Context, newest: Info?): String {
-        if (!isSupported()) return context.getString(R.string.tts_pack_unsupported)
+    fun label(context: Context, newest: Info?, en: Boolean = false): String {
+        if (!isSupported()) {
+            return if (en) "Unsupported" else context.getString(R.string.tts_pack_unsupported)
+        }
         val installed = installedVersion(context)
         return when {
-            installed > 0 && newest != null && newest.versionCode > installed -> context.getString(
-                R.string.tts_pack_outdated,
-                newest.versionName,
-            )
-            installed > 0 -> context.getString(R.string.tts_pack_installed, installedName(context))
-            else -> context.getString(R.string.tts_pack_not_installed)
+            installed > 0 && newest != null && newest.versionCode > installed ->
+                if (en) "Update v${newest.versionName}" else context.getString(R.string.tts_pack_outdated, newest.versionName)
+            installed > 0 ->
+                if (en) "Installed v${installedName(context)}" else context.getString(R.string.tts_pack_installed, installedName(context))
+            else ->
+                if (en) "Not installed" else context.getString(R.string.tts_pack_not_installed)
         }
     }
 

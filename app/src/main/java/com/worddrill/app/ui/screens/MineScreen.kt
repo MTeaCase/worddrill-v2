@@ -140,7 +140,7 @@ fun MineScreen(
     var showTtsDiagnose by remember { mutableStateOf(false) }
     var showTtsPackSheet by remember { mutableStateOf(false) }
     var ttsNewest by remember { mutableStateOf<TtsPack.Info?>(null) }
-    var ttsPackLabel by remember { mutableStateOf(TtsPack.label(context, null)) }
+    var ttsPackLabel by remember(en) { mutableStateOf(TtsPack.label(context, null, en)) }
     var backupCount by remember { mutableIntStateOf(0) }
     var showBackupManage by remember { mutableStateOf(false) }
     var showCloudSyncSheet by remember { mutableStateOf(false) }
@@ -154,22 +154,22 @@ fun MineScreen(
     var pendingExportJson by remember { mutableStateOf("") }
 
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, ttsNewest) {
+    DisposableEffect(lifecycleOwner, ttsNewest, en) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                ttsPackLabel = TtsPack.label(context, ttsNewest)
+                ttsPackLabel = TtsPack.label(context, ttsNewest, en)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(en) {
         backupCount = withContext(Dispatchers.IO) { container.autoBackup.count() }
         if (TtsPack.isSupported()) {
             val newest = TtsPack.newest(context, force = false)
             ttsNewest = newest
-            ttsPackLabel = TtsPack.label(context, newest)
+            ttsPackLabel = TtsPack.label(context, newest, en)
         }
     }
 
@@ -179,10 +179,10 @@ fun MineScreen(
         if (granted) {
             container.settingsStore.setReminderEnabled(true)
             ReviewReminder.schedule(context, true, settings.reminderHour)
-            onNotice("已开启每日复习提醒")
+            onNotice(nextText(en, "已开启每日复习提醒", "Daily review reminder enabled"))
         } else {
             container.settingsStore.setReminderEnabled(false)
-            onNotice("未授予通知权限，无法发送提醒")
+            onNotice(nextText(en, "未授予通知权限，无法发送提醒", "Notification permission denied"))
         }
     }
 
@@ -192,14 +192,16 @@ fun MineScreen(
         if (uri == null || pendingExportJson.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
             runCatching {
-                val out = requireNotNull(context.contentResolver.openOutputStream(uri)) { "无法写入目标文件" }
+                val out = requireNotNull(context.contentResolver.openOutputStream(uri)) {
+                    nextText(en, "无法写入目标文件", "Cannot write to destination file")
+                }
                 out.use { stream ->
                     stream.write(pendingExportJson.toByteArray(Charsets.UTF_8))
                 }
             }.onSuccess {
-                onNotice("备份已导出")
+                onNotice(nextText(en, "备份已导出", "Backup exported"))
             }.onFailure {
-                onNotice("导出失败：${it.message}")
+                onNotice(nextText(en, "导出失败：${it.message}", "Export failed: ${it.message}"))
             }
         }
     }
@@ -217,7 +219,7 @@ fun MineScreen(
                 onRefreshAll()
                 onNotice(summary)
             }.onFailure {
-                onNotice("导入失败：${it.message}")
+                onNotice(nextText(en, "导入失败：${it.message}", "Import failed: ${it.message}"))
             }
         }
     }
@@ -721,8 +723,8 @@ fun MineScreen(
                         iconTint = p.brand,
                         iconBg = p.brandContainer,
                         title = nextText(en, "配色方案", "Color Palette"),
-                        subtitle = if (en) settings.colorPalette.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() } else settings.colorPalette.subtitle,
-                        trailingText = if (en) settings.colorPalette.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() } else settings.colorPalette.label,
+                        subtitle = if (en) settings.colorPalette.subtitleEn else settings.colorPalette.subtitle,
+                        trailingText = if (en) settings.colorPalette.labelEn else settings.colorPalette.label,
                         trailingBadgeBg = p.brandSoft,
                         trailingBadgeColor = p.brand,
                         showChevron = true,
@@ -844,9 +846,9 @@ fun MineScreen(
             onDismiss = { showTtsPackSheet = false },
             onNewestLoaded = { loaded ->
                 ttsNewest = loaded
-                ttsPackLabel = TtsPack.label(context, loaded)
+                ttsPackLabel = TtsPack.label(context, loaded, en)
             },
-            onStateChanged = { ttsPackLabel = TtsPack.label(context, ttsNewest) },
+            onStateChanged = { ttsPackLabel = TtsPack.label(context, ttsNewest, en) },
             onNotice = onNotice,
         )
     }
@@ -866,8 +868,8 @@ fun MineScreen(
                 val selected = preset == settings.colorPalette
                 val preview = paletteFor(preset, isDark)
                 SheetOptionCard(
-                    title = preset.label,
-                    subtitle = preset.subtitle,
+                    title = if (en) preset.labelEn else preset.label,
+                    subtitle = if (en) preset.subtitleEn else preset.subtitle,
                     selected = selected,
                     accentColor = preview.brand,
                     selectedContainerColor = preview.brandSoft,

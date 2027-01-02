@@ -139,7 +139,7 @@ fun CloudSyncStatusCard(
             ) {
                 Icon(
                     painter = painterResource(iconRes),
-                    contentDescription = "云同步状态",
+                    contentDescription = nextText(en, "云同步状态", "Cloud sync status"),
                     tint = animBadgeFg,
                     modifier = Modifier
                         .size(22.dp)
@@ -199,7 +199,7 @@ fun CloudSyncStatusCard(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             painter = painterResource(R.drawable.ic_refresh),
-                            contentDescription = "立即同步",
+                            contentDescription = nextText(en, "立即同步", "Sync now"),
                             tint = p.brand,
                             modifier = Modifier
                                 .size(19.dp)
@@ -242,6 +242,7 @@ fun CloudSyncSheet(
     onNotice: (String) -> Unit,
 ) {
     val p = WordDrillThemeTokens.palette
+    val en = LocalNextEnglishUi.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -259,14 +260,14 @@ fun CloudSyncSheet(
     fun copyToClipboard(text: String) {
         val cm = context.getSystemService(ClipboardManager::class.java)
         cm?.setPrimaryClip(ClipData.newPlainText("WordDrill Sync Code", text))
-        onNotice("同步码已复制，请妥善保存")
+        onNotice(nextText(en, "同步码已复制，请妥善保存", "Sync code copied. Keep it safe."))
     }
 
     fun pasteFromClipboard() {
         val cm = context.getSystemService(ClipboardManager::class.java)
         val clip = cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
         if (clip.isNullOrBlank()) {
-            onNotice("剪贴板暂无内容")
+            onNotice(nextText(en, "剪贴板暂无内容", "Clipboard is empty"))
         } else {
             inputCode = clip.trim()
             inputError = null
@@ -276,7 +277,7 @@ fun CloudSyncSheet(
     fun reportOutcome(outcome: SyncOutcome) {
         when (outcome) {
             is SyncOutcome.Success -> onNotice(outcome.message)
-            is SyncOutcome.UpToDate -> onNotice("已是最新进度，无需更新")
+            is SyncOutcome.UpToDate -> onNotice(nextText(en, "已是最新进度，无需更新", "Already up to date"))
             is SyncOutcome.Skipped -> onNotice(outcome.reason)
             is SyncOutcome.Error -> onNotice(outcome.message)
         }
@@ -284,11 +285,11 @@ fun CloudSyncSheet(
 
     AppBottomSheet(
         onDismissRequest = onDismiss,
-        title = "云同步",
+        title = nextText(en, "云同步", "Cloud Sync"),
         subtitle = if (state.syncCode == null) {
-            "基于 EdgeOne 强一致云存储 · Android 与 Web 跨端互通"
+            nextText(en, "基于 EdgeOne 强一致云存储 · Android 与 Web 跨端互通", "Powered by EdgeOne · sync across Android & Web")
         } else {
-            "多端进度自动核对与智能合并"
+            nextText(en, "多端进度自动核对与智能合并", "Automatic progress check & smart merge")
         },
         trailingHeader = {
             if (state.syncCode != null && state.lastRevision > 0) {
@@ -326,7 +327,11 @@ fun CloudSyncSheet(
                             modifier = Modifier.size(18.dp),
                         )
                         Text(
-                            text = "当前安装包暂未启用云同步服务，请通过官方渠道更新至最新版本。",
+                            text = nextText(
+                                en,
+                                "当前安装包暂未启用云同步服务，请通过官方渠道更新至最新版本。",
+                                "Cloud sync is not enabled in this build. Please update to the latest official release.",
+                            ),
                             fontSize = 12.5.sp,
                             color = p.textPrimary,
                             lineHeight = 18.sp,
@@ -354,13 +359,17 @@ fun CloudSyncSheet(
                                     verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     Text(
-                                        text = "检测到本机与云端均有学习记录",
+                                        text = nextText(en, "检测到本机与云端均有学习记录", "Local and cloud data both found"),
                                         fontSize = 14.5.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = p.brand,
                                     )
                                     Text(
-                                        text = "云端版本 v${choice.meta.revision} · 更新于 ${formatSyncTime(choice.meta.updatedAt)}，请选择首次同步方式：",
+                                        text = nextText(
+                                            en,
+                                            "云端版本 v${choice.meta.revision} · 更新于 ${formatSyncTime(choice.meta.updatedAt, en)}，请选择首次同步方式：",
+                                            "Cloud v${choice.meta.revision} · updated ${formatSyncTime(choice.meta.updatedAt, en)}. Choose how to sync:",
+                                        ),
                                         fontSize = 12.sp,
                                         color = p.textSecondary,
                                         lineHeight = 17.sp,
@@ -369,8 +378,12 @@ fun CloudSyncSheet(
                             }
 
                             SheetOptionCard(
-                                title = "智能合并两边数据（推荐）",
-                                subtitle = "保留本机与云端全部词库、错题、星标与打卡，冲突记录按最新时间合并",
+                                title = nextText(en, "智能合并两边数据（推荐）", "Smart Merge (Recommended)"),
+                                subtitle = nextText(
+                                    en,
+                                    "保留本机与云端全部词库、错题、星标与打卡，冲突记录按最新时间合并",
+                                    "Keep books, mistakes, favorites & streaks from both sides; newest timestamp wins",
+                                ),
                                 selected = mergeChoice,
                                 onClick = { if (!isBusy) mergeChoice = true },
                                 accentColor = p.mint,
@@ -378,8 +391,12 @@ fun CloudSyncSheet(
                             )
 
                             SheetOptionCard(
-                                title = "以云端覆盖本地",
-                                subtitle = "丢弃本机当前学习进度，完整恢复至云端 v${choice.meta.revision}",
+                                title = nextText(en, "以云端覆盖本地", "Overwrite Local with Cloud"),
+                                subtitle = nextText(
+                                    en,
+                                    "丢弃本机当前学习进度，完整恢复至云端 v${choice.meta.revision}",
+                                    "Discard local progress and restore cloud v${choice.meta.revision}",
+                                ),
                                 selected = !mergeChoice,
                                 onClick = { if (!isBusy) mergeChoice = false },
                                 accentColor = p.wrong,
@@ -387,9 +404,15 @@ fun CloudSyncSheet(
                             )
 
                             SheetActionRow(
-                                dismissLabel = "返回",
+                                dismissLabel = nextText(en, "返回", "Back"),
                                 onDismiss = { if (!isBusy) pendingChoice = null },
-                                confirmLabel = if (isBusy) "同步中…" else if (mergeChoice) "合并并绑定" else "覆盖并绑定",
+                                confirmLabel = if (isBusy) {
+                                    nextText(en, "同步中…", "Syncing…")
+                                } else if (mergeChoice) {
+                                    nextText(en, "合并并绑定", "Merge & Bind")
+                                } else {
+                                    nextText(en, "覆盖并绑定", "Overwrite & Bind")
+                                },
                                 confirmEnabled = !isBusy,
                                 destructive = !mergeChoice,
                                 onConfirm = {
@@ -426,13 +449,17 @@ fun CloudSyncSheet(
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     Text(
-                                        text = "新设备首次开启",
+                                        text = nextText(en, "新设备首次开启", "Start on a New Device"),
                                         fontSize = 14.5.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = p.textPrimary,
                                     )
                                     Text(
-                                        text = "系统将自动生成一把高熵专属同步码，无需注册账号；之后在另一台手机或 Web 端粘贴同一把同步码即可跨端同步。",
+                                        text = nextText(
+                                            en,
+                                            "系统将自动生成一把高熵专属同步码，无需注册账号；之后在另一台手机或 Web 端粘贴同一把同步码即可跨端同步。",
+                                            "Generate a unique sync code with no account needed. Paste it on another phone or Web to sync.",
+                                        ),
                                         fontSize = 12.5.sp,
                                         color = p.textSecondary,
                                         lineHeight = 18.sp,
@@ -466,7 +493,7 @@ fun CloudSyncSheet(
                                                 color = Color.White,
                                             )
                                             Spacer(Modifier.width(8.dp))
-                                            Text("正在创建并上传…", fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                                            Text(nextText(en, "正在创建并上传…", "Creating & uploading…"), fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
                                         } else {
                                             Icon(
                                                 painter = painterResource(R.drawable.ic_cloud_upload),
@@ -474,7 +501,7 @@ fun CloudSyncSheet(
                                                 modifier = Modifier.size(18.dp),
                                             )
                                             Spacer(Modifier.width(8.dp))
-                                            Text("创建新同步空间", fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                                            Text(nextText(en, "创建新同步空间", "Create Sync Space"), fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
                                         }
                                     }
                                 }
@@ -496,7 +523,7 @@ fun CloudSyncSheet(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Text(
-                                            text = "已有同步码",
+                                            text = nextText(en, "已有同步码", "Use Existing Code"),
                                             fontSize = 14.5.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = p.textPrimary,
@@ -507,7 +534,7 @@ fun CloudSyncSheet(
                                             color = p.brandSoft,
                                         ) {
                                             Text(
-                                                text = "粘贴",
+                                                text = nextText(en, "粘贴", "Paste"),
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = if (isBusy) p.textHint else p.brand,
@@ -544,7 +571,11 @@ fun CloudSyncSheet(
                                         onClick = {
                                             val canonical = SyncCode.normalize(inputCode)
                                             if (canonical == null) {
-                                                inputError = "同步码格式不正确，请确认以 WD 开头且包含 20 位有效字符"
+                                                inputError = nextText(
+                                                    en,
+                                                    "同步码格式不正确，请确认以 WD 开头且包含 20 位有效字符",
+                                                    "Invalid sync code. It must start with WD followed by 20 valid characters.",
+                                                )
                                                 return@OutlinedButton
                                             }
                                             scope.launch {
@@ -582,7 +613,7 @@ fun CloudSyncSheet(
                                                         reportOutcome(outcome)
                                                     }
                                                     BindProbeResult.NotConfigured -> {
-                                                        inputError = "云同步服务尚未配置域名"
+                                                        inputError = nextText(en, "云同步服务尚未配置域名", "Cloud sync server URL is not configured")
                                                     }
                                                     is BindProbeResult.Error -> {
                                                         inputError = probe.message
@@ -606,9 +637,9 @@ fun CloudSyncSheet(
                                                 color = p.brand,
                                             )
                                             Spacer(Modifier.width(8.dp))
-                                            Text("正在检查云端数据…", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                            Text(nextText(en, "正在检查云端数据…", "Checking cloud data…"), fontSize = 14.sp, fontWeight = FontWeight.Medium)
                                         } else {
-                                            Text("绑定已有同步码", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                            Text(nextText(en, "绑定已有同步码", "Bind Existing Code"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                                         }
                                     }
                                 }
@@ -649,7 +680,7 @@ fun CloudSyncSheet(
                                                 modifier = Modifier.size(15.dp),
                                             )
                                             Text(
-                                                text = "我的同步码",
+                                                text = nextText(en, "我的同步码", "My Sync Code"),
                                                 fontSize = 12.5.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = p.brand,
@@ -673,7 +704,7 @@ fun CloudSyncSheet(
                                                         modifier = Modifier.size(13.dp),
                                                     )
                                                     Text(
-                                                        text = if (revealCode) "隐藏" else "显示",
+                                                        text = if (revealCode) nextText(en, "隐藏", "Hide") else nextText(en, "显示", "Show"),
                                                         fontSize = 11.5.sp,
                                                         color = p.textSecondary,
                                                     )
@@ -685,7 +716,7 @@ fun CloudSyncSheet(
                                                 color = p.brand,
                                             ) {
                                                 Text(
-                                                    text = "复制",
+                                                    text = nextText(en, "复制", "Copy"),
                                                     fontSize = 11.5.sp,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = Color.White,
@@ -704,7 +735,11 @@ fun CloudSyncSheet(
                                         letterSpacing = 0.3.sp,
                                     )
                                     Text(
-                                        text = "同步码即云端访问凭证，请勿分享给他人；在 Web 端或新手机输入即可同步。",
+                                        text = nextText(
+                                            en,
+                                            "同步码即云端访问凭证，请勿分享给他人；在 Web 端或新手机输入即可同步。",
+                                            "Keep this code private — it grants access to your cloud data on Web or another phone.",
+                                        ),
                                         fontSize = 11.5.sp,
                                         color = p.textSecondary,
                                         lineHeight = 16.sp,
@@ -746,11 +781,11 @@ fun CloudSyncSheet(
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     text = if (state.status == CloudSyncStatus.SYNCING) {
-                                        "正在同步…"
+                                        nextText(en, "正在同步…", "Syncing…")
                                     } else if (state.dirty) {
-                                        "立即同步（有待上传改动）"
+                                        nextText(en, "立即同步（有待上传改动）", "Sync Now (Pending Changes)")
                                     } else {
-                                        "立即同步"
+                                        nextText(en, "立即同步", "Sync Now")
                                     },
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -761,8 +796,9 @@ fun CloudSyncSheet(
                                 Text(
                                     text = buildString {
                                         if (state.lastSyncedAt > 0L) {
-                                            append("上次同步：${formatSyncTime(state.lastSyncedAt)}")
-                                            if (state.lastRevision > 0) append("（v${state.lastRevision}）")
+                                            append(nextText(en, "上次同步：", "Last synced: "))
+                                            append(formatSyncTime(state.lastSyncedAt, en))
+                                            if (state.lastRevision > 0) append(if (en) " (v${state.lastRevision})" else "（v${state.lastRevision}）")
                                         }
                                         if (!state.lastError.isNullOrBlank()) {
                                             if (isNotEmpty()) append(" · ")
@@ -786,8 +822,8 @@ fun CloudSyncSheet(
                                         iconRes = R.drawable.ic_sparkle,
                                         iconTint = p.mint,
                                         iconBg = p.mintContainer,
-                                        title = "自动云同步",
-                                        subtitle = "回到前台检查更新，练习结算与修改后自动推送",
+                                        title = nextText(en, "自动云同步", "Auto Cloud Sync"),
+                                        subtitle = nextText(en, "回到前台检查更新，练习结算与修改后自动推送", "Check on resume & push after sessions or edits"),
                                         trailingContent = {
                                             Switch(
                                                 checked = state.autoSyncEnabled,
@@ -800,8 +836,8 @@ fun CloudSyncSheet(
                                         iconRes = R.drawable.ic_tune,
                                         iconTint = p.cyan,
                                         iconBg = p.cyanContainer,
-                                        title = "仅 Wi-Fi 自动同步",
-                                        subtitle = "手动点击「立即同步」不受此限制",
+                                        title = nextText(en, "仅 Wi-Fi 自动同步", "Wi-Fi Only Auto Sync"),
+                                        subtitle = nextText(en, "手动点击「立即同步」不受此限制", "Manual \"Sync Now\" ignores this restriction"),
                                         trailingContent = {
                                             Switch(
                                                 checked = state.wifiOnly,
@@ -840,14 +876,14 @@ fun CloudSyncSheet(
                                                 modifier = Modifier.size(18.dp),
                                             )
                                             Text(
-                                                text = "高级恢复与容灾操作",
+                                                text = nextText(en, "高级恢复与容灾操作", "Advanced Recovery"),
                                                 fontSize = 14.sp,
                                                 fontWeight = FontWeight.Medium,
                                                 color = p.textPrimary,
                                             )
                                         }
                                         Text(
-                                            text = if (showAdvanced) "收起" else "展开",
+                                            text = if (showAdvanced) nextText(en, "收起", "Hide") else nextText(en, "展开", "Show"),
                                             fontSize = 12.sp,
                                             color = p.brand,
                                             fontWeight = FontWeight.Medium,
@@ -865,8 +901,8 @@ fun CloudSyncSheet(
                                                 iconRes = R.drawable.ic_cloud_download,
                                                 iconTint = p.brand,
                                                 iconBg = p.brandContainer,
-                                                title = "以云端覆盖本地",
-                                                subtitle = "丢弃本机未同步改动，完全恢复云端最新版本",
+                                                title = nextText(en, "以云端覆盖本地", "Overwrite Local with Cloud"),
+                                                subtitle = nextText(en, "丢弃本机未同步改动，完全恢复云端最新版本", "Discard unsynced local changes and restore latest cloud data"),
                                                 showChevron = true,
                                                 onClick = {
                                                     if (!isBusy) confirmAction = CloudConfirmAction.OVERWRITE_LOCAL
@@ -877,8 +913,8 @@ fun CloudSyncSheet(
                                                 iconRes = R.drawable.ic_cloud_upload,
                                                 iconTint = p.accent,
                                                 iconBg = p.warmBg,
-                                                title = "以本地覆盖云端",
-                                                subtitle = "强制用本机数据覆盖云端（原云端自动留存为历史备份）",
+                                                title = nextText(en, "以本地覆盖云端", "Overwrite Cloud with Local"),
+                                                subtitle = nextText(en, "强制用本机数据覆盖云端（原云端自动留存为历史备份）", "Replace cloud data with local snapshot (previous cloud saved as backup)"),
                                                 showChevron = true,
                                                 onClick = {
                                                     if (!isBusy) confirmAction = CloudConfirmAction.OVERWRITE_CLOUD
@@ -889,16 +925,20 @@ fun CloudSyncSheet(
                                                 iconRes = R.drawable.ic_restore,
                                                 iconTint = if (state.hasPrev) p.violet else p.textHint,
                                                 iconBg = if (state.hasPrev) p.violetContainer else p.surfaceVariant,
-                                                title = "回滚至上一版云端快照",
+                                                title = nextText(en, "回滚至上一版云端快照", "Rollback Previous Cloud Snapshot"),
                                                 subtitle = if (state.hasPrev) {
                                                     val stamp = if (state.prevUpdatedAt > 0L) {
-                                                        "上一版于 ${formatSyncTime(state.prevUpdatedAt)}"
+                                                        nextText(
+                                                            en,
+                                                            "上一版于 ${formatSyncTime(state.prevUpdatedAt, en)}",
+                                                            "Previous from ${formatSyncTime(state.prevUpdatedAt, en)}",
+                                                        )
                                                     } else {
-                                                        "云端已留存上一份快照"
+                                                        nextText(en, "云端已留存上一份快照", "Previous snapshot available")
                                                     }
-                                                    "$stamp · 防误覆盖一键恢复"
+                                                    nextText(en, "$stamp · 防误覆盖一键恢复", "$stamp · one-tap recovery")
                                                 } else {
-                                                    "暂无可回滚的历史快照（产生第 2 次同步后自动保留）"
+                                                    nextText(en, "暂无可回滚的历史快照（产生第 2 次同步后自动保留）", "No previous snapshot yet (created after the 2nd sync)")
                                                 },
                                                 showChevron = state.hasPrev,
                                                 onClick = {
@@ -912,8 +952,8 @@ fun CloudSyncSheet(
                                                 iconRes = R.drawable.ic_cloud_off,
                                                 iconTint = p.wrong,
                                                 iconBg = p.wrongBg,
-                                                title = "解除同步码绑定",
-                                                subtitle = "仅退出当前设备的云同步，不删除本地或云端数据",
+                                                title = nextText(en, "解除同步码绑定", "Unbind Sync Code"),
+                                                subtitle = nextText(en, "仅退出当前设备的云同步，不删除本地或云端数据", "Disconnect this device only; local & cloud data remain intact"),
                                                 onClick = {
                                                     if (!isBusy) confirmAction = CloudConfirmAction.UNBIND
                                                 },
@@ -931,9 +971,13 @@ fun CloudSyncSheet(
 
     when (confirmAction) {
         CloudConfirmAction.OVERWRITE_LOCAL -> AppConfirmSheet(
-            title = "以云端覆盖本地？",
-            message = "本机尚未上传的学习进度、自建词库与设置改动将被替换为云端最新版本，确定继续吗？",
-            confirmLabel = "确认覆盖本地",
+            title = nextText(en, "以云端覆盖本地？", "Overwrite Local with Cloud?"),
+            message = nextText(
+                en,
+                "本机尚未上传的学习进度、自建词库与设置改动将被替换为云端最新版本，确定继续吗？",
+                "Unsynced local progress, custom books, and settings will be replaced with the latest cloud version. Continue?",
+            ),
+            confirmLabel = nextText(en, "确认覆盖本地", "Overwrite Local"),
             destructive = true,
             onDismiss = { confirmAction = null },
             onConfirm = {
@@ -950,9 +994,13 @@ fun CloudSyncSheet(
         )
 
         CloudConfirmAction.OVERWRITE_CLOUD -> AppConfirmSheet(
-            title = "以本地覆盖云端？",
-            message = "将强制使用本机当前快照替换云端最新数据（替换前云端会自动把旧版本留存到上一版历史快照）。",
-            confirmLabel = "确认覆盖云端",
+            title = nextText(en, "以本地覆盖云端？", "Overwrite Cloud with Local?"),
+            message = nextText(
+                en,
+                "将强制使用本机当前快照替换云端最新数据（替换前云端会自动把旧版本留存到上一版历史快照）。",
+                "Replace cloud data with this device's snapshot. The previous cloud version will be saved as a backup.",
+            ),
+            confirmLabel = nextText(en, "确认覆盖云端", "Overwrite Cloud"),
             destructive = true,
             onDismiss = { confirmAction = null },
             onConfirm = {
@@ -969,9 +1017,13 @@ fun CloudSyncSheet(
         )
 
         CloudConfirmAction.ROLLBACK -> AppConfirmSheet(
-            title = "回滚至上一版云端快照？",
-            message = "将把云端恢复为上一次同步前的快照，并同步覆盖本机数据（当前版本也会互换为新的历史备份，支持再次撤销）。",
-            confirmLabel = "确认回滚恢复",
+            title = nextText(en, "回滚至上一版云端快照？", "Rollback Previous Snapshot?"),
+            message = nextText(
+                en,
+                "将把云端恢复为上一次同步前的快照，并同步覆盖本机数据（当前版本也会互换为新的历史备份，支持再次撤销）。",
+                "Restore the previous cloud snapshot and overwrite local data. The current version becomes the new backup so you can undo.",
+            ),
+            confirmLabel = nextText(en, "确认回滚恢复", "Rollback"),
             destructive = true,
             onDismiss = { confirmAction = null },
             onConfirm = {
@@ -988,9 +1040,13 @@ fun CloudSyncSheet(
         )
 
         CloudConfirmAction.UNBIND -> AppConfirmSheet(
-            title = "解除当前同步码绑定？",
-            message = "解绑前请确认你已备份同步码。解绑后本机停止自动云同步，本地学习记录与云端数据均会保留。",
-            confirmLabel = "确认解绑",
+            title = nextText(en, "解除当前同步码绑定？", "Unbind Sync Code?"),
+            message = nextText(
+                en,
+                "解绑前请确认你已备份同步码。解绑后本机停止自动云同步，本地学习记录与云端数据均会保留。",
+                "Make sure you have saved your sync code. Auto sync stops on this device, while local and cloud data remain intact.",
+            ),
+            confirmLabel = nextText(en, "确认解绑", "Unbind"),
             destructive = true,
             onDismiss = { confirmAction = null },
             onConfirm = {
@@ -1000,7 +1056,7 @@ fun CloudSyncSheet(
                         manager.unbind()
                         revealCode = false
                         showAdvanced = false
-                        onNotice("已解除云同步绑定")
+                        onNotice(nextText(en, "已解除云同步绑定", "Sync code unbound"))
                     }
                 }
             },

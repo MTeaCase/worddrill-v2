@@ -443,6 +443,11 @@ fun NextCefrFilterSheet(
     levelCounts: Map<NextCefrLevel, Int>,
     onDismiss: () -> Unit,
     onApply: (Set<NextCefrLevel>) -> Unit,
+    title: String? = null,
+    subtitle: String? = null,
+    description: String? = null,
+    allOptionLabel: String? = null,
+    confirmLabel: String? = null,
 ) {
     val p = WordDrillThemeTokens.palette
     val en = LocalNextEnglishUi.current
@@ -462,13 +467,13 @@ fun NextCefrFilterSheet(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = nextText(en, "CEFR 难度范围（全局）", "CEFR Level Range (Global)"),
+                    text = title ?: nextText(en, "CEFR 难度范围（全局）", "CEFR Level Range (Global)"),
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     color = p.textPrimary,
                 )
                 Text(
-                    text = nextText(
+                    text = subtitle ?: nextText(
                         en,
                         "Next 全局词库共 $allAvailable 词 · 当前已选 $selectedAvailable 词（支持多选）",
                         "$selectedAvailable of $allAvailable words across all Next books (multi-select)",
@@ -477,7 +482,7 @@ fun NextCefrFilterSheet(
                     color = p.textSecondary,
                 )
                 Text(
-                    text = nextText(
+                    text = description ?: nextText(
                         en,
                         "CEFR 为欧洲语言难度分级：A1/A2 基础、B1/B2 进阶、C1/C2 高阶。作为全局筛选作用于所有 Next 词库与练习抽题（错题本与词库浏览仍保留全量）。",
                         "CEFR grades difficulty: A1/A2 basic, B1/B2 intermediate, C1/C2 advanced. Applies globally across all Next books & drills (Mistakes & Library stay full).",
@@ -507,7 +512,7 @@ fun NextCefrFilterSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = nextText(en, "全部 CEFR 等级", "All CEFR Levels"),
+                        text = allOptionLabel ?: nextText(en, "全部 CEFR 等级", "All CEFR Levels"),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = if (draft.isEmpty()) p.brand else p.textPrimary,
@@ -520,7 +525,7 @@ fun NextCefrFilterSheet(
                 }
             }
 
-            // A1-C2 2×3 网格（全局筛选，全部 6 个等级始终可选）
+            // A1-C2 2×3 网格（全部 6 个等级始终可选）
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 NextCefrLevel.entries.chunked(3).forEach { rowLevels ->
                     Row(
@@ -574,7 +579,7 @@ fun NextCefrFilterSheet(
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = p.brand),
             ) {
-                Text(nextText(en, "保存范围", "Save Range"), color = Color.White, fontWeight = FontWeight.Bold)
+                Text(confirmLabel ?: nextText(en, "保存范围", "Save Range"), color = Color.White, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -971,6 +976,7 @@ fun NextLibraryScreen(
     onSelectBook: (NextBookId) -> Unit,
     onSearchChange: (String) -> Unit,
     onFilterChange: (NextLibraryFilter) -> Unit,
+    onLibraryCefrChange: (Set<NextCefrLevel>) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onSetManualLevel: (String, Int) -> Unit,
     onSwitchToStandard: () -> Unit,
@@ -979,6 +985,7 @@ fun NextLibraryScreen(
     val p = WordDrillThemeTokens.palette
     val en = LocalNextEnglishUi.current
     var selectedWord by remember { mutableStateOf<NextWord?>(null) }
+    var showCefrSheet by remember { mutableStateOf(false) }
 
     if (state.errorMessage != null) {
         NextCatalogErrorView(
@@ -1037,7 +1044,7 @@ fun NextLibraryScreen(
             value = state.query,
             onValueChange = onSearchChange,
             modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text(nextText(en, "搜索英文词头、释义或词组…", "Search headword, definition or phrase…"), fontSize = 14.sp) },
+            placeholder = { Text(nextText(en, "搜索英文词头或词形…", "Search word or form…"), fontSize = 14.sp) },
             singleLine = true,
             shape = RoundedCornerShape(16.dp),
             leadingIcon = {
@@ -1070,6 +1077,7 @@ fun NextLibraryScreen(
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             NextLibraryFilter.entries.forEach { filter ->
                 PillChoiceChip(
@@ -1077,6 +1085,40 @@ fun NextLibraryScreen(
                     label = filter.labelFor(en),
                     onClick = { onFilterChange(filter) },
                 )
+            }
+            val cefrActive = state.libraryCefrLevels.isNotEmpty()
+            val cefrLabel = when (state.libraryCefrLevels.size) {
+                0 -> "CEFR"
+                1 -> "CEFR · ${state.libraryCefrLevels.first().code}"
+                2 -> "CEFR · ${NextCefrLevel.entries.filter { it in state.libraryCefrLevels }.joinToString("/") { it.code }}"
+                else -> "CEFR (${state.libraryCefrLevels.size})"
+            }
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = if (cefrActive) p.cyanContainer else p.glassCard,
+                border = BorderStroke(1.dp, if (cefrActive) p.cyan else p.glassStroke),
+                onClick = { showCefrSheet = true },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_filter),
+                        contentDescription = null,
+                        tint = if (cefrActive) p.cyan else p.textSecondary,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = cefrLabel,
+                        fontSize = 12.5.sp,
+                        fontWeight = if (cefrActive) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (cefrActive) p.cyan else p.textSecondary,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
         }
 
@@ -1159,6 +1201,35 @@ fun NextLibraryScreen(
                 }
             }
         }
+    }
+
+    if (showCefrSheet) {
+        val bookLabel = nextBookLabel(state.bookId, en)
+        val bookCounts = state.libraryCefrWordCounts
+        val bookTotal = bookCounts.values.sum()
+        val bookSelected = if (state.libraryCefrLevels.isEmpty()) bookTotal else state.libraryCefrLevels.sumOf { bookCounts[it] ?: 0 }
+        NextCefrFilterSheet(
+            selectedLevels = state.libraryCefrLevels,
+            levelCounts = bookCounts,
+            onDismiss = { showCefrSheet = false },
+            onApply = { levels ->
+                onLibraryCefrChange(levels)
+                showCefrSheet = false
+            },
+            title = nextText(en, "词典 CEFR 等级筛选", "Library CEFR Filter"),
+            subtitle = nextText(
+                en,
+                "$bookLabel 共 $bookTotal 词 · 当前已选 $bookSelected 词（支持多选）",
+                "$bookSelected of $bookTotal words in $bookLabel (multi-select)",
+            ),
+            description = nextText(
+                en,
+                "仅筛选当前词典浏览列表，不影响练习与复习页的全局 CEFR 范围设置。",
+                "Filters only this library view and does not change the global CEFR range for drills & reviews.",
+            ),
+            allOptionLabel = nextText(en, "全部等级", "All Levels"),
+            confirmLabel = nextText(en, "应用筛选", "Apply Filter"),
+        )
     }
 
     val activeWord = selectedWord

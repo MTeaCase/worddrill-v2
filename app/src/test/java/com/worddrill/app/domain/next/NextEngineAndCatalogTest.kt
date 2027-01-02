@@ -69,6 +69,64 @@ class NextEngineAndCatalogTest {
     }
 
     @Test
+    fun lookupFallsBackToAliasesSpellingPossessivesAndInflections() {
+        val rich = NextCatalog.parseJson(
+            NextBookId.CET4,
+            """
+            [
+              {"word_id":"a","word":"a","senses":[{"sense_id":"a1","definition_zh":"一个"}]},
+              {"word_id":"can","word":"can","senses":[{"sense_id":"can1","definition_zh":"能"}]},
+              {"word_id":"be","word":"be","senses":[{"sense_id":"be1","definition_zh":"是"}]},
+              {"word_id":"we","word":"we","senses":[{"sense_id":"we1","definition_zh":"我们"}]},
+              {"word_id":"someone","word":"someone","senses":[{"sense_id":"s1","definition_zh":"某人"}]},
+              {"word_id":"quick","word":"quick","senses":[{"sense_id":"q1","definition_zh":"快的"}]},
+              {"word_id":"official","word":"official","senses":[{"sense_id":"o1","definition_zh":"官方的"}]},
+              {"word_id":"steady","word":"steady","senses":[{"sense_id":"st1","definition_zh":"稳定的"}]},
+              {"word_id":"electronic","word":"electronic","senses":[{"sense_id":"e1","definition_zh":"电子的"}]},
+              {"word_id":"flavour","word":"flavour","senses":[{"sense_id":"f1","definition_zh":"味道"}]},
+              {"word_id":"judgement","word":"judgement","senses":[{"sense_id":"j1","definition_zh":"判断"}]},
+              {"word_id":"theatre","word":"theatre","senses":[{"sense_id":"th1","definition_zh":"剧院"}]},
+              {"word_id":"centimetre","word":"centimetre","senses":[{"sense_id":"cm1","definition_zh":"厘米"}]},
+              {"word_id":"disk","word":"disk","senses":[{"sense_id":"d1","definition_zh":"磁盘"}]},
+              {"word_id":"maths","word":"maths","senses":[{"sense_id":"m1","definition_zh":"数学"}]},
+              {"word_id":"toward","word":"toward","senses":[{"sense_id":"tw1","definition_zh":"朝向"}]},
+              {"word_id":"tooth","word":"tooth","senses":[{"sense_id":"to1","definition_zh":"牙齿"}]},
+              {"word_id":"bake","word":"bake","senses":[{"sense_id":"bk1","definition_zh":"烘焙"}]}
+            ]
+            """.trimIndent(),
+        )
+        assertEquals("a", rich.findWord("an")?.id)
+        assertEquals("can", rich.findWord("cannot")?.id)
+        assertEquals("be", rich.findWord("were")?.id)
+        assertEquals("we", rich.findWord("us")?.id)
+        assertEquals("someone", rich.findWord("someone's")?.id)
+        assertEquals("someone", rich.findWord("someone’s")?.id)
+        assertEquals("quick", rich.findWord("quickly")?.id)
+        assertEquals("official", rich.findWord("officially")?.id)
+        assertEquals("steady", rich.findWord("steadily")?.id)
+        assertEquals("electronic", rich.findWord("electronically")?.id)
+        assertEquals("flavour", rich.findWord("flavor")?.id)
+        assertEquals("judgement", rich.findWord("judgment")?.id)
+        assertEquals("theatre", rich.findWord("theater")?.id)
+        assertEquals("centimetre", rich.findWord("centimeters")?.id)
+        assertEquals("disk", rich.findWord("disc")?.id)
+        assertEquals("maths", rich.findWord("math")?.id)
+        assertEquals("toward", rich.findWord("towards")?.id)
+        assertEquals("tooth", rich.findWord("toothed")?.id)
+        assertEquals("bake", rich.findWord("baking")?.id)
+        assertNull(rich.findWord("xyzunknown"))
+    }
+
+    @Test
+    fun searchMatchesOnlyHeadwordAndForms() {
+        assertEquals(listOf("w1"), catalog.search("learn").map { it.id })
+        assertEquals(listOf("w1"), catalog.search("learnt").map { it.id })
+        assertTrue(catalog.search("knowledge").isEmpty()) // definitionEn
+        assertTrue(catalog.search("学习").isEmpty()) // definitionZh
+        assertTrue(catalog.search("by heart").isEmpty()) // phrase
+    }
+
+    @Test
     fun meaningChoicesExcludeFamilyAndOverlappingTranslations() {
         val question = requireNotNull(catalog.generateMeaningQuestion(catalog.sensesById.getValue("study"), Random(2)))
         assertEquals("learnt", question.target)
