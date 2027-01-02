@@ -99,6 +99,7 @@ fun AppBottomSheet(
     ModalBottomSheet(
         onDismissRequest = { if (dismissible) onDismissRequest() },
         sheetState = sheetState,
+        sheetGesturesEnabled = dismissible,
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = dismissible),
         containerColor = p.surface,
         contentColor = p.textPrimary,

@@ -1,6 +1,7 @@
 package com.worddrill.app.ui.next
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -9,12 +10,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,6 +30,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -40,8 +41,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.worddrill.app.domain.next.NextBookId
@@ -93,18 +96,20 @@ fun NextOnboardingSheet(
 
     CompositionLocalProvider(LocalNextEnglishUi provides englishUi) {
         val en = englishUi
+        val scrollState = rememberScrollState()
+        val maxBodyHeight = (LocalConfiguration.current.screenHeightDp * 0.66f).dp
+        LaunchedEffect(step) { scrollState.scrollTo(0) }
+
         AppBottomSheet(
             onDismissRequest = onSkip,
             dismissible = false,
             horizontalPadding = 12.dp,
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // 顶部步骤指示器
+                // 顶部步骤指示器（固定不随正文滚动）
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -126,11 +131,21 @@ fun NextOnboardingSheet(
                     }
                 }
 
-                AnimatedContent(
-                    targetState = step,
-                    transitionSpec = { fadeIn() togetherWith fadeOut() },
-                    label = "nextOnboardingStep",
-                ) { currentStep ->
+                // 中间可滚区域：weight(1f, fill = false) 优先保留顶/底栏空间 + 最大高度上限 + 禁用 SizeTransform
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .heightIn(max = maxBodyHeight)
+                        .verticalScroll(scrollState),
+                ) {
+                    AnimatedContent(
+                        targetState = step,
+                        transitionSpec = {
+                            (fadeIn(tween(180)) togetherWith fadeOut(tween(120))).using(null)
+                        },
+                        label = "nextOnboardingStep",
+                    ) { currentStep ->
                     if (currentStep == 0) {
                         Column(
                             modifier = Modifier.fillMaxWidth(),
@@ -189,41 +204,6 @@ fun NextOnboardingSheet(
                                     "Tap any underlined word in definitions to look it up across both books, plus pure-English listening drills.",
                                 ),
                             )
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 4.dp, bottom = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                OutlinedButton(
-                                    onClick = onSkip,
-                                    modifier = Modifier
-                                        .weight(0.9f)
-                                        .height(46.dp),
-                                    shape = RoundedCornerShape(14.dp),
-                                ) {
-                                    Text(
-                                        text = nextText(en, "跳过", "Skip"),
-                                        color = p.textSecondary,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                }
-                                Button(
-                                    onClick = { step = 1 },
-                                    modifier = Modifier
-                                        .weight(1.5f)
-                                        .height(46.dp),
-                                    shape = RoundedCornerShape(14.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = p.brand),
-                                ) {
-                                    Text(
-                                        text = nextText(en, "下一步：偏好设置", "Next: Preferences"),
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
-                            }
                         }
                     } else {
                         Column(
@@ -306,9 +286,7 @@ fun NextOnboardingSheet(
                                     color = p.textSecondary,
                                 )
                                 Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(IntrinsicSize.Min),
+                                    modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     WizardChoiceCard(
@@ -320,9 +298,7 @@ fun NextOnboardingSheet(
                                         ),
                                         selected = flashMastery == NextFlashMastery.LEVEL_UP,
                                         onClick = { flashMastery = NextFlashMastery.LEVEL_UP },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight(),
+                                        modifier = Modifier.weight(1f),
                                     )
                                     WizardChoiceCard(
                                         title = nextText(en, "直接标已掌握", "Mark Mastered"),
@@ -333,9 +309,7 @@ fun NextOnboardingSheet(
                                         ),
                                         selected = flashMastery == NextFlashMastery.MASTERED,
                                         onClick = { flashMastery = NextFlashMastery.MASTERED },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight(),
+                                        modifier = Modifier.weight(1f),
                                     )
                                 }
                             }
@@ -464,42 +438,81 @@ fun NextOnboardingSheet(
                                     )
                                 }
                             }
+                        }
+                    }
+                }
+                }
 
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 4.dp, bottom = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                OutlinedButton(
-                                    onClick = { step = 0 },
-                                    modifier = Modifier
-                                        .weight(0.85f)
-                                        .height(46.dp),
-                                    shape = RoundedCornerShape(14.dp),
-                                ) {
-                                    Text(
-                                        text = nextText(en, "上一步", "Back"),
-                                        color = p.textSecondary,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                }
-                                Button(
-                                    onClick = { onComplete(flashMastery, skipMastered, cefrLevels, englishUi) },
-                                    enabled = cefrSelectionValid,
-                                    modifier = Modifier
-                                        .weight(1.55f)
-                                        .height(46.dp),
-                                    shape = RoundedCornerShape(14.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = p.brand),
-                                ) {
-                                    Text(
-                                        text = nextText(en, "开始使用 Next", "Start Next"),
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
-                            }
+                // 底部固定操作栏（始终可见，不随正文滚动跳动）
+                if (step == 0) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = onSkip,
+                            modifier = Modifier
+                                .weight(0.9f)
+                                .height(46.dp),
+                            shape = RoundedCornerShape(14.dp),
+                        ) {
+                            Text(
+                                text = nextText(en, "跳过", "Skip"),
+                                color = p.textSecondary,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        Button(
+                            onClick = { step = 1 },
+                            modifier = Modifier
+                                .weight(1.5f)
+                                .height(46.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = p.brand),
+                        ) {
+                            Text(
+                                text = nextText(en, "下一步：偏好设置", "Next: Preferences"),
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = { step = 0 },
+                            modifier = Modifier
+                                .weight(0.85f)
+                                .height(46.dp),
+                            shape = RoundedCornerShape(14.dp),
+                        ) {
+                            Text(
+                                text = nextText(en, "上一步", "Back"),
+                                color = p.textSecondary,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        Button(
+                            onClick = { onComplete(flashMastery, skipMastered, cefrLevels, englishUi) },
+                            enabled = cefrSelectionValid,
+                            modifier = Modifier
+                                .weight(1.55f)
+                                .height(46.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = p.brand),
+                        ) {
+                            Text(
+                                text = nextText(en, "开始使用 Next", "Start Next"),
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                            )
                         }
                     }
                 }
@@ -601,7 +614,7 @@ private fun WizardChoiceCard(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxHeight()
+                .fillMaxWidth()
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -610,12 +623,17 @@ private fun WizardChoiceCard(
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (selected) p.brand else p.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = subtitle,
                 fontSize = 11.sp,
                 lineHeight = 15.5.sp,
                 color = p.textSecondary,
+                minLines = 3,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
