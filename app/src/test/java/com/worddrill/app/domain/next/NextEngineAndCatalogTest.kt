@@ -119,7 +119,7 @@ class NextEngineAndCatalogTest {
 
     @Test
     fun searchMatchesOnlyHeadwordAndForms() {
-        assertEquals(listOf("w1"), catalog.search("learn").map { it.id })
+        assertEquals(listOf("w1", "w3", "w4"), catalog.search("learn").map { it.id })
         assertEquals(listOf("w1"), catalog.search("learnt").map { it.id })
         assertTrue(catalog.search("knowledge").isEmpty()) // definitionEn
         assertTrue(catalog.search("学习").isEmpty()) // definitionZh

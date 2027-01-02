@@ -356,6 +356,11 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
                     out.add(token.dropLast(2))
                 }
             }
+
+            // Apply US/UK spelling variants to inflection-stripped stems (e.g. centimeters -> centimeter -> centimetre).
+            for (stem in out.toList()) {
+                spellingVariants(stem).forEach(out::add)
+            }
             return out.toList()
         }
 
