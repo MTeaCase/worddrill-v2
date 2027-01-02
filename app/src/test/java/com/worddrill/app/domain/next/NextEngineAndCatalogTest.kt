@@ -74,16 +74,36 @@ class NextEngineAndCatalogTest {
         assertEquals("learnt", question.target)
         assertEquals("We learnt French.", question.prompt)
         assertEquals("gain knowledge", question.correct)
-        // Only these three distractors survive the same-head, learner and 重新学习 exclusions.
         val translations = mapOf(
-            "gain knowledge" to "学习", "travel by boat" to "航行",
+            "gain knowledge" to "学习", "teach a lesson" to "教训", "travel by boat" to "航行",
             "cook in an oven" to "烘焙", "spring into the air" to "跳跃",
         )
         assertEquals(4, question.options.size)
-        assertEquals(translations.keys, question.options.toSet())
+        assertEquals(4, question.options.toSet().size)
+        assertTrue(translations.keys.containsAll(question.options))
         for (choice in question.options) {
             assertEquals(translations.getValue(choice), catalog.choiceTranslation(question, choice))
         }
+    }
+
+    @Test
+    fun onlyMatchedContextFavorsMultipleDistinctSensesOfTheAnswerWord() {
+        val learn = catalog.wordsById.getValue("w1")
+        val study = learn.senses.first()
+        val discover = study.copy(id = "discover", definitionEn = "find out news", definitionZh = "得知")
+        val choices = NextCatalog(catalog.bookId, listOf(learn.copy(senses = learn.senses + discover)) + catalog.words.drop(1))
+        val alternatives = setOf("teach a lesson", "find out news")
+        val unmatched = study.copy(examples = learn.senses.last().examples) // "learner" does not match "learn".
+        var bothIncluded = 0
+        repeat(64) { seed ->
+            val context = requireNotNull(choices.generateMeaningQuestion(study, Random(seed)))
+            if (context.options.containsAll(alternatives)) bothIncluded++
+            val listening = requireNotNull(choices.generateListenMeaningQuestion(study, Random(seed)))
+            val bare = requireNotNull(choices.generateMeaningQuestion(unmatched, Random(seed)))
+            assertTrue(listening.options.none { it in alternatives })
+            assertTrue(bare.options.none { it in alternatives })
+        }
+        assertTrue("Both other senses appeared in $bothIncluded of 64 questions", bothIncluded >= 56)
     }
 
     @Test

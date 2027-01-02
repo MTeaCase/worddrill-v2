@@ -51,17 +51,17 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
         }
     }
 
-    private fun definitionOptions(sense: NextSense, random: Random): List<String>? {
+    private fun definitionOptions(sense: NextSense, random: Random, allowSameHead: Boolean): List<String>? {
         if (!sense.hasEnglishDefinition) return null
         val answer = byId[sense.id] ?: return null
-        val wrong = distractors(answer, ChoiceStyle.DEFINITION_CHOICE, random)
+        val wrong = distractors(answer, ChoiceStyle.DEFINITION_CHOICE, random, allowSameHead)
         if (wrong.size != 3) return null
         return (wrong.map { requireNotNull(it.sense.definitionEn) } + requireNotNull(sense.definitionEn)).shuffled(random)
     }
 
     fun generateListenMeaningQuestion(sense: NextSense, random: Random = Random.Default): NextQuestion? {
         val word = wordsById[sense.wordId] ?: return null
-        val options = definitionOptions(sense, random) ?: return null
+        val options = definitionOptions(sense, random, allowSameHead = false) ?: return null
         val correct = requireNotNull(sense.definitionEn)
         return NextQuestion(
             "listen_meaning:" + sense.id, sense.id, word.word, word.word,
@@ -73,7 +73,7 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
         if (!sense.hasEnglishDefinition) return null
         val answer = byId[sense.id] ?: return null
         val word = wordsById[sense.wordId] ?: return null
-        val wrong = distractors(answer, ChoiceStyle.WORD_CHOICE, random)
+        val wrong = distractors(answer, ChoiceStyle.WORD_CHOICE, random, allowSameHead = false)
             .map { wordsById[it.sense.wordId]?.word ?: return null }
         val options = (wrong + word.word).shuffled(random)
         if (options.distinctBy { it.lowercase() }.size != 4) return null
@@ -85,13 +85,14 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
 
     fun generateMeaningQuestion(sense: NextSense, random: Random = Random.Default): NextQuestion? {
         val word = wordsById[sense.wordId] ?: return null
-        val options = definitionOptions(sense, random) ?: return null
-        val correct = requireNotNull(sense.definitionEn)
+        if (!sense.hasEnglishDefinition) return null
         val variants = (word.forms + word.word).sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) }
         val pattern = Regex("(?<![\\p{L}\\p{N}_])(?:$variants)(?![\\p{L}\\p{N}_])", RegexOption.IGNORE_CASE)
         val match = sense.examples.firstNotNullOfOrNull { example ->
             pattern.find(example.en)?.let { example to it.value }
         }
+        val options = definitionOptions(sense, random, allowSameHead = match != null) ?: return null
+        val correct = requireNotNull(sense.definitionEn)
         return NextQuestion(
             "meaning:" + sense.id, sense.id, match?.first?.en ?: word.word, match?.second ?: word.word,
             options, options.indexOf(correct), sense.definitionZh, match?.first?.zh ?: sense.definitionZh,
@@ -109,10 +110,12 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
             return common.toDouble() / (tokens.size + other.tokens.size - common).coerceAtLeast(1)
         }
 
-        fun conflicts(other: Meaning, similarity: Double = overlap(other)) =
-            head == other.head || sameFamily(head, other.head) || definition == other.definition ||
+        fun conflicts(other: Meaning, allowedHead: String?, similarity: Double = overlap(other)): Boolean {
+            val headConflict = if (head == other.head) head != allowedHead else sameFamily(head, other.head)
+            return headConflict || sense.id == other.sense.id || definition == other.definition ||
                 similarity >= 0.6 || (chinese.isNotEmpty() && other.chinese.isNotEmpty() &&
                 (chinese.contains(other.chinese) || other.chinese.contains(chinese)))
+        }
     }
 
     private enum class ChoiceStyle { DEFINITION_CHOICE, WORD_CHOICE }
@@ -133,7 +136,8 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
                 val a = answer.definition.length
                 val b = item.definition.length
                 val lengthRatio = minOf(a, b).toDouble() / maxOf(a, b)
-                (if (samePos) 5.0 else 0.0) + 2 * semantic + 2 * lengthRatio + proximity + 0.4 * spelling
+                val sameHeadBonus = if (answer.head == item.head) 12.0 else 0.0
+                sameHeadBonus + (if (samePos) 5.0 else 0.0) + 2 * semantic + 2 * lengthRatio + proximity + 0.4 * spelling
             }
             ChoiceStyle.WORD_CHOICE ->
                 (if (samePos) 3.0 else 0.0) + 5 * spelling + proximity + 0.5 * semantic
@@ -142,17 +146,18 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
         return (score + 0.5) * (score + 0.5)
     }
 
-    private fun distractors(answer: Meaning, style: ChoiceStyle, random: Random): List<Meaning> {
+    private fun distractors(answer: Meaning, style: ChoiceStyle, random: Random, allowSameHead: Boolean): List<Meaning> {
         val eligible = ArrayList<Meaning>()
         val topK = 12
         val top = PriorityQueue<Candidate>(topK, compareBy { it.weight })
         val head = answer.head
+        val allowedHead = if (allowSameHead) head else null
         val rows = Array(3) { IntArray(head.length + 1) }
         var lastHead = ""
         var spelling = 0.0
         for (item in meanings) {
             val overlap = answer.overlap(item)
-            if (answer.conflicts(item, overlap)) continue
+            if (answer.conflicts(item, allowedHead, overlap)) continue
             eligible.add(item)
             // Senses of a word are contiguous. Reuse the distance matrix across candidates.
             if (lastHead != item.head) {
@@ -166,7 +171,7 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
             }
         }
         val chosen = mutableListOf<Meaning>()
-        fun available(item: Meaning) = chosen.none { it.conflicts(item) }
+        fun available(item: Meaning) = chosen.none { it.conflicts(item, allowedHead) }
         val pool = top.toMutableList()
         while (chosen.size < 3 && pool.isNotEmpty()) {
             var draw = random.nextDouble(pool.sumOf { it.weight })
