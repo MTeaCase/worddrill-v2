@@ -88,11 +88,14 @@ import com.worddrill.app.domain.model.WordFilter
 import com.worddrill.app.domain.next.AppMode
 import com.worddrill.app.domain.next.NextPracticeMode
 import com.worddrill.app.ui.next.LocalNextEnglishUi
+import com.worddrill.app.ui.next.NextLearnedScreen
 import com.worddrill.app.ui.next.NextLibraryScreen
+import com.worddrill.app.ui.next.NextMistakesScreen
 import com.worddrill.app.ui.next.NextOnboardingSheet
 import com.worddrill.app.ui.next.NextPracticeScreen
 import com.worddrill.app.ui.next.NextReviewScreen
 import com.worddrill.app.ui.next.NextSessionScreen
+import com.worddrill.app.ui.next.NextStarredScreen
 import com.worddrill.app.ui.next.NextViewModel
 import com.worddrill.app.ui.practice.PracticeLaunch
 import com.worddrill.app.ui.practice.PracticeSessionScreen
@@ -134,6 +137,9 @@ enum class MainTab(
 private object SubRoute {
     const val SESSION = "session"
     const val NEXT_SESSION = "next_session"
+    const val NEXT_MISTAKES = "next_mistakes"
+    const val NEXT_LEARNED = "next_learned"
+    const val NEXT_STARRED = "next_starred"
     const val MISTAKES = "mistakes"
     const val LEARNED = "learned"
     const val STARRED = "starred"
@@ -543,6 +549,8 @@ private fun WordDrillShell(
                                             text = if (isNextEnglishUi) tab.enLabel else tab.label,
                                             fontSize = 11.sp,
                                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            softWrap = false,
                                         )
                                     },
                                     colors = NavigationRailItemDefaults.colors(
@@ -650,8 +658,9 @@ private fun WordDrillShell(
                                         onSwitchToStandard = { switchAppMode(AppMode.STANDARD) },
                                         onRetryLoad = nextVm::refresh,
                                         onStartDue = { launchNextPractice(NextPracticeMode.DUE) },
-                                        onStartAllMistakes = { launchNextPractice(NextPracticeMode.MISTAKES) },
-                                        onRetryMistake = { senseId -> launchNextPractice(NextPracticeMode.MISTAKES, onlySenseId = senseId) },
+                                        onOpenMistakes = { navController.navigate(SubRoute.NEXT_MISTAKES) },
+                                        onOpenLearned = { navController.navigate(SubRoute.NEXT_LEARNED) },
+                                        onOpenStarred = { navController.navigate(SubRoute.NEXT_STARRED) },
                                     )
                                 } else {
                                     ReviewScreen(
@@ -733,7 +742,11 @@ private fun WordDrillShell(
 
                             composable(SubRoute.NEXT_SESSION) {
                                 val catalog = nextState.catalog
-                                val session = nextState.activeSession
+                                var lastSession by remember { mutableStateOf(nextState.activeSession) }
+                                if (nextState.activeSession != null) {
+                                    lastSession = nextState.activeSession
+                                }
+                                val session = lastSession
                                 if (catalog != null && session != null) {
                                     NextSessionScreen(
                                         mode = session.mode,
@@ -759,21 +772,26 @@ private fun WordDrillShell(
                                                 nextVm.refresh()
                                                 if (nextRound.isEmpty()) {
                                                     nextVm.clearActiveSession()
-                                                    navController.popBackStack()
+                                                    navController.popBackStack(SubRoute.NEXT_SESSION, inclusive = true)
                                                     vm.showNotice(
                                                         if (settings.nextEnglishUi) "All available senses in this round are done" else "本轮可练义项已全部完成",
                                                     )
                                                 }
                                             }
                                         },
+                                        onRetryWrongCards = { wrongCards ->
+                                            nextVm.startRetrySession(session.mode, wrongCards)
+                                        },
                                         onBack = {
                                             nextVm.clearActiveSession()
                                             nextVm.refresh()
-                                            navController.popBackStack()
+                                            navController.popBackStack(SubRoute.NEXT_SESSION, inclusive = true)
                                         },
                                     )
                                 } else {
-                                    LaunchedEffect(Unit) { navController.popBackStack() }
+                                    LaunchedEffect(Unit) {
+                                        navController.popBackStack(SubRoute.NEXT_SESSION, inclusive = true)
+                                    }
                                 }
                             }
 
@@ -822,6 +840,66 @@ private fun WordDrillShell(
                                         pendingLaunch = PracticeLaunch.SpecificPhrases(phraseKeys, retryMode)
                                         pendingLaunchSeq += 1
                                     },
+                                )
+                            }
+
+                            composable(SubRoute.NEXT_MISTAKES) {
+                                NextMistakesScreen(
+                                    state = nextState,
+                                    keepMistakesPermanently = settings.keepMistakesPermanently,
+                                    accent = settings.accent,
+                                    tts = container.ttsManager,
+                                    onBack = { navController.popBackStack(SubRoute.NEXT_MISTAKES, inclusive = true) },
+                                    onRetryAll = { launchNextPractice(NextPracticeMode.MISTAKES) },
+                                    onRetryMistake = { senseId -> launchNextPractice(NextPracticeMode.MISTAKES, onlySenseId = senseId) },
+                                    onRemoveMistake = { sense ->
+                                        val en = settings.nextEnglishUi
+                                        nextVm.removeMistake(sense.id) { prev ->
+                                            if (prev == null) return@removeMistake
+                                            showUndoSnackbar(
+                                                message = if (en) "Removed \"${sense.word}\"" else "已移出「${sense.word}」",
+                                                actionLabel = if (en) "Undo" else "撤销",
+                                            ) {
+                                                nextVm.restoreMistake(prev)
+                                            }
+                                        }
+                                    },
+                                    onClearAll = { ids ->
+                                        val en = settings.nextEnglishUi
+                                        nextVm.clearMistakes(ids) { prevRows ->
+                                            if (prevRows.isEmpty()) return@clearMistakes
+                                            showUndoSnackbar(
+                                                message = if (en) "Cleared ${prevRows.size} mistake(s)" else "已清空 ${prevRows.size} 条错题",
+                                                actionLabel = if (en) "Undo" else "撤销",
+                                            ) {
+                                                nextVm.restoreMistakes(prevRows)
+                                            }
+                                        }
+                                    },
+                                    onToggleFavorite = nextVm::toggleFavorite,
+                                    onSetManualLevel = nextVm::setManualLevel,
+                                )
+                            }
+
+                            composable(SubRoute.NEXT_LEARNED) {
+                                NextLearnedScreen(
+                                    state = nextState,
+                                    accent = settings.accent,
+                                    tts = container.ttsManager,
+                                    onBack = { navController.popBackStack(SubRoute.NEXT_LEARNED, inclusive = true) },
+                                    onToggleFavorite = nextVm::toggleFavorite,
+                                    onSetManualLevel = nextVm::setManualLevel,
+                                )
+                            }
+
+                            composable(SubRoute.NEXT_STARRED) {
+                                NextStarredScreen(
+                                    state = nextState,
+                                    accent = settings.accent,
+                                    tts = container.ttsManager,
+                                    onBack = { navController.popBackStack(SubRoute.NEXT_STARRED, inclusive = true) },
+                                    onToggleFavorite = nextVm::toggleFavorite,
+                                    onSetManualLevel = nextVm::setManualLevel,
                                 )
                             }
 
@@ -1110,6 +1188,7 @@ private fun FloatingGlassDock(
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                     color = contentTint,
                                     maxLines = 1,
+                                    softWrap = false,
                                 )
                             }
                         }

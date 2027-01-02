@@ -297,6 +297,8 @@ fun SheetActionRow(
                     fontSize = 14.5.sp,
                     fontWeight = FontWeight.Medium,
                     color = p.textSecondary,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
@@ -319,6 +321,8 @@ fun SheetActionRow(
                 text = confirmLabel,
                 fontSize = 14.5.sp,
                 fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }

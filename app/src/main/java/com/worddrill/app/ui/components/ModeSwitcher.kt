@@ -246,6 +246,8 @@ fun AppModeDropdownTrigger(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = if (isNext) Color(0xFFE0F2FE) else p.textPrimary,
+                    maxLines = 1,
+                    softWrap = false,
                 )
                 Canvas(
                     modifier = Modifier
@@ -317,12 +319,16 @@ fun AppModeDropdownTrigger(
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = p.textPrimary,
+                                    maxLines = 1,
+                                    softWrap = false,
                                 )
                                 Text(
                                     text = nextText(en, "数据独立 · 云同步互通", "Isolated · Cloud Synced"),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = p.textHint,
+                                    maxLines = 1,
+                                    softWrap = false,
                                 )
                             }
 
@@ -901,6 +907,8 @@ private fun ModeSegmentButton(
                 fontSize = 14.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 color = textColor,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }
@@ -962,6 +970,8 @@ fun TopModeBadge(
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (isNext) Color(0xFFE0F2FE) else p.textPrimary,
+                maxLines = 1,
+                softWrap = false,
             )
             Text(
                 text = "⇄",

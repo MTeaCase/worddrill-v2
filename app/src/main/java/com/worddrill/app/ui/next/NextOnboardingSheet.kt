@@ -358,6 +358,9 @@ fun NextOnboardingSheet(
                                         fontSize = 13.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = p.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp),
                                     )
                                     Text(
                                         text = if (cefrLevels.isEmpty()) {
@@ -368,6 +371,8 @@ fun NextOnboardingSheet(
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Medium,
                                         color = p.cyan,
+                                        maxLines = 1,
+                                        softWrap = false,
                                     )
                                 }
                                 Text(
@@ -440,6 +445,8 @@ fun NextOnboardingSheet(
                                 text = nextText(en, "跳过", "Skip"),
                                 color = p.textSecondary,
                                 fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
                         Button(
@@ -454,6 +461,8 @@ fun NextOnboardingSheet(
                                 text = nextText(en, "下一步：偏好设置", "Next: Preferences"),
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
                     }
@@ -475,6 +484,8 @@ fun NextOnboardingSheet(
                                 text = nextText(en, "上一步", "Back"),
                                 color = p.textSecondary,
                                 fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
                         Button(
@@ -489,6 +500,8 @@ fun NextOnboardingSheet(
                                 text = nextText(en, "开始使用 Next", "Start Next"),
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
                     }

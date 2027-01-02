@@ -409,6 +409,50 @@ class NextRepository(
         updated
     }
 
+    suspend fun removeMistake(senseId: String): NextProgress? = mutate {
+        val previous = readProgress(senseId) ?: return@mutate null
+        if (!previous.mistakeActive) return@mutate null
+        saveProgress(
+            previous.copy(
+                mistakeActive = false,
+                streak = 0,
+                updatedAt = System.currentTimeMillis(),
+            ),
+        )
+        previous
+    }
+
+    suspend fun restoreMistake(previous: NextProgress) {
+        mutate {
+            saveProgress(previous)
+        }
+    }
+
+    suspend fun clearMistakes(senseIds: Collection<String>): List<NextProgress> = mutate {
+        val now = System.currentTimeMillis()
+        val previousRows = mutableListOf<NextProgress>()
+        for (sid in senseIds) {
+            val prev = readProgress(sid) ?: continue
+            if (!prev.mistakeActive) continue
+            previousRows.add(prev)
+            saveProgress(
+                prev.copy(
+                    mistakeActive = false,
+                    streak = 0,
+                    updatedAt = now,
+                ),
+            )
+        }
+        previousRows
+    }
+
+    suspend fun restoreMistakes(rows: List<NextProgress>) {
+        if (rows.isEmpty()) return
+        mutate {
+            rows.forEach { saveProgress(it) }
+        }
+    }
+
     suspend fun toggleFavorite(wordId: String): Boolean = mutate {
         val added = delete("next_favorites", "word_id = ?", arrayOf(wordId)) == 0
         if (added) saveFavorite(wordId, System.currentTimeMillis())

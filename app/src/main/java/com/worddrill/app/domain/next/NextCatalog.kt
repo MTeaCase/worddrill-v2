@@ -52,13 +52,19 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
         return null
     }
 
-    fun choiceTranslation(question: NextQuestion, choice: String): String? {
+    fun choiceSense(question: NextQuestion, choice: String): NextSense? {
         if (question.id.startsWith("listen_word:")) {
-            return if (choice == question.correct) sensesById[question.senseId]?.definitionZh
-            else byHeadword[choice.lowercase()]?.senses?.firstOrNull()?.definitionZh
+            return if (choice == question.correct) sensesById[question.senseId]
+            else byHeadword[choice.lowercase()]?.senses?.firstOrNull()
         }
-        return (if (choice == question.correct) sensesById[question.senseId]
-        else byDefinition[choice.lowercase()]?.singleOrNull()?.sense)?.definitionZh?.takeIf { it.isNotBlank() }
+        return if (choice == question.correct) sensesById[question.senseId]
+        else byDefinition[choice.lowercase()]?.singleOrNull()?.sense
+    }
+
+    fun choiceTranslation(question: NextQuestion, choice: String): String? {
+        val sense = choiceSense(question, choice) ?: return null
+        return if (question.id.startsWith("listen_word:")) sense.definitionZh
+        else sense.definitionZh.takeIf { it.isNotBlank() }
     }
 
     fun search(query: String): List<NextWord> {

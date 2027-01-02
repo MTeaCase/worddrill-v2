@@ -288,6 +288,9 @@ fun MineScreen(
                             ),
                             fontSize = 12.sp,
                             color = androidx.compose.ui.graphics.Color(0xFFBAE6FD),
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(start = 8.dp),
                         )
                     }
                 }

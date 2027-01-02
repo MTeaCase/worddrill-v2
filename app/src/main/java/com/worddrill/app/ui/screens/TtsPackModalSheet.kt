@@ -252,13 +252,26 @@ fun TtsPackModalSheet(
                             OutlinedButton(
                                 onClick = { showUninstallConfirm = true },
                                 modifier = Modifier.weight(1f),
-                            ) { Text(nextText(en, "卸载", "Uninstall"), color = p.wrong) }
+                            ) {
+                                Text(
+                                    nextText(en, "卸载", "Uninstall"),
+                                    color = p.wrong,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
                             Button(
                                 onClick = {
                                     container.ttsManager.speakIgnoringToggle("WordDrill") { onNotice(it) }
                                 },
                                 modifier = Modifier.weight(1f),
-                            ) { Text(nextText(en, "试听", "Preview")) }
+                            ) {
+                                Text(
+                                    nextText(en, "试听", "Preview"),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
                         }
                     }
 

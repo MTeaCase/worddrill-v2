@@ -11,10 +11,12 @@ import com.worddrill.app.domain.next.NextBookId
 import com.worddrill.app.domain.next.NextCard
 import com.worddrill.app.domain.next.NextCatalog
 import com.worddrill.app.domain.next.NextCefrLevel
+import com.worddrill.app.domain.next.NextDayCount
 import com.worddrill.app.domain.next.NextDays
 import com.worddrill.app.domain.next.NextLearningSnapshot
 import com.worddrill.app.domain.next.NextPlanner
 import com.worddrill.app.domain.next.NextPracticeMode
+import com.worddrill.app.domain.next.NextProgress
 import com.worddrill.app.domain.next.NextScheduler
 import com.worddrill.app.domain.next.NextSense
 import com.worddrill.app.domain.next.NextWord
@@ -27,6 +29,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.UUID
 
 enum class NextLibraryFilter(val label: String, val labelEn: String) {
     ALL("全部", "All"),
@@ -63,6 +66,8 @@ data class NextUiState(
     val dueSenses: List<NextSense> = emptyList(),
     val newSenseCount: Int = 0,
     val mistakeSenses: List<NextSense> = emptyList(),
+    val learnedSenses: List<NextSense> = emptyList(),
+    val starredWords: List<NextWord> = emptyList(),
     val masteredSenseCount: Int = 0,
     val learningSenseCount: Int = 0,
     val nextDueDay: String? = null,
@@ -70,6 +75,10 @@ data class NextUiState(
     val weekTotal: Int = 0,
     val weekObjective: Int = 0,
     val weekCorrect: Int = 0,
+    val heatmapDays: List<NextDayCount> = emptyList(),
+    val heatmapTotal: Int = 0,
+    val activeDays: Int = 0,
+    val streakDays: Int = 0,
     val levelCounts: List<Int> = List(NextScheduler.intervals.size) { 0 },
     val activeSession: NextActiveSession? = null,
     val meaningCefrLevels: Set<NextCefrLevel> = emptySet(),
@@ -144,7 +153,7 @@ class NextViewModel(
             val catalogResult = if (cached != null) Result.success(cached) else nextRepo.loadCatalog(bookId)
             val today = NextDays.todayIso()
             val learning = runCatching {
-                nextRepo.loadLearningSnapshot(today, recentDays = 7)
+                nextRepo.loadLearningSnapshot(today, recentDays = 182)
             }.getOrElse {
                 _uiState.value.snapshot
             }
@@ -179,9 +188,17 @@ class NextViewModel(
                         }
 
                         val todayCount = learning.recentDays.lastOrNull { it.day == today }?.total ?: 0
-                        val weekTotal = learning.recentDays.sumOf { it.total }
-                        val weekObjective = learning.recentDays.sumOf { it.objective }
-                        val weekCorrect = learning.recentDays.sumOf { it.correct }
+                        val weekSlice = learning.recentDays.takeLast(7)
+                        val weekTotal = weekSlice.sumOf { it.total }
+                        val weekObjective = weekSlice.sumOf { it.objective }
+                        val weekCorrect = weekSlice.sumOf { it.correct }
+                        val heatmapTotal = learning.recentDays.sumOf { it.total }
+                        val activeDays = learning.recentDays.count { it.total > 0 }
+                        val streakDays = computeStreakDays(learning.recentDays)
+                        val learned = catalog.senses
+                            .filter { learning.progress[it.id] != null }
+                            .sortedByDescending { learning.progress[it.id]?.updatedAt ?: 0L }
+                        val starred = catalog.words.filter { it.id in learning.favorites }
                         val filtered = applyFilter(catalog, learning, curQuery, curFilter, curLibCefr)
 
                         _uiState.value.copy(
@@ -197,6 +214,8 @@ class NextViewModel(
                             dueSenses = due,
                             newSenseCount = newCount,
                             mistakeSenses = mistakes,
+                            learnedSenses = learned,
+                            starredWords = starred,
                             masteredSenseCount = mastered,
                             learningSenseCount = learningCount,
                             nextDueDay = nextDue,
@@ -204,6 +223,10 @@ class NextViewModel(
                             weekTotal = weekTotal,
                             weekObjective = weekObjective,
                             weekCorrect = weekCorrect,
+                            heatmapDays = learning.recentDays,
+                            heatmapTotal = heatmapTotal,
+                            activeDays = activeDays,
+                            streakDays = streakDays,
                             levelCounts = levelBuckets.toList(),
                             cefrWordCounts = cefrCounts,
                         )
@@ -334,6 +357,36 @@ class NextViewModel(
         }
     }
 
+    fun removeMistake(senseId: String, onRemoved: (NextProgress?) -> Unit = {}) {
+        viewModelScope.launch {
+            val previous = runCatching { nextRepo.removeMistake(senseId) }.getOrNull()
+            refresh()
+            onRemoved(previous)
+        }
+    }
+
+    fun restoreMistake(previous: NextProgress) {
+        viewModelScope.launch {
+            runCatching { nextRepo.restoreMistake(previous) }
+            refresh()
+        }
+    }
+
+    fun clearMistakes(senseIds: List<String>, onCleared: (List<NextProgress>) -> Unit = {}) {
+        viewModelScope.launch {
+            val prevRows = runCatching { nextRepo.clearMistakes(senseIds) }.getOrDefault(emptyList())
+            refresh()
+            onCleared(prevRows)
+        }
+    }
+
+    fun restoreMistakes(rows: List<NextProgress>) {
+        viewModelScope.launch {
+            runCatching { nextRepo.restoreMistakes(rows) }
+            refresh()
+        }
+    }
+
     fun setMeaningCefrLevels(levels: Set<NextCefrLevel>) {
         settingsStore.setNextMeaningCefrLevels(levels)
         _uiState.update { it.copy(meaningCefrLevels = levels) }
@@ -386,6 +439,24 @@ class NextViewModel(
 
     fun clearActiveSession() {
         _uiState.update { it.copy(activeSession = null) }
+    }
+
+    fun startRetrySession(mode: NextPracticeMode, cards: List<NextCard>) {
+        if (cards.isEmpty()) return
+        val freshCards = cards.map { it.copy(attemptId = UUID.randomUUID().toString()) }
+        _uiState.update { it.copy(activeSession = NextActiveSession(mode, null, freshCards)) }
+    }
+
+    private fun computeStreakDays(days: List<NextDayCount>): Int {
+        if (days.isEmpty()) return 0
+        var idx = days.lastIndex
+        if (days[idx].total <= 0) idx--
+        var streak = 0
+        while (idx >= 0 && days[idx].total > 0) {
+            streak++
+            idx--
+        }
+        return streak
     }
 
     private fun computeBookCefrCounts(catalog: NextCatalog): Map<NextCefrLevel, Int> {

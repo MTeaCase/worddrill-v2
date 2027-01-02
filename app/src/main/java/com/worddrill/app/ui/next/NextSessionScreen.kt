@@ -3,18 +3,23 @@ package com.worddrill.app.ui.next
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,6 +29,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,6 +43,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -58,6 +67,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,18 +86,29 @@ import com.worddrill.app.domain.next.NextWord
 import com.worddrill.app.ui.components.GlassCard
 import com.worddrill.app.ui.components.NextHeroGradientCard
 import com.worddrill.app.ui.components.PillBadge
+import com.worddrill.app.ui.components.SectionHeader
 import com.worddrill.app.ui.theme.WordDrillDimens
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
 import com.worddrill.app.util.TtsManager
 import kotlinx.coroutines.launch
 import java.util.UUID
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 private data class NextUndoRecord(
     val cardIndex: Int,
     val records: List<Triple<String, String, NextProgress?>>,
     val kind: NextKind,
     val correct: Boolean,
+)
+
+private data class NextSessionRecord(
+    val cardIndex: Int,
+    val card: NextCard,
+    val correct: Boolean,
+    val choice: String?,
 )
 
 @Composable
@@ -106,6 +127,7 @@ fun NextSessionScreen(
     onToggleFavorite: (String) -> Unit,
     onSetManualLevel: (String, Int) -> Unit = { _, _ -> },
     onPlayAgain: () -> Unit,
+    onRetryWrongCards: ((List<NextCard>) -> Unit)? = null,
     onBack: () -> Unit,
 ) {
     val p = WordDrillThemeTokens.palette
@@ -113,8 +135,10 @@ fun NextSessionScreen(
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val sessionId = remember(cards) { UUID.randomUUID().toString() }
+    val sessionStartedAt = remember(cards) { System.currentTimeMillis() }
 
     var index by remember(cards) { mutableIntStateOf(0) }
+    var sessionFinishedAt by remember(cards) { mutableStateOf<Long?>(null) }
     var flashCorrect by remember(cards) { mutableIntStateOf(0) }
     var flashTotal by remember(cards) { mutableIntStateOf(0) }
     var meaningCorrect by remember(cards) { mutableIntStateOf(0) }
@@ -125,6 +149,7 @@ fun NextSessionScreen(
     var previewWord by remember { mutableStateOf<NextWord?>(null) }
     var liveProgress by remember(cards, progressMap) { mutableStateOf(progressMap) }
     val undoStack = remember(cards) { mutableStateListOf<NextUndoRecord>() }
+    val sessionResults = remember(cards) { mutableStateListOf<NextSessionRecord>() }
 
     val title = when (mode) {
         NextPracticeMode.TODAY -> nextText(en, "今日练习 · Next", "Today's Drill")
@@ -165,16 +190,40 @@ fun NextSessionScreen(
     }
 
     if (index >= cards.size) {
+        LaunchedEffect(cards) {
+            if (sessionFinishedAt == null) sessionFinishedAt = System.currentTimeMillis()
+        }
+        val elapsedMs = ((sessionFinishedAt ?: System.currentTimeMillis()) - sessionStartedAt).coerceAtLeast(0L)
         NextSessionResultView(
             title = title,
+            catalog = catalog,
             total = cards.size,
             flashCorrect = flashCorrect,
             flashTotal = flashTotal,
             meaningCorrect = meaningCorrect,
             meaningTotal = meaningTotal,
+            elapsedMs = elapsedMs,
+            records = sessionResults.toList(),
+            onOpenWord = { previewWord = it },
+            onRetryWrongCards = onRetryWrongCards,
             onPlayAgain = onPlayAgain,
             onBack = onBack,
         )
+        previewWord?.let { w ->
+            NextWordDetailSheet(
+                word = w,
+                catalog = catalog,
+                lookupCatalogs = lookupCatalogs,
+                progressMap = liveProgress,
+                isFavorite = w.id in favorites,
+                accent = accent,
+                tts = tts,
+                onToggleFavorite = { onToggleFavorite(w.id) },
+                onSetManualLevel = onSetManualLevel,
+                onOpenWord = { previewWord = it },
+                onDismiss = { previewWord = null },
+            )
+        }
         return
     }
 
@@ -207,6 +256,15 @@ fun NextSessionScreen(
                         records = listOf(Triple(attempt.id, capturedCard.sense.id, prev)),
                         kind = capturedCard.kind,
                         correct = correct,
+                    ),
+                )
+                sessionResults.removeAll { it.cardIndex == capturedIndex }
+                sessionResults.add(
+                    NextSessionRecord(
+                        cardIndex = capturedIndex,
+                        card = capturedCard,
+                        correct = correct,
+                        choice = choice,
                     ),
                 )
                 if (capturedCard.kind == NextKind.FLASH) {
@@ -270,6 +328,15 @@ fun NextSessionScreen(
                         correct = remembered,
                     ),
                 )
+                sessionResults.removeAll { it.cardIndex == capturedIndex }
+                sessionResults.add(
+                    NextSessionRecord(
+                        cardIndex = capturedIndex,
+                        card = capturedCard,
+                        correct = remembered,
+                        choice = null,
+                    ),
+                )
                 flashTotal++
                 if (remembered) flashCorrect++
                 index = capturedIndex + 1
@@ -294,6 +361,8 @@ fun NextSessionScreen(
                     }
                 }
                 undoStack.removeAt(undoStack.lastIndex)
+                sessionResults.removeAll { it.cardIndex == last.cardIndex }
+                sessionFinishedAt = null
                 if (last.kind == NextKind.FLASH) {
                     flashTotal = (flashTotal - 1).coerceAtLeast(0)
                     if (last.correct) flashCorrect = (flashCorrect - 1).coerceAtLeast(0)
@@ -323,7 +392,11 @@ fun NextSessionScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Surface(
                     shape = CircleShape,
                     color = p.glassCard,
@@ -344,6 +417,8 @@ fun NextSessionScreen(
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     color = p.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
 
@@ -359,6 +434,8 @@ fun NextSessionScreen(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = p.textSecondary,
+                            maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         )
                     }
@@ -954,7 +1031,14 @@ private fun NextFlashcardBody(
                 onClick = { onJudge(false, selectedSenseIds) },
             ) {
                 Box(modifier = Modifier.padding(vertical = 13.dp), contentAlignment = Alignment.Center) {
-                    Text(nextText(en, "忘了 (左滑)", "Forgot"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = p.wrong)
+                    Text(
+                        text = nextText(en, "忘了 (左滑)", "Forgot"),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = p.wrong,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
             }
             Surface(
@@ -964,7 +1048,14 @@ private fun NextFlashcardBody(
                 onClick = onToggleFlip,
             ) {
                 Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp), contentAlignment = Alignment.Center) {
-                    Text(nextText(en, "翻面", "Flip"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = p.textPrimary)
+                    Text(
+                        text = nextText(en, "翻面", "Flip"),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = p.textPrimary,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
             }
             Surface(
@@ -980,7 +1071,14 @@ private fun NextFlashcardBody(
                     } else {
                         nextText(en, "记得 (右滑)", "Known")
                     }
-                    Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text(
+                        text = label,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
             }
         }
@@ -1079,6 +1177,31 @@ private fun NextMeaningChoiceBody(
                         )
                     }
                 }
+                AnimatedVisibility(visible = answered) {
+                    val en = LocalNextEnglishUi.current
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        Button(
+                            onClick = onNext,
+                            enabled = nextEnabled,
+                            shape = RoundedCornerShape(999.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = p.brand),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            modifier = Modifier.height(36.dp),
+                        ) {
+                            Text(
+                                text = nextText(en, "下一题", "Next"),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -1098,8 +1221,25 @@ private fun NextMeaningChoiceBody(
                 else -> p.divider
             }
             val label = ('A' + idx).toString()
-            val zhAid = remember(answered, choice, question.id) {
-                if (answered) catalog.choiceTranslation(question, choice) else null
+            val choiceAid = remember(answered, choice, question.id, catalog) {
+                if (!answered) return@remember null
+                val sense = catalog.choiceSense(question, choice) ?: return@remember null
+                val word = sense.word.trim()
+                val zh = sense.definitionZh.trim()
+                if (word.isEmpty() && zh.isEmpty()) return@remember null
+                buildAnnotatedString {
+                    if (word.isNotEmpty()) {
+                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
+                            append(word)
+                        }
+                    }
+                    if (word.isNotEmpty() && zh.isNotEmpty()) {
+                        append(" · ")
+                    }
+                    if (zh.isNotEmpty()) {
+                        append(zh)
+                    }
+                }
             }
 
             Surface(
@@ -1140,9 +1280,9 @@ private fun NextMeaningChoiceBody(
                             fontWeight = FontWeight.Medium,
                             color = p.textPrimary,
                         )
-                        if (zhAid != null) {
+                        if (choiceAid != null) {
                             Text(
-                                text = zhAid,
+                                text = choiceAid,
                                 fontSize = 12.5.sp,
                                 color = if (isCorrect) p.correct else p.textSecondary,
                             )
@@ -1484,72 +1624,486 @@ private fun NextListeningChoiceBody(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NextSessionResultView(
     title: String,
+    catalog: NextCatalog,
     total: Int,
     flashCorrect: Int,
     flashTotal: Int,
     meaningCorrect: Int,
     meaningTotal: Int,
+    elapsedMs: Long,
+    records: List<NextSessionRecord>,
+    onOpenWord: (NextWord) -> Unit,
+    onRetryWrongCards: ((List<NextCard>) -> Unit)?,
     onPlayAgain: () -> Unit,
     onBack: () -> Unit,
 ) {
     val p = WordDrillThemeTokens.palette
     val en = LocalNextEnglishUi.current
-    val accuracy = if (meaningTotal > 0) meaningCorrect * 100 / meaningTotal else 100
+    val answeredTotal = (meaningTotal + flashTotal).coerceAtLeast(0)
+    val totalCorrect = meaningCorrect + flashCorrect
+    val accuracy = if (answeredTotal > 0) totalCorrect * 100 / answeredTotal else 100
+    val isFlashOnly = meaningTotal == 0 && flashTotal > 0
+    val isMixed = meaningTotal > 0 && flashTotal > 0
+    val elapsedSec = (elapsedMs / 1000L).coerceAtLeast(0L)
+    val elapsedLabel = remember(elapsedSec) {
+        val m = elapsedSec / 60L
+        val s = elapsedSec % 60L
+        if (m > 0L) "%d:%02d".format(m, s) else "${s}s"
+    }
+    val wrongRecords = remember(records) {
+        records.filter { !it.correct }.distinctBy { it.card.sense.id to it.card.kind }
+    }
+    val wrongCards = remember(wrongRecords) {
+        wrongRecords.map { it.card }
+    }
+    val wrongCount = (answeredTotal - totalCorrect).coerceAtLeast(0)
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(WordDrillDimens.ScreenPadding),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+    fun formatChoice(rec: NextSessionRecord, raw: String?): String {
+        val text = raw?.trim().orEmpty()
+        if (text.isEmpty()) return nextText(en, "未作答", "No answer")
+        val q = rec.card.question ?: return text
+        if (rec.card.kind == NextKind.LISTEN_WORD) return text
+        val sense = catalog.choiceSense(q, text)
+        if (sense != null) {
+            val w = sense.word.trim()
+            val zh = sense.definitionZh.trim()
+            if (w.isNotEmpty() && zh.isNotEmpty()) return "$w · $zh"
+            if (zh.isNotEmpty()) return zh
+            if (w.isNotEmpty()) return w
+        }
+        return if (text.length > 42) text.take(40) + "…" else text
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = WordDrillDimens.ScreenPadding,
+            end = WordDrillDimens.ScreenPadding,
+            top = 12.dp,
+            bottom = 28.dp,
+        ),
+        verticalArrangement = Arrangement.spacedBy(WordDrillDimens.CardGap),
     ) {
-        Spacer(Modifier.height(12.dp))
-        NextHeroGradientCard(contentPadding = 22.dp) {
-            Text(title, fontSize = 13.sp, color = Color(0xFFBAE6FD))
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = nextText(en, "本轮已完成！", "Session Complete!"),
-                fontSize = 26.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFFF1F5F9),
-            )
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = buildString {
-                    append(nextText(en, "共完成 $total 项", "$total items completed"))
-                    if (meaningTotal > 0) append(nextText(en, " · 客观题 $meaningCorrect/$meaningTotal ($accuracy%)", " · Quiz $meaningCorrect/$meaningTotal ($accuracy%)"))
-                    if (flashTotal > 0) append(nextText(en, " · 闪卡记得 $flashCorrect/$flashTotal", " · Flashcards $flashCorrect/$flashTotal"))
-                },
-                fontSize = 13.sp,
-                color = Color(0xFFBAE6FD),
-            )
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = nextText(en, "练习结果", "Session Results"),
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.textPrimary,
+                    letterSpacing = (-0.4).sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                )
+                PillBadge(
+                    text = title,
+                    containerColor = p.brandContainer,
+                    contentColor = p.brand,
+                )
+            }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            OutlinedButton(
-                onClick = onBack,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp),
-                shape = RoundedCornerShape(16.dp),
-            ) {
-                Text(nextText(en, "返回首页", "Back"), color = p.textPrimary, fontWeight = FontWeight.SemiBold)
+        item {
+            val accAnim = remember(accuracy) { Animatable(0f) }
+            val celebrate = accuracy >= 90
+            val sparkleProgress = remember(accuracy) { Animatable(0f) }
+            LaunchedEffect(accuracy) {
+                accAnim.snapTo(0f)
+                accAnim.animateTo(
+                    accuracy.toFloat(),
+                    animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+                )
             }
-            Button(
-                onClick = onPlayAgain,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = p.brand),
-            ) {
-                Text(nextText(en, "再来一轮", "Play Again"), color = Color.White, fontWeight = FontWeight.Bold)
+            LaunchedEffect(celebrate) {
+                if (celebrate) {
+                    sparkleProgress.snapTo(0f)
+                    sparkleProgress.animateTo(
+                        1f,
+                        animationSpec = tween(durationMillis = 1250, easing = FastOutSlowInEasing),
+                    )
+                }
+            }
+
+            Box(modifier = Modifier.fillMaxWidth()) {
+                NextHeroGradientCard(contentPadding = 22.dp) {
+                    Text(
+                        text = if (isFlashOnly) {
+                            nextText(en, "本轮记住率", "Recall Rate")
+                        } else {
+                            nextText(en, "本轮正确率", "Accuracy")
+                        },
+                        fontSize = 13.sp,
+                        color = Color(0xFFBAE6FD),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "${accAnim.value.toInt()}%",
+                        fontSize = 42.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFF1F5F9),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        PillBadge(
+                            nextText(en, "共 $total 项", "$total items"),
+                            Color.White.copy(alpha = 0.18f),
+                            Color(0xFFF1F5F9),
+                        )
+                        PillBadge(
+                            if (isFlashOnly) {
+                                nextText(en, "记得 $totalCorrect 项", "Known $totalCorrect")
+                            } else {
+                                nextText(en, "答对 $totalCorrect 项", "Correct $totalCorrect")
+                            },
+                            Color.White.copy(alpha = 0.18f),
+                            Color(0xFFF1F5F9),
+                        )
+                        PillBadge(
+                            nextText(en, "用时 $elapsedLabel", elapsedLabel),
+                            Color.White.copy(alpha = 0.18f),
+                            Color(0xFFF1F5F9),
+                        )
+                    }
+                }
+                if (celebrate && sparkleProgress.value > 0f && sparkleProgress.value < 1f) {
+                    val t = sparkleProgress.value
+                    val alpha = (1f - t).coerceIn(0f, 1f)
+                    Canvas(modifier = Modifier.matchParentSize()) {
+                        val cx = size.width * 0.78f
+                        val cy = size.height * 0.34f
+                        val colors = listOf(Color.White, Color(0xFFFFE082), Color(0xFF80DEEA), Color(0xFFA5D6A7))
+                        for (i in 0 until 16) {
+                            val angle = (i * 22.5 + 11.0) * PI / 180.0
+                            val dist = (26.dp.toPx() + (i % 3) * 22.dp.toPx()) * t
+                            val px = cx + (cos(angle) * dist).toFloat()
+                            val py = cy + (sin(angle) * dist).toFloat() + 14.dp.toPx() * t * t
+                            val radius = (3.6.dp.toPx() - (i % 2) * 1.dp.toPx()) * (1f - 0.45f * t)
+                            drawCircle(
+                                color = colors[i % colors.size].copy(alpha = alpha * 0.85f),
+                                radius = radius.coerceAtLeast(1f),
+                                center = Offset(px, py),
+                            )
+                        }
+                    }
+                }
             }
         }
+
+        item {
+            GlassCard(cornerRadius = 18.dp) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 14.dp, horizontal = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (isMixed) {
+                        NextResultStatCell(
+                            value = "$meaningCorrect/$meaningTotal",
+                            label = nextText(en, "客观题", "Quiz"),
+                            color = p.brand,
+                            modifier = Modifier.weight(1f),
+                        )
+                        NextResultStatCell(
+                            value = "$flashCorrect/$flashTotal",
+                            label = nextText(en, "闪卡记得", "Flashcards"),
+                            color = p.mint,
+                            modifier = Modifier.weight(1f),
+                        )
+                        NextResultStatCell(
+                            value = "$wrongCount",
+                            label = nextText(en, "待巩固", "To Review"),
+                            color = if (wrongCount > 0) p.wrong else p.textPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        NextResultStatCell(
+                            value = "$totalCorrect",
+                            label = if (isFlashOnly) nextText(en, "记得", "Known") else nextText(en, "答对", "Correct"),
+                            color = p.correct,
+                            modifier = Modifier.weight(1f),
+                        )
+                        NextResultStatCell(
+                            value = "$wrongCount",
+                            label = if (isFlashOnly) nextText(en, "未记住", "Missed") else nextText(en, "答错", "Wrong"),
+                            color = if (wrongCount > 0) p.wrong else p.textPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        NextResultStatCell(
+                            value = "$accuracy%",
+                            label = if (isFlashOnly) nextText(en, "记住率", "Recall") else nextText(en, "正确率", "Accuracy"),
+                            color = p.brand,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+
+        if (wrongRecords.isEmpty()) {
+            item {
+                GlassCard(cornerRadius = 18.dp) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_check_circle),
+                            contentDescription = null,
+                            tint = p.mint,
+                            modifier = Modifier.size(30.dp),
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                text = if (isFlashOnly) {
+                                    nextText(en, "本轮全部记住！", "All Recalled!")
+                                } else {
+                                    nextText(en, "本轮全部答对！", "Perfect Round!")
+                                },
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = p.textPrimary,
+                            )
+                            Text(
+                                text = nextText(en, "继续保持，记忆会越来越牢固", "Great job — keep the momentum going!"),
+                                fontSize = 12.5.sp,
+                                color = p.textSecondary,
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            item {
+                SectionHeader(
+                    title = if (isFlashOnly) {
+                        nextText(en, "未记住义项", "Missed Senses")
+                    } else {
+                        nextText(en, "本轮错题", "Missed Items")
+                    },
+                    caption = nextText(en, "${wrongRecords.size} 项", "${wrongRecords.size}"),
+                )
+            }
+            items(
+                wrongRecords,
+                key = { "nr_${it.card.sense.id}_${it.card.kind.name}" },
+            ) { rec ->
+                val sense = rec.card.sense
+                val kindLabel = when (rec.card.kind) {
+                    NextKind.FLASH -> nextText(en, "闪卡", "Flash")
+                    NextKind.MEANING -> nextText(en, "释义", "Meaning")
+                    NextKind.LISTEN_MEANING -> nextText(en, "听义", "Listen")
+                    NextKind.LISTEN_WORD -> nextText(en, "听词", "Word")
+                }
+                GlassCard(
+                    cornerRadius = 18.dp,
+                    onClick = { onOpenWord(rec.card.word) },
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = sense.word,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = p.textPrimary,
+                                )
+                                if (sense.partOfSpeech.isNotBlank()) {
+                                    Text(
+                                        text = sense.partOfSpeech,
+                                        fontSize = 11.5.sp,
+                                        color = p.textHint,
+                                    )
+                                }
+                                if (sense.isRare) {
+                                    PillBadge(nextText(en, "僻义", "Rare"), p.warmBg, p.warn)
+                                }
+                            }
+                            PillBadge(kindLabel, p.surfaceVariant, p.textSecondary)
+                        }
+                        if (sense.hasEnglishDefinition) {
+                            Text(
+                                text = sense.definitionEn.orEmpty(),
+                                fontSize = 12.5.sp,
+                                lineHeight = 18.sp,
+                                color = p.textSecondary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (sense.definitionZh.isNotBlank()) {
+                            Text(
+                                text = sense.definitionZh,
+                                fontSize = 12.5.sp,
+                                color = p.textHint,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(Modifier.height(2.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (rec.card.kind == NextKind.FLASH) {
+                                PillBadge(
+                                    text = nextText(en, "未记住", "Missed"),
+                                    containerColor = p.wrongBg,
+                                    contentColor = p.wrong,
+                                )
+                            } else {
+                                PillBadge(
+                                    text = nextText(
+                                        en,
+                                        "你的作答：${formatChoice(rec, rec.choice)}",
+                                        "Yours: ${formatChoice(rec, rec.choice)}",
+                                    ),
+                                    containerColor = p.wrongBg,
+                                    contentColor = p.wrong,
+                                )
+                                PillBadge(
+                                    text = nextText(
+                                        en,
+                                        "正确：${formatChoice(rec, rec.card.question?.correct)}",
+                                        "Correct: ${formatChoice(rec, rec.card.question?.correct)}",
+                                    ),
+                                    containerColor = p.correctBg,
+                                    contentColor = p.correct,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Spacer(Modifier.height(6.dp))
+            val canRetryWrong = wrongCards.isNotEmpty() && onRetryWrongCards != null
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (canRetryWrong) {
+                    OutlinedButton(
+                        onClick = { onRetryWrongCards?.invoke(wrongCards) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp),
+                        shape = RoundedCornerShape(26.dp),
+                    ) {
+                        Text(
+                            text = nextText(en, "重练错题", "Retry Wrong"),
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp),
+                        shape = RoundedCornerShape(26.dp),
+                    ) {
+                        Text(
+                            text = nextText(en, "返回首页", "Back"),
+                            color = p.textPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+                Button(
+                    onClick = onPlayAgain,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(52.dp),
+                    shape = RoundedCornerShape(26.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = p.brand, contentColor = Color.White),
+                ) {
+                    Text(
+                        text = nextText(en, "再来一轮", "Play Again"),
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+            if (canRetryWrong) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    TextButton(onClick = onBack) {
+                        Text(
+                            text = nextText(en, "返回首页", "Back to Home"),
+                            color = p.textSecondary,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NextResultStatCell(
+    value: String,
+    label: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    val p = WordDrillThemeTokens.palette
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = value,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            color = color,
+        )
+        Text(
+            text = label,
+            fontSize = 11.5.sp,
+            color = p.textHint,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
