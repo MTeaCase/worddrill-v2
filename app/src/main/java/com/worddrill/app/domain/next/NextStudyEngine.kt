@@ -36,8 +36,10 @@ object NextScheduler {
     ): NextProgress {
         require(level in intervals.indices)
         return state.copy(
-            level = level, dueDay = NextDays.addDays(today, intervals[level]),
-            scheduledDay = today, updatedAt = nowMs,
+            level = level,
+            dueDay = if (level == masteredLevel) null else NextDays.addDays(today, intervals[level]),
+            scheduledDay = today,
+            updatedAt = nowMs,
         )
     }
 
@@ -95,15 +97,24 @@ class NextPlanner(
         due(states, today, eligible(states))
 
     private fun due(states: Map<String, NextProgress>, today: String, candidates: List<NextSense>) =
-        candidates.filter { states[it.id]?.dueDay?.let { day -> day <= today } == true }
-            .sortedBy { states[it.id]?.dueDay }
+        candidates.filter {
+            val prog = states[it.id]
+            prog?.level != NextScheduler.masteredLevel && prog?.dueDay?.let { day -> day <= today } == true
+        }.sortedBy { states[it.id]?.dueDay }
 
     fun newSenses(states: Map<String, NextProgress>) = newSenses(states, eligible(states))
 
     private fun newSenses(states: Map<String, NextProgress>, candidates: List<NextSense>) =
-        candidates.filter { states[it.id]?.dueDay == null }
+        candidates.filter {
+            val prog = states[it.id]
+            prog?.dueDay == null && prog?.level != NextScheduler.masteredLevel
+        }
 
-    fun nextDueDay(states: Map<String, NextProgress>) = eligible(states).mapNotNull { states[it.id]?.dueDay }.minOrNull()
+    fun nextDueDay(states: Map<String, NextProgress>) =
+        eligible(states)
+            .filter { states[it.id]?.level != NextScheduler.masteredLevel }
+            .mapNotNull { states[it.id]?.dueDay }
+            .minOrNull()
 
     fun mistakes(states: Map<String, NextProgress>) = order.filter { states[it.id]?.mistakeActive == true }
 

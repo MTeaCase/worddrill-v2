@@ -51,6 +51,13 @@ class TtsManager(
     )
 
     @Synchronized
+    fun warmUp() {
+        if (engine != null && enginePackage != desiredPackage()) resetEngine()
+        if (failed != null || engine != null) return
+        createEngine()
+    }
+
+    @Synchronized
     fun speak(text: String, rateMultiplier: Float = 1.0f, onError: ((String) -> Unit)? = null) {
         if (settingsStore.snapshot().ttsEnabled) speakIgnoringToggle(text, rateMultiplier, onError)
     }
@@ -259,7 +266,6 @@ class TtsManager(
     private fun speakNow(current: TextToSpeech, text: String, rateMultiplier: Float, onError: ((String) -> Unit)?) {
         val uid = "${UTTERANCE_ID}_${++utteranceSeq}"
         val code = runCatching {
-            current.stop()
             applyVoice(current, rateMultiplier)
             activeUtteranceId = uid
             activeUtteranceError = onError

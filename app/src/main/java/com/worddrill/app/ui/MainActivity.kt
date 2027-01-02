@@ -379,6 +379,12 @@ private fun WordDrillShell(
         onDispose { container.ttsManager.defaultErrorListener = null }
     }
 
+    LaunchedEffect(settings.ttsEnabled, settings.offlineTtsEnabled) {
+        if (settings.ttsEnabled || settings.offlineTtsEnabled) {
+            container.ttsManager.warmUp()
+        }
+    }
+
     fun switchAppMode(target: AppMode) {
         if (settings.appMode == target) return
         container.settingsStore.setAppMode(target)

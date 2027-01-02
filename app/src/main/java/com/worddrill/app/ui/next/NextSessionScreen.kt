@@ -146,6 +146,10 @@ fun NextSessionScreen(
     val sessionId = remember(cards) { UUID.randomUUID().toString() }
     val sessionStartedAt = remember(cards) { System.currentTimeMillis() }
 
+    LaunchedEffect(tts) {
+        tts.warmUp()
+    }
+
     var index by remember(cards) { mutableIntStateOf(0) }
     var sessionFinishedAt by remember(cards) { mutableStateOf<Long?>(null) }
     var flashCorrect by remember(cards) { mutableIntStateOf(0) }

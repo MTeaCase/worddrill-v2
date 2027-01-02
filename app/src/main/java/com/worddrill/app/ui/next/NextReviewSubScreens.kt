@@ -517,12 +517,20 @@ fun NextLearnedScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                prog?.dueDay?.let { due ->
+                                if (isMastered) {
                                     Text(
-                                        text = nextText(en, "下次复习：$due", "Due: $due"),
+                                        text = nextText(en, "已掌握 · 无需复习排期", "Mastered · no review scheduled"),
                                         fontSize = 11.sp,
-                                        color = p.textHint,
+                                        color = p.mint,
                                     )
+                                } else {
+                                    prog?.dueDay?.let { due ->
+                                        Text(
+                                            text = nextText(en, "下次复习：$due", "Due: $due"),
+                                            fontSize = 11.sp,
+                                            color = p.textHint,
+                                        )
+                                    }
                                 }
                             }
                             Spacer(Modifier.width(8.dp))

@@ -418,7 +418,7 @@ class NextEngineAndCatalogTest {
     fun manualLevelsUseTheirOwnReviewIntervals() {
         val dueDays = listOf(
             "2026-01-02", "2026-01-02", "2026-01-03", "2026-01-05",
-            "2026-01-08", "2026-01-16", "2026-01-31", "2026-03-02",
+            "2026-01-08", "2026-01-16", "2026-01-31", null,
         )
         dueDays.forEachIndexed { level, due ->
             val state = NextScheduler.setLevel(NextProgress("study", level = 4), level, today, 1L)
@@ -426,6 +426,50 @@ class NextEngineAndCatalogTest {
             assertEquals(due, state.dueDay)
             assertEquals(today, state.scheduledDay)
         }
+    }
+
+    @Test
+    fun masteredLevelHasNoDueDateAndIsExcludedFromDueNewAndNextDue() {
+        val masteredNew = NextScheduler.setLevel(NextProgress("study", level = 6), NextScheduler.masteredLevel, today, 1L)
+        assertNull(masteredNew.dueDay)
+        val legacyMastered = NextProgress("teach", level = NextScheduler.masteredLevel, dueDay = today)
+        val activeDue = NextProgress("boat", level = 2, dueDay = "2026-01-05")
+        val states = mapOf("study" to masteredNew, "teach" to legacyMastered, "boat" to activeDue)
+        val defaultPlanner = NextPlanner(catalog, Random(1), skipMastered = false)
+        assertTrue(defaultPlanner.due(states, today).isEmpty())
+        assertFalse(defaultPlanner.newSenses(states).any { it.id == "study" || it.id == "teach" })
+        assertEquals("2026-01-05", defaultPlanner.nextDueDay(states))
+        val todayIds = defaultPlanner.plan(NextPracticeMode.TODAY, states, today, limit = 20).map { it.sense.id }
+        assertFalse("study" in todayIds)
+        assertFalse("teach" in todayIds)
+    }
+
+    @Test
+    fun clozeChoicePrefersLookalikeAndSamePosDistractors() {
+        val confusableCatalog = NextCatalog.parseJson(
+            NextBookId.CET4,
+            """
+            [
+              {"word_id":"x1","word":"adapt","tags":{"cefr_level":"B2","frequency_band":2},
+               "senses":[{"sense_id":"sx1","part_of_speech":"v.","definition_en":"change behavior to fit new conditions","definition_zh":"适应",
+                 "examples":[{"example_en":"You must adapt to the new city.","example_zh":"你必须适应新城市。"}]}]},
+              {"word_id":"x2","word":"adopt","tags":{"cefr_level":"B2","frequency_band":2},
+               "senses":[{"sense_id":"sx2","part_of_speech":"v.","definition_en":"take and use a new idea or child","definition_zh":"采用"}]},
+              {"word_id":"x3","word":"adept","tags":{"cefr_level":"B2","frequency_band":2},
+               "senses":[{"sense_id":"sx3","part_of_speech":"v.","definition_en":"practice carefully with steady effort","definition_zh":"熟练"}]},
+              {"word_id":"x4","word":"adjust","tags":{"cefr_level":"B2","frequency_band":2},
+               "senses":[{"sense_id":"sx4","part_of_speech":"v.","definition_en":"alter slightly to fit new conditions","definition_zh":"调整"}]},
+              {"word_id":"x5","word":"table","tags":{"cefr_level":"A1","frequency_band":1},
+               "senses":[{"sense_id":"sx5","part_of_speech":"n.","definition_en":"flat wooden furniture","definition_zh":"桌子"}]},
+              {"word_id":"x6","word":"apple","tags":{"cefr_level":"A1","frequency_band":1},
+               "senses":[{"sense_id":"sx6","part_of_speech":"n.","definition_en":"round sweet fruit","definition_zh":"苹果"}]},
+              {"word_id":"x7","word":"chair","tags":{"cefr_level":"A1","frequency_band":1},
+               "senses":[{"sense_id":"sx7","part_of_speech":"n.","definition_en":"seat for one person","definition_zh":"椅子"}]}
+            ]
+            """.trimIndent(),
+        )
+        val q = requireNotNull(confusableCatalog.generateClozeChoiceQuestion(confusableCatalog.sensesById.getValue("sx1"), Random(1)))
+        assertEquals(setOf("adapt", "adopt", "adept", "adjust"), q.options.toSet())
     }
 
     @Test

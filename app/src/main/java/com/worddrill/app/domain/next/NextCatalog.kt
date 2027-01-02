@@ -52,22 +52,50 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
         return null
     }
 
-    val definablePhrases: List<Pair<NextWord, NextPhrase>> by lazy {
+    private class PhraseEntry(
+        val word: NextWord,
+        val phrase: NextPhrase,
+        val def: String,
+        val defLower: String,
+        val chinese: String,
+        val tokens: Set<String>,
+    )
+    private class PhraseCandidate(val entry: PhraseEntry, val weight: Double)
+
+    private val phraseEntries: List<PhraseEntry> by lazy {
         words.flatMap { w ->
             if (w.senses.isEmpty()) emptyList()
-            else w.phrases.filter { it.definitionEn.isNotBlank() }.map { w to it }
+            else w.phrases.mapNotNull { p ->
+                val def = p.definitionEn.trim()
+                if (def.isEmpty()) null
+                else {
+                    val defLower = def.lowercase()
+                    PhraseEntry(
+                        word = w,
+                        phrase = p,
+                        def = def,
+                        defLower = defLower,
+                        chinese = nonChinese.replace(p.definitionZh, ""),
+                        tokens = english.findAll(defLower).map { it.value }.filterNot { it in stop }.toSet(),
+                    )
+                }
+            }
         }
     }
-    private val phraseById by lazy { definablePhrases.associateBy { it.second.id } }
-    private val phraseByDef by lazy { definablePhrases.groupBy { it.second.definitionEn.trim().lowercase() } }
+    val definablePhrases: List<Pair<NextWord, NextPhrase>> by lazy {
+        phraseEntries.map { it.word to it.phrase }
+    }
+    private val phraseById by lazy { phraseEntries.associateBy { it.phrase.id } }
+    private val phraseByDef by lazy { phraseEntries.groupBy { it.defLower } }
 
     fun choicePhrase(question: NextQuestion, choice: String): Pair<NextWord, NextPhrase>? {
         if (!question.id.startsWith("phrase:")) return null
-        return if (choice == question.correct) {
+        val entry = if (choice == question.correct) {
             phraseById[question.id.removePrefix("phrase:")]
         } else {
             phraseByDef[choice.trim().lowercase()]?.singleOrNull()
         }
+        return entry?.let { it.word to it.phrase }
     }
 
     fun choiceSense(question: NextQuestion, choice: String): NextSense? {
@@ -198,48 +226,67 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
         random: Random = Random.Default,
     ): NextQuestion? {
         val firstSense = word.senses.firstOrNull() ?: return null
-        val correctDef = phrase.definitionEn.trim()
-        if (correctDef.isEmpty()) return null
-        val correctLower = correctDef.lowercase()
-        val correctZh = nonChinese.replace(phrase.definitionZh, "")
-        val correctTokens = english.findAll(correctLower).map { it.value }.filterNot { it in stop }.toSet()
-        val eligible = definablePhrases.filter { (otherWord, otherPhrase) ->
-            val def = otherPhrase.definitionEn.trim()
-            val otherZh = nonChinese.replace(otherPhrase.definitionZh, "")
-            otherWord.id != word.id &&
-                otherPhrase.id != phrase.id &&
-                !def.equals(correctDef, ignoreCase = true) &&
-                (correctZh.isEmpty() || otherZh.isEmpty() || (!correctZh.contains(otherZh) && !otherZh.contains(correctZh)))
+        val answer = phraseById[phrase.id] ?: run {
+            val def = phrase.definitionEn.trim()
+            if (def.isEmpty()) return null
+            val defLower = def.lowercase()
+            PhraseEntry(
+                word = word,
+                phrase = phrase,
+                def = def,
+                defLower = defLower,
+                chinese = nonChinese.replace(phrase.definitionZh, ""),
+                tokens = english.findAll(defLower).map { it.value }.filterNot { it in stop }.toSet(),
+            )
         }
-        if (eligible.size < 3) return null
-        val scored = eligible.map { (otherWord, otherPhrase) ->
-            val def = otherPhrase.definitionEn.trim()
-            val lenRatio = minOf(correctDef.length, def.length).toDouble() / maxOf(correctDef.length, def.length).coerceAtLeast(1)
-            val otherTokens = english.findAll(def.lowercase()).map { it.value }.filterNot { it in stop }.toSet()
-            val common = correctTokens.count { it in otherTokens }
-            val overlap = common.toDouble() / (correctTokens.size + otherTokens.size - common).coerceAtLeast(1)
+        val correctDef = answer.def
+        val correctLower = answer.defLower
+        val correctZh = answer.chinese
+        val correctTokens = answer.tokens
+        val cefr = word.cefrLevel
+        val topK = 12
+        val top = PriorityQueue<PhraseCandidate>(topK, compareBy { it.weight })
+        var eligibleCount = 0
+        for (other in phraseEntries) {
+            if (other.word.id == word.id || other.phrase.id == phrase.id || other.defLower == correctLower) continue
+            val otherZh = other.chinese
+            if (correctZh.isNotEmpty() && otherZh.isNotEmpty() && (correctZh.contains(otherZh) || otherZh.contains(correctZh))) continue
+            eligibleCount++
+            val lenRatio = minOf(correctDef.length, other.def.length).toDouble() /
+                maxOf(correctDef.length, other.def.length).coerceAtLeast(1)
+            val common = correctTokens.count { it in other.tokens }
+            val overlap = common.toDouble() / (correctTokens.size + other.tokens.size - common).coerceAtLeast(1)
             val semantic = (1.0 - abs(overlap - 0.25) / 0.25).coerceAtLeast(0.0)
-            val sameHeadLen = if (otherWord.cefrLevel.isNotBlank() && otherWord.cefrLevel == word.cefrLevel) 1.0 else 0.0
-            val score = 2.5 * lenRatio + 1.5 * semantic + sameHeadLen
-            Triple(otherPhrase, def, (score + 0.5) * (score + 0.5))
-        }.sortedByDescending { it.third }
-        val pool = scored.take(12).toMutableList()
+            val sameCefr = if (cefr.isNotBlank() && other.word.cefrLevel == cefr) 1.0 else 0.0
+            val score = 2.5 * lenRatio + 1.5 * semantic + sameCefr
+            val weight = (score + 0.5) * (score + 0.5)
+            if (top.size < topK || weight > top.element().weight) {
+                if (top.size == topK) top.remove()
+                top.add(PhraseCandidate(other, weight))
+            }
+        }
+        if (eligibleCount < 3) return null
+        val pool = top.toMutableList()
         val chosen = mutableListOf<String>()
         val chosenLower = mutableSetOf(correctLower)
         while (chosen.size < 3 && pool.isNotEmpty()) {
-            var draw = random.nextDouble(pool.sumOf { it.third })
+            var draw = random.nextDouble(pool.sumOf { it.weight })
             val pick = pool.firstOrNull {
-                draw -= it.third
+                draw -= it.weight
                 draw < 0.0
             } ?: pool.last()
             pool.remove(pick)
-            if (chosenLower.add(pick.second.lowercase())) {
-                chosen.add(pick.second)
+            if (chosenLower.add(pick.entry.defLower)) {
+                chosen.add(pick.entry.def)
             }
         }
         if (chosen.size < 3) {
-            for ((_, def, _) in scored.shuffled(random)) {
-                if (chosenLower.add(def.lowercase())) chosen.add(def)
+            for (other in phraseEntries.shuffled(random)) {
+                if (other.word.id == word.id || other.phrase.id == phrase.id) continue
+                if (correctZh.isNotEmpty() && other.chinese.isNotEmpty() &&
+                    (correctZh.contains(other.chinese) || other.chinese.contains(correctZh))
+                ) continue
+                if (chosenLower.add(other.defLower)) chosen.add(other.def)
                 if (chosen.size == 3) break
             }
         }
@@ -261,11 +308,18 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
         val head = sense.word.lowercase()
         val definition = requireNotNull(sense.definitionEn).lowercase()
         val tokens = english.findAll(definition).map { it.value }.filterNot { it in stop }.toSet()
+        val clozeTokens = english.findAll(definition).map { it.value }.filterNot { it in clozeStop }.toSet()
         val chinese = nonChinese.replace(sense.definitionZh, "")
 
         fun overlap(other: Meaning): Double {
             val common = tokens.count { it in other.tokens }
             return common.toDouble() / (tokens.size + other.tokens.size - common).coerceAtLeast(1)
+        }
+
+        fun clozeOverlap(other: Meaning): Double {
+            if (clozeTokens.isEmpty() || other.clozeTokens.isEmpty()) return 0.0
+            val common = clozeTokens.count { it in other.clozeTokens }
+            return common.toDouble() / (clozeTokens.size + other.clozeTokens.size - common).coerceAtLeast(1)
         }
 
         fun conflicts(other: Meaning, allowedHead: String?, similarity: Double = overlap(other)): Boolean {
@@ -363,14 +417,38 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
                 (if (samePos) 3.0 else 0.0) + 5 * spelling + proximity + 0.5 * semantic
             ChoiceStyle.CLOZE_CHOICE -> {
                 val candWord = wordsById[item.sense.wordId]
+                val ansWord = wordsById[answer.sense.wordId]
                 val formBonus = when {
                     targetShape == FormShape.BASE || candWord == null -> 0.0
                     targetShape == FormShape.OTHER ->
-                        if (clozeHasMatchingForm(candWord, targetShape, pos)) 2.5 else 0.0
+                        if (clozeHasMatchingForm(candWord, targetShape, pos)) 3.0 else 0.0
                     else ->
                         if (clozeHasMatchingForm(candWord, targetShape, pos)) 6.0 else 0.0
                 }
-                formBonus + (if (samePos) 4.0 else 0.0) + 1.5 * semantic + 1.5 * proximity + 1.5 * spelling
+                val clozeOverlap = answer.clozeOverlap(item)
+                val clozeSemantic = (1.0 - abs(clozeOverlap - 0.35) / 0.35).coerceAtLeast(0.0)
+                val commonPrefix = answer.head.commonPrefixWith(item.head).length
+                val prefixBonus = when {
+                    commonPrefix >= 3 -> 3.5
+                    commonPrefix == 2 -> 2.0
+                    else -> 0.0
+                }
+                val maxLen = maxOf(answer.head.length, item.head.length).coerceAtLeast(1)
+                val lengthClose = (1.0 - abs(answer.head.length - item.head.length).toDouble() / maxLen).coerceAtLeast(0.0)
+                val freqProximity = if (ansWord != null && candWord != null && ansWord.frequencyBand > 0 && candWord.frequencyBand > 0) {
+                    1.0 / (1 + abs(ansWord.frequencyBand - candWord.frequencyBand))
+                } else 0.0
+                val clozeScore = formBonus +
+                    (if (samePos) 6.0 else 0.0) +
+                    5.5 * spelling +
+                    prefixBonus +
+                    4.0 * clozeSemantic +
+                    1.5 * lengthClose +
+                    2.0 * proximity +
+                    freqProximity
+                // Cube the score so truly confusing lookalikes & semantic neighbors dominate.
+                val s = clozeScore + 0.5
+                return s * s * s
             }
         }
         // Sharpen the preference while keeping every candidate selectable.
@@ -385,7 +463,7 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
         targetShape: FormShape = FormShape.BASE,
     ): List<Meaning> {
         val eligible = ArrayList<Meaning>()
-        val topK = 12
+        val topK = if (style == ChoiceStyle.CLOZE_CHOICE) 8 else 12
         val top = PriorityQueue<Candidate>(topK, compareBy { it.weight })
         val head = answer.head
         val allowedHead = if (allowSameHead) head else null
@@ -409,20 +487,30 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
         }
         val chosen = mutableListOf<Meaning>()
         fun available(item: Meaning) = chosen.none { it.conflicts(item, allowedHead) }
-        val matchingPool = if (
-            style == ChoiceStyle.CLOZE_CHOICE &&
-            targetShape != FormShape.BASE &&
-            targetShape != FormShape.OTHER
-        ) {
-            top.filter { cand ->
-                val cw = wordsById[cand.item.sense.wordId] ?: return@filter false
-                clozeHasMatchingForm(cw, targetShape, answer.sense.partOfSpeech)
-            }.toMutableList()
-        } else {
-            mutableListOf()
-        }
-        val pool = if (matchingPool.distinctBy { it.item.sense.wordId }.size >= 3) {
-            matchingPool
+        val pool = if (style == ChoiceStyle.CLOZE_CHOICE) {
+            val pos = answer.sense.partOfSpeech
+            val requiresShape = targetShape != FormShape.BASE && targetShape != FormShape.OTHER
+            val shapeMatches = if (requiresShape) {
+                top.filter { cand ->
+                    val cw = wordsById[cand.item.sense.wordId] ?: return@filter false
+                    clozeHasMatchingForm(cw, targetShape, pos)
+                }
+            } else {
+                top.toList()
+            }
+            val posAndShapeMatches = if (pos.isNotBlank()) {
+                shapeMatches.filter { it.item.sense.partOfSpeech.equals(pos, ignoreCase = true) }
+            } else {
+                emptyList()
+            }
+            when {
+                posAndShapeMatches.distinctBy { it.item.sense.wordId }.size >= 3 -> posAndShapeMatches.toMutableList()
+                shapeMatches.distinctBy { it.item.sense.wordId }.size >= 3 -> shapeMatches.toMutableList()
+                pos.isNotBlank() && top.filter { it.item.sense.partOfSpeech.equals(pos, ignoreCase = true) }
+                    .distinctBy { it.item.sense.wordId }.size >= 3 ->
+                    top.filter { it.item.sense.partOfSpeech.equals(pos, ignoreCase = true) }.toMutableList()
+                else -> top.toMutableList()
+            }
         } else {
             top.toMutableList()
         }
@@ -449,6 +537,12 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
         private val english = Regex("[a-z]+")
         private val nonChinese = Regex("[^\u3400-\u9fff]")
         private val stop = "a an the to of in on for with into as or and is be someone something".split(' ').toSet()
+        private val clozeStop = stop + (
+            "person thing people things make made use used using way ways do does did done " +
+                "being having have has had can will would could should may might must that this these those " +
+                "which who whom whose what when where why how from by at it its they them their you your " +
+                "he him his she her we us our not no very more most less also just only even"
+            ).split(' ').toSet()
         private val suffixes = setOf("able", "ible", "ment", "ness", "tion", "sion", "ally", "less")
 
         private val tokenAliases = mapOf(
