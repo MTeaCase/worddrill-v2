@@ -227,8 +227,9 @@ private fun NextWordPreviewPopup(
                 }
                 Spacer(Modifier.height(4.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    val en = LocalNextEnglishUi.current
                     TextButton(onClick = onOpen) {
-                        Text("查看词条", color = p.brand, fontWeight = FontWeight.SemiBold)
+                        Text(nextText(en, "查看词条", "View Entry"), color = p.brand, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

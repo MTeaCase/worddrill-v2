@@ -1,9 +1,13 @@
 package com.worddrill.app.util
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import com.worddrill.app.data.prefs.SettingsStore
 import com.worddrill.app.domain.model.Accent
+import com.worddrill.app.domain.next.AppMode
 import java.util.Locale
 
 class TtsManager(
@@ -11,19 +15,40 @@ class TtsManager(
     private val settingsStore: SettingsStore,
 ) {
     private val app = context.applicationContext
+    private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile var defaultErrorListener: ((String) -> Unit)? = null
 
     private var engine: TextToSpeech? = null
     private var enginePackage: String? = null
     private var ready = false
-    private var failed: String? = null
+    private var failed: Int? = null
     private var pendingText: String? = null
     private var pendingRateMultiplier = 1.0f
     private var pendingError: ((String) -> Unit)? = null
+    private var activeUtteranceId: String? = null
+    private var activeUtteranceError: ((String) -> Unit)? = null
+    private var utteranceSeq = 0L
 
     private var appliedAccent: Accent? = null
     private var appliedRate: Float = -1f
     private var missingAccent = false
     private var lastFallback: String? = null
+
+    private fun isNextEn(): Boolean {
+        val s = settingsStore.snapshot()
+        return s.appMode == AppMode.NEXT && s.nextEnglishUi
+    }
+
+    private fun ttsText(zh: String, en: String): String = if (isNextEn()) en else zh
+
+    private fun notifyError(onError: ((String) -> Unit)?, message: String) {
+        mainHandler.post { (onError ?: defaultErrorListener)?.invoke(message) }
+    }
+
+    private fun initError(status: Int): String = ttsText(
+        "系统未提供语音引擎（初始化返回 $status），请在系统设置中安装或启用「文字转语音」",
+        "System TTS initialization failed (code $status). Install or enable text-to-speech in system settings.",
+    )
 
     @Synchronized
     fun speak(text: String, rateMultiplier: Float = 1.0f, onError: ((String) -> Unit)? = null) {
@@ -36,7 +61,7 @@ class TtsManager(
         if (clean.isEmpty()) return
         if (engine != null && enginePackage != desiredPackage()) resetEngine()
         failed?.let {
-            onError?.invoke(it)
+            notifyError(onError, initError(it))
             return
         }
         val current = engine
@@ -92,7 +117,7 @@ class TtsManager(
             append("\n初始化状态：")
             append(
                 when {
-                    failed != null -> failed
+                    failed != null -> failed?.let(::initError)
                     ready -> "就绪"
                     engine == null -> "未创建"
                     else -> "初始化中"
@@ -135,19 +160,73 @@ class TtsManager(
 
         if (enginePackage != null) {
             settingsStore.setOfflineTtsEnabled(false)
-            lastFallback = "离线语音初始化失败（$status），已切回系统语音"
+            lastFallback = ttsText(
+                "离线语音初始化失败（$status），已切回系统语音",
+                "Offline voice initialization failed (code $status). Switched back to system TTS.",
+            )
             resetEngine()
             val callback = pendingError
             pendingError = null
-            callback?.invoke(lastFallback.orEmpty())
+            notifyError(callback, lastFallback.orEmpty())
             createEngine()
             return
         }
 
-        fail("系统未提供语音引擎（初始化返回 $status），请在系统设置中安装或启用「文字转语音」")
+        fail(status)
     }
 
     private fun configure(current: TextToSpeech) {
+        current.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {}
+
+            override fun onDone(utteranceId: String?) {
+                synchronized(this@TtsManager) {
+                    if (utteranceId != null && utteranceId == activeUtteranceId) {
+                        activeUtteranceId = null
+                        activeUtteranceError = null
+                    }
+                }
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) {
+                val matched = synchronized(this@TtsManager) {
+                    if (utteranceId != null && utteranceId == activeUtteranceId) {
+                        val cb = activeUtteranceError
+                        activeUtteranceId = null
+                        activeUtteranceError = null
+                        true to cb
+                    } else {
+                        false to null
+                    }
+                }
+                if (matched.first) {
+                    notifyError(matched.second, ttsText(
+                        "语音生成失败，请检查系统文字转语音或离线语音包",
+                        "Speech synthesis failed. Check system TTS or offline voice pack.",
+                    ))
+                }
+            }
+
+            override fun onError(utteranceId: String?, errorCode: Int) {
+                val matched = synchronized(this@TtsManager) {
+                    if (utteranceId != null && utteranceId == activeUtteranceId) {
+                        val cb = activeUtteranceError
+                        activeUtteranceId = null
+                        activeUtteranceError = null
+                        true to cb
+                    } else {
+                        false to null
+                    }
+                }
+                if (matched.first) {
+                    notifyError(matched.second, ttsText(
+                        "语音生成失败（错误码 $errorCode），请检查系统文字转语音或离线语音包",
+                        "Speech synthesis failed (code $errorCode). Check system TTS or offline voice pack.",
+                    ))
+                }
+            }
+        })
         ready = true
         val text = pendingText
         val rateMultiplier = pendingRateMultiplier
@@ -178,26 +257,41 @@ class TtsManager(
     }
 
     private fun speakNow(current: TextToSpeech, text: String, rateMultiplier: Float, onError: ((String) -> Unit)?) {
+        val uid = "${UTTERANCE_ID}_${++utteranceSeq}"
         val code = runCatching {
             current.stop()
             applyVoice(current, rateMultiplier)
-            current.speak(text, TextToSpeech.QUEUE_FLUSH, null, UTTERANCE_ID)
+            activeUtteranceId = uid
+            activeUtteranceError = onError
+            current.speak(text, TextToSpeech.QUEUE_FLUSH, null, uid)
         }.getOrElse { TextToSpeech.ERROR }
         if (code == TextToSpeech.ERROR) {
-            onError?.invoke("播放失败：语音引擎没有发出声音，可在设置里换用离线语音包")
+            activeUtteranceId = null
+            activeUtteranceError = null
+            notifyError(onError, ttsText(
+                "播放失败：语音引擎没有发出声音，可在设置里换用离线语音包",
+                "Playback failed: TTS engine produced no audio. Try the offline voice pack in Settings.",
+            ))
+        } else if (missingAccent) {
+            notifyError(onError, ttsText(
+                "缺少英语语音数据，可在设置中下载离线语音包或系统语音",
+                "Missing English voice data. Install the offline voice pack or system TTS in Settings.",
+            ))
         }
     }
 
-    private fun fail(reason: String) {
-        failed = reason
+    private fun fail(status: Int) {
+        failed = status
         val callback = pendingError
         pendingText = null
         pendingRateMultiplier = 1.0f
         pendingError = null
-        callback?.invoke(reason)
+        notifyError(callback, initError(status))
     }
 
     private fun resetEngine() {
+        activeUtteranceId = null
+        activeUtteranceError = null
         runCatching { engine?.stop() }
         runCatching { engine?.shutdown() }
         engine = null

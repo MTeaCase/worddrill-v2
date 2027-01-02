@@ -149,14 +149,14 @@ fun NextSessionScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text("当前没有可练习的义项", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = p.textPrimary)
-                    Text("可以切换其他词书，或在设置中关闭「不再抽取已掌握单词」", fontSize = 13.sp, color = p.textSecondary)
+                    Text(nextText(en, "当前没有可练习的义项", "No senses available to drill"), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = p.textPrimary)
+                    Text(nextText(en, "可以切换其他词书，或在设置中调整 CEFR 范围或关闭「不再抽取已掌握义项」", "Try another book, widen CEFR range, or disable Skip Mastered Senses in Settings."), fontSize = 13.sp, color = p.textSecondary)
                     Button(
                         onClick = onBack,
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = p.brand),
                     ) {
-                        Text("返回", color = Color.White)
+                        Text(nextText(en, "返回", "Back"), color = Color.White)
                     }
                 }
             }
@@ -333,7 +333,7 @@ fun NextSessionScreen(
                     Box(modifier = Modifier.size(38.dp), contentAlignment = Alignment.Center) {
                         Icon(
                             painter = painterResource(R.drawable.ic_arrow_back),
-                            contentDescription = "返回",
+                            contentDescription = nextText(en, "返回", "Back"),
                             tint = p.textPrimary,
                             modifier = Modifier.size(18.dp),
                         )
@@ -1039,9 +1039,10 @@ private fun NextMeaningChoiceBody(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val en = LocalNextEnglishUi.current
                         PillBadge(card.sense.partOfSpeech, p.brandContainer, p.brand)
                         if (card.sense.isRare) {
-                            PillBadge("僻义", p.warmBg, p.warn)
+                            PillBadge(nextText(en, "僻义", "Rare"), p.warmBg, p.warn)
                         }
                     }
                     IconButton(onClick = { onSpeak(question.prompt) }) {
@@ -1214,19 +1215,20 @@ private fun NextListeningChoiceBody(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    val en = LocalNextEnglishUi.current
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         PillBadge(
-                            text = if (isListenWord) "听义选词" else "听音选义",
+                            text = if (isListenWord) nextText(en, "听义选词", "Listen → Word") else nextText(en, "听音选义", "Listen → Meaning"),
                             containerColor = if (isListenWord) p.warmBg else p.mintContainer,
                             contentColor = if (isListenWord) p.warn else p.mint,
                         )
                         PillBadge(card.sense.partOfSpeech, p.brandContainer, p.brand)
                         if (card.sense.isRare) {
-                            PillBadge("僻义", p.warmBg, p.warn)
+                            PillBadge(nextText(en, "僻义", "Rare"), p.warmBg, p.warn)
                         }
                     }
                     PillBadge(
-                        text = if (accent == Accent.UK) "英式" else "美式",
+                        text = if (accent == Accent.UK) nextText(en, "英式", "UK") else nextText(en, "美式", "US"),
                         containerColor = p.surfaceVariant,
                         contentColor = p.textSecondary,
                     )
@@ -1238,6 +1240,7 @@ private fun NextListeningChoiceBody(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    val en = LocalNextEnglishUi.current
                     Surface(
                         shape = RoundedCornerShape(999.dp),
                         color = p.brand,
@@ -1250,11 +1253,11 @@ private fun NextListeningChoiceBody(
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_volume_up),
-                                contentDescription = "重播",
+                                contentDescription = nextText(en, "重播", "Replay"),
                                 tint = Color.White,
                                 modifier = Modifier.size(16.dp),
                             )
-                            Text(nextText(LocalNextEnglishUi.current, "重播", "Replay"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            Text(nextText(en, "重播", "Replay"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
                         }
                     }
                     Surface(
@@ -1269,11 +1272,11 @@ private fun NextListeningChoiceBody(
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_speed),
-                                contentDescription = "慢速播报",
+                                contentDescription = nextText(en, "慢速播报", "Slow playback"),
                                 tint = p.brand,
                                 modifier = Modifier.size(15.dp),
                             )
-                            Text(nextText(LocalNextEnglishUi.current, "慢速 0.7×", "Slow 0.7×"), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = p.brand)
+                            Text(nextText(en, "慢速 0.7×", "Slow 0.7×"), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = p.brand)
                         }
                     }
                     if (isListenWord && !answered) {
@@ -1284,7 +1287,7 @@ private fun NextListeningChoiceBody(
                             onClick = { showScript = !showScript },
                         ) {
                             Text(
-                                text = if (showScript) "隐藏文本" else "显示文本",
+                                text = if (showScript) nextText(en, "隐藏文本", "Hide Text") else nextText(en, "显示文本", "Show Text"),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = p.textSecondary,
@@ -1295,6 +1298,7 @@ private fun NextListeningChoiceBody(
                 }
 
                 if (!answered) {
+                    val en = LocalNextEnglishUi.current
                     if (isListenWord && showScript) {
                         Text(
                             text = question.prompt,
@@ -1305,7 +1309,11 @@ private fun NextListeningChoiceBody(
                         )
                     } else {
                         Text(
-                            text = if (isListenWord) "听英文释义朗读，选出对应的英文单词" else "听英文单词发音，选出正确的英文释义",
+                            text = if (isListenWord) {
+                                nextText(en, "听英文释义朗读，选出对应的英文单词", "Listen to the English definition and pick the matching word")
+                            } else {
+                                nextText(en, "听英文单词发音，选出正确的英文释义", "Listen to the word and pick the matching English definition")
+                            },
                             fontSize = 13.5.sp,
                             color = p.textHint,
                         )

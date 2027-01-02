@@ -28,12 +28,14 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class NextLibraryFilter(val label: String) {
-    ALL("全部"),
-    FAVORITES("收藏"),
-    MISTAKES("错题"),
-    MASTERED("已掌握"),
-    RARE("僻义"),
+enum class NextLibraryFilter(val label: String, val labelEn: String) {
+    ALL("全部", "All"),
+    FAVORITES("收藏", "Favorites"),
+    MISTAKES("错题", "Mistakes"),
+    MASTERED("已掌握", "Mastered"),
+    RARE("僻义", "Rare");
+
+    fun labelFor(en: Boolean): String = if (en) labelEn else label
 }
 
 @Immutable
@@ -160,10 +162,13 @@ class NextViewModel(
                         val mistakes = planner.mistakes(learning.progress)
                         val nextDue = planner.nextDueDay(learning.progress)
 
-                        val cefrCounts = NextCefrLevel.entries.associateWith { 0 }.toMutableMap()
-                        for (word in catalog.words) {
-                            val level = NextCefrLevel.fromCode(word.cefrLevel) ?: continue
-                            cefrCounts[level] = cefrCounts.getValue(level) + 1
+                        val cefrCounts = nextRepo.loadGlobalCefrCounts().ifEmpty {
+                            val counts = NextCefrLevel.entries.associateWith { 0 }.toMutableMap()
+                            for (word in catalog.words) {
+                                val level = NextCefrLevel.fromCode(word.cefrLevel) ?: continue
+                                counts[level] = counts.getValue(level) + 1
+                            }
+                            counts
                         }
 
                         val levelBuckets = IntArray(NextScheduler.intervals.size)
@@ -220,7 +225,11 @@ class NextViewModel(
                             catalog = null,
                             cefrWordCounts = emptyMap(),
                             errorMessage = err.message?.takeIf { m -> m.isNotBlank() }
-                                ?: "Next 词库加载失败，请检查资源完整性",
+                                ?: if (snap.nextEnglishUi) {
+                                    "Failed to load Next dictionary. Please check app assets."
+                                } else {
+                                    "Next 词库加载失败，请检查资源完整性"
+                                },
                             snapshot = learning,
                             filteredWords = emptyList(),
                             dueSenses = emptyList(),

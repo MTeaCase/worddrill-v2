@@ -63,6 +63,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.worddrill.app.R
+import com.worddrill.app.ui.next.LocalNextEnglishUi
+import com.worddrill.app.ui.next.nextText
 import com.worddrill.app.data.sync.BindProbeResult
 import com.worddrill.app.data.sync.CloudSyncManager
 import com.worddrill.app.data.sync.CloudSyncMeta
@@ -85,17 +87,18 @@ fun CloudSyncStatusCard(
     modifier: Modifier = Modifier,
 ) {
     val p = WordDrillThemeTokens.palette
+    val en = LocalNextEnglishUi.current
     val isBound = state.syncCode != null
     val isSyncing = state.status == CloudSyncStatus.SYNCING
 
     val (badgeText, badgeBg, badgeFg, iconRes) = when {
-        !state.isConfigured -> Quad("待配置", p.surfaceVariant, p.textSecondary, R.drawable.ic_cloud_off)
-        !isBound -> Quad("未开启", p.brandSoft, p.brand, R.drawable.ic_cloud_upload)
-        isSyncing -> Quad("同步中", p.brandContainer, p.brand, R.drawable.ic_refresh)
-        state.status == CloudSyncStatus.ERROR -> Quad("同步异常", p.wrongBg, p.wrong, R.drawable.ic_error_outline)
-        state.dirty -> Quad("待上传", p.warmBg, p.accent, R.drawable.ic_cloud_upload)
-        state.status == CloudSyncStatus.CONFLICT_RESOLVED -> Quad("已合并", p.mintContainer, p.mint, R.drawable.ic_check_circle)
-        else -> Quad("已同步", p.mintContainer, p.mint, R.drawable.ic_check_circle)
+        !state.isConfigured -> Quad(nextText(en, "待配置", "Unconfigured"), p.surfaceVariant, p.textSecondary, R.drawable.ic_cloud_off)
+        !isBound -> Quad(nextText(en, "未开启", "Off"), p.brandSoft, p.brand, R.drawable.ic_cloud_upload)
+        isSyncing -> Quad(nextText(en, "同步中", "Syncing"), p.brandContainer, p.brand, R.drawable.ic_refresh)
+        state.status == CloudSyncStatus.ERROR -> Quad(nextText(en, "同步异常", "Error"), p.wrongBg, p.wrong, R.drawable.ic_error_outline)
+        state.dirty -> Quad(nextText(en, "待上传", "Pending"), p.warmBg, p.accent, R.drawable.ic_cloud_upload)
+        state.status == CloudSyncStatus.CONFLICT_RESOLVED -> Quad(nextText(en, "已合并", "Merged"), p.mintContainer, p.mint, R.drawable.ic_check_circle)
+        else -> Quad(nextText(en, "已同步", "Synced"), p.mintContainer, p.mint, R.drawable.ic_check_circle)
     }
 
     val animBadgeBg by animateColorAsState(badgeBg, tween(220), label = "syncBadgeBg")
@@ -103,17 +106,17 @@ fun CloudSyncStatusCard(
     val syncRotation = rememberSyncSpinAngle(spinning = isSyncing)
 
     val subtitle = when {
-        !state.isConfigured -> "云同步服务暂未启用 · 点击查看详情"
-        !isBound -> "无账号同步码 · 跨设备同步词库、复习与学习偏好"
-        isSyncing -> "正在与 EdgeOne 云端核对进度…"
+        !state.isConfigured -> nextText(en, "云同步服务暂未启用 · 点击查看详情", "Cloud sync not enabled · tap for details")
+        !isBound -> nextText(en, "无账号同步码 · 跨设备同步词库、复习与学习偏好", "Accountless sync code · sync across devices")
+        isSyncing -> nextText(en, "正在与 EdgeOne 云端核对进度…", "Checking cloud progress…")
         state.status == CloudSyncStatus.ERROR && !state.lastError.isNullOrBlank() -> state.lastError
         state.lastSyncedAt > 0L -> buildString {
             if (state.lastRevision > 0) append("v${state.lastRevision} · ")
-            append("上次同步 ")
-            append(formatSyncTime(state.lastSyncedAt))
-            if (state.dirty) append(" · 有待上传改动")
+            append(nextText(en, "上次同步 ", "Synced "))
+            append(formatSyncTime(state.lastSyncedAt, en))
+            if (state.dirty) append(nextText(en, " · 有待上传改动", " · pending upload"))
         }
-        else -> "已绑定 ${state.maskedCode.orEmpty()} · 点击管理云同步"
+        else -> nextText(en, "已绑定 ${state.maskedCode.orEmpty()} · 点击管理云同步", "Bound ${state.maskedCode.orEmpty()} · tap to manage")
     }
 
     GlassCard(
@@ -155,7 +158,7 @@ fun CloudSyncStatusCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = "云同步",
+                        text = nextText(en, "云同步", "Cloud Sync"),
                         fontSize = 15.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = p.textPrimary,
@@ -1025,16 +1028,20 @@ private fun rememberSyncSpinAngle(spinning: Boolean): Float {
 
 private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
-private fun formatSyncTime(epochMs: Long): String {
-    if (epochMs <= 0L) return "尚未同步"
+private fun formatSyncTime(epochMs: Long, en: Boolean = false): String {
+    if (epochMs <= 0L) return if (en) "Never synced" else "尚未同步"
     val now = System.currentTimeMillis()
     val diff = (now - epochMs).coerceAtLeast(0L)
-    if (diff < 60_000L) return "刚刚"
-    if (diff < 3_600_000L) return "${diff / 60_000L} 分钟前"
+    if (diff < 60_000L) return if (en) "Just now" else "刚刚"
+    if (diff < 3_600_000L) return if (en) "${diff / 60_000L}m ago" else "${diff / 60_000L} 分钟前"
     val calNow = Calendar.getInstance()
     val calThen = Calendar.getInstance().apply { timeInMillis = epochMs }
     val sameDay = calNow.get(Calendar.YEAR) == calThen.get(Calendar.YEAR) &&
         calNow.get(Calendar.DAY_OF_YEAR) == calThen.get(Calendar.DAY_OF_YEAR)
-    val pattern = if (sameDay) "今天 HH:mm" else "MM-dd HH:mm"
-    return SimpleDateFormat(pattern, Locale.CHINA).format(Date(epochMs))
+    val pattern = if (sameDay) {
+        if (en) "'Today' HH:mm" else "今天 HH:mm"
+    } else {
+        "MM-dd HH:mm"
+    }
+    return SimpleDateFormat(pattern, if (en) Locale.US else Locale.CHINA).format(Date(epochMs))
 }

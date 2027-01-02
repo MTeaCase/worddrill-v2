@@ -56,6 +56,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -367,11 +368,17 @@ private fun WordDrillShell(
         }
     }
 
+    DisposableEffect(container.ttsManager) {
+        container.ttsManager.defaultErrorListener = { msg -> vm.showNotice(msg) }
+        onDispose { container.ttsManager.defaultErrorListener = null }
+    }
+
     fun switchAppMode(target: AppMode) {
         if (settings.appMode == target) return
         container.settingsStore.setAppMode(target)
+        val en = target == AppMode.NEXT && settings.nextEnglishUi
         if (target == AppMode.NEXT) {
-            vm.showNotice("已切换至 Next 模式")
+            vm.showNotice(if (en) "Switched to Next Mode" else "已切换至 Next 模式")
         } else {
             vm.refreshAll()
             vm.showNotice("已切换至标准模式")
@@ -380,15 +387,17 @@ private fun WordDrillShell(
 
     fun launchNextPractice(mode: NextPracticeMode, onlySenseId: String? = null) {
         rootScope.launch {
-            val cards = nextVm.startSession(mode = mode, onlySenseId = onlySenseId, limit = 10) ?: return@launch
+            val en = settings.nextEnglishUi
+            val limit = settings.nextSessionSize
+            val cards = nextVm.startSession(mode = mode, onlySenseId = onlySenseId, limit = limit) ?: return@launch
             if (cards.isEmpty()) {
                 vm.showNotice(
                     when {
-                        mode == NextPracticeMode.DUE -> "当前没有到期的义项"
-                        mode == NextPracticeMode.MISTAKES -> "当前没有可重练的错题"
-                        mode == NextPracticeMode.SPECIAL_MEANING && nextState.meaningCefrLevels.isNotEmpty() ->
-                            "所选 CEFR 等级下暂无可练习的义项"
-                        else -> "当前没有可练习的义项"
+                        mode == NextPracticeMode.DUE -> if (en) "No senses due right now" else "当前没有到期的义项"
+                        mode == NextPracticeMode.MISTAKES -> if (en) "No mistakes to retry" else "当前没有可重练的错题"
+                        nextState.meaningCefrLevels.isNotEmpty() ->
+                            if (en) "No available senses match current filters (check CEFR range or Skip Mastered)" else "当前筛选条件下暂无可练习的义项（可调整 CEFR 范围或已掌握过滤）"
+                        else -> if (en) "No senses available to drill" else "当前没有可练习的义项"
                     },
                 )
                 return@launch
@@ -423,7 +432,10 @@ private fun WordDrillShell(
             onConsumeWidgetAction()
             if (nextState.errorMessage != null || nextState.catalog == null) {
                 navigateTab(MainTab.PRACTICE)
-                vm.showNotice(nextState.errorMessage ?: "Next 词库尚未就绪")
+                vm.showNotice(
+                    nextState.errorMessage
+                        ?: if (settings.nextEnglishUi) "Next dictionary is not ready yet" else "Next 词库尚未就绪",
+                )
                 return@LaunchedEffect
             }
             when (action) {
@@ -588,6 +600,8 @@ private fun WordDrillShell(
                                 if (settings.appMode == AppMode.NEXT) {
                                     NextPracticeScreen(
                                         state = nextState,
+                                        sessionSize = settings.nextSessionSize,
+                                        onSelectSessionSize = { container.settingsStore.setNextSessionSize(it) },
                                         onSelectBook = nextVm::selectBook,
                                         onSwitchToStandard = { switchAppMode(AppMode.STANDARD) },
                                         onRetryLoad = nextVm::refresh,
@@ -632,6 +646,7 @@ private fun WordDrillShell(
                                 if (settings.appMode == AppMode.NEXT) {
                                     NextReviewScreen(
                                         state = nextState,
+                                        keepMistakesPermanently = settings.keepMistakesPermanently,
                                         onSwitchToStandard = { switchAppMode(AppMode.STANDARD) },
                                         onRetryLoad = nextVm::refresh,
                                         onStartDue = { launchNextPractice(NextPracticeMode.DUE) },
@@ -738,13 +753,15 @@ private fun WordDrillShell(
                                                 val nextRound = nextVm.startSession(
                                                     mode = session.mode,
                                                     onlySenseId = session.onlySenseId,
-                                                    limit = 10,
+                                                    limit = settings.nextSessionSize,
                                                 ) ?: return@launch
                                                 nextVm.refresh()
                                                 if (nextRound.isEmpty()) {
                                                     nextVm.clearActiveSession()
                                                     navController.popBackStack()
-                                                    vm.showNotice("本轮可练义项已全部完成")
+                                                    vm.showNotice(
+                                                        if (settings.nextEnglishUi) "All available senses in this round are done" else "本轮可练义项已全部完成",
+                                                    )
                                                 }
                                             }
                                         },
@@ -959,10 +976,15 @@ private fun WordDrillShell(
     }
 
     if (showInstallPermDialog) {
+        val en = isNextEnglishUi
         AppConfirmSheet(
-            title = "需要「安装未知应用」权限",
-            message = "Android 8.0 及以上需允许本应用安装应用，才能完成自动更新。授权后返回会自动继续安装。",
-            confirmLabel = "去设置",
+            title = if (en) "Install Unknown Apps Permission" else "需要「安装未知应用」权限",
+            message = if (en) {
+                "Android 8.0+ requires permission to install app updates. Return here after granting to continue."
+            } else {
+                "Android 8.0 及以上需允许本应用安装应用，才能完成自动更新。授权后返回会自动继续安装。"
+            },
+            confirmLabel = if (en) "Open Settings" else "去设置",
             onDismiss = {
                 ApkInstaller.cancelPending()
                 showInstallPermDialog = false
@@ -970,7 +992,9 @@ private fun WordDrillShell(
             onConfirm = {
                 showInstallPermDialog = false
                 if (!ApkInstaller.openUnknownSourcesSettings(activity)) {
-                    vm.showNotice("无法打开系统设置，请手动开启「安装未知应用」")
+                    vm.showNotice(
+                        if (en) "Cannot open system settings. Please enable Install Unknown Apps manually." else "无法打开系统设置，请手动开启「安装未知应用」",
+                    )
                 }
             },
         )

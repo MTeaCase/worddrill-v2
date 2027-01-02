@@ -86,13 +86,6 @@ fun NextOnboardingSheet(
     var skipMastered by remember { mutableStateOf(initialSkipMastered) }
     var cefrLevels by remember { mutableStateOf(initialCefrLevels) }
     var englishUi by remember { mutableStateOf(initialEnglishUi) }
-    val hasCounts = cefrWordCounts.isNotEmpty()
-    val selectedWordCount = remember(cefrLevels, cefrWordCounts, hasCounts) {
-        if (!hasCounts) 1
-        else if (cefrLevels.isEmpty()) cefrWordCounts.values.sum()
-        else cefrLevels.sumOf { cefrWordCounts[it] ?: 0 }
-    }
-    val cefrSelectionValid = cefrLevels.isEmpty() || selectedWordCount > 0
 
     CompositionLocalProvider(LocalNextEnglishUi provides englishUi) {
         val en = englishUi
@@ -400,11 +393,9 @@ fun NextOnboardingSheet(
                                     )
                                     NextCefrLevel.entries.take(3).forEach { lv ->
                                         val active = lv in cefrLevels
-                                        val enabled = !hasCounts || (cefrWordCounts[lv] ?: 0) > 0 || active
                                         WizardCefrPill(
                                             label = lv.code,
                                             selected = active,
-                                            enabled = enabled,
                                             onClick = { cefrLevels = if (active) cefrLevels - lv else cefrLevels + lv },
                                             modifier = Modifier.weight(1f),
                                         )
@@ -416,26 +407,13 @@ fun NextOnboardingSheet(
                                 ) {
                                     NextCefrLevel.entries.drop(3).forEach { lv ->
                                         val active = lv in cefrLevels
-                                        val enabled = !hasCounts || (cefrWordCounts[lv] ?: 0) > 0 || active
                                         WizardCefrPill(
                                             label = lv.code,
                                             selected = active,
-                                            enabled = enabled,
                                             onClick = { cefrLevels = if (active) cefrLevels - lv else cefrLevels + lv },
                                             modifier = Modifier.weight(1f),
                                         )
                                     }
-                                }
-                                if (!cefrSelectionValid) {
-                                    Text(
-                                        text = nextText(
-                                            en,
-                                            "当前词书在所选 CEFR 等级下暂无词条，请勾选其他等级或选择「全部」",
-                                            "No words match the selected CEFR level(s) in this book. Pick another level or choose All.",
-                                        ),
-                                        fontSize = 11.5.sp,
-                                        color = p.wrong,
-                                    )
                                 }
                             }
                         }
@@ -501,7 +479,6 @@ fun NextOnboardingSheet(
                         }
                         Button(
                             onClick = { onComplete(flashMastery, skipMastered, cefrLevels, englishUi) },
-                            enabled = cefrSelectionValid,
                             modifier = Modifier
                                 .weight(1.55f)
                                 .height(46.dp),

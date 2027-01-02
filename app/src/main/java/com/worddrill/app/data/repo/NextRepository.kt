@@ -10,6 +10,7 @@ import com.worddrill.app.di.AppDispatchers
 import com.worddrill.app.domain.next.NextAttempt
 import com.worddrill.app.domain.next.NextBookId
 import com.worddrill.app.domain.next.NextCatalog
+import com.worddrill.app.domain.next.NextCefrLevel
 import com.worddrill.app.domain.next.NextDayCount
 import com.worddrill.app.domain.next.NextDays
 import com.worddrill.app.domain.next.NextExample
@@ -37,6 +38,7 @@ class NextRepository(
 ) {
     private val catalogs = ConcurrentHashMap<NextBookId, NextCatalog>()
     private val lexiconLock = Any()
+    @Volatile private var globalCefrCounts: Map<NextCefrLevel, Int>? = null
 
     fun cachedCatalog(bookId: NextBookId): NextCatalog? = catalogs[bookId]
 
@@ -51,6 +53,38 @@ class NextRepository(
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    suspend fun loadGlobalCefrCounts(): Map<NextCefrLevel, Int> {
+        globalCefrCounts?.let { return it }
+        return withContext(dispatchers.io) {
+            try {
+                synchronized(lexiconLock) {
+                    globalCefrCounts ?: readGlobalCefrCounts().also { globalCefrCounts = it }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                emptyMap()
+            }
+        }
+    }
+
+    private fun readGlobalCefrCounts(): Map<NextCefrLevel, Int> {
+        val counts = NextCefrLevel.entries.associateWith { 0 }.toMutableMap()
+        SQLiteDatabase.openDatabase(
+            ensureLexiconDbFile().path,
+            null,
+            SQLiteDatabase.OPEN_READONLY or SQLiteDatabase.NO_LOCALIZED_COLLATORS,
+        ).use { db ->
+            db.rawQuery("SELECT cefr_level, COUNT(*) FROM lexicon_words GROUP BY cefr_level", null).use { c ->
+                while (c.moveToNext()) {
+                    val level = NextCefrLevel.fromCode(c.getString(0)) ?: continue
+                    counts[level] = counts.getValue(level) + c.getInt(1)
+                }
+            }
+        }
+        return counts
     }
 
     private fun ensureLexiconDbFile(): File = synchronized(lexiconLock) {

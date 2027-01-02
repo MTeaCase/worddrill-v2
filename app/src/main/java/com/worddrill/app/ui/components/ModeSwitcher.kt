@@ -70,6 +70,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.worddrill.app.domain.next.AppMode
+import com.worddrill.app.ui.next.LocalNextEnglishUi
+import com.worddrill.app.ui.next.nextText
 import com.worddrill.app.ui.theme.WordDrillDimens
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
 
@@ -238,8 +240,9 @@ fun AppModeDropdownTrigger(
                             .background(p.brand),
                     )
                 }
+                val en = LocalNextEnglishUi.current
                 Text(
-                    text = if (isNext) "Next 模式" else "标准模式",
+                    text = if (isNext) nextText(en, "Next 模式", "Next Mode") else nextText(en, "标准模式", "Standard"),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = if (isNext) Color(0xFFE0F2FE) else p.textPrimary,
@@ -308,14 +311,15 @@ fun AppModeDropdownTrigger(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                val en = LocalNextEnglishUi.current
                                 Text(
-                                    text = "切换模式",
+                                    text = nextText(en, "切换模式", "Switch Mode"),
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = p.textPrimary,
                                 )
                                 Text(
-                                    text = "数据独立 · 云同步互通",
+                                    text = nextText(en, "数据独立 · 云同步互通", "Isolated · Cloud Synced"),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = p.textHint,
@@ -328,9 +332,10 @@ fun AppModeDropdownTrigger(
                                     .height(IntrinsicSize.Min),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
+                                val en = LocalNextEnglishUi.current
                                 ModeVisualPortraitCard(
-                                    title = "标准模式",
-                                    subtitle = "中文释义 · 经典全题型",
+                                    title = nextText(en, "标准模式", "Standard"),
+                                    subtitle = nextText(en, "中文释义 · 经典全题型", "CN defs · Classic drills"),
                                     selected = !isNext,
                                     accentColor = p.brand,
                                     selectedBg = p.brandContainer.copy(alpha = 0.36f),
@@ -347,8 +352,8 @@ fun AppModeDropdownTrigger(
                                     },
                                 )
                                 ModeVisualPortraitCard(
-                                    title = "Next 模式",
-                                    subtitle = "英英释义 · 0–7 级义项",
+                                    title = nextText(en, "Next 模式", "Next Mode"),
+                                    subtitle = nextText(en, "英英释义 · 0–7 级义项", "EN defs · L0–L7 senses"),
                                     selected = isNext,
                                     accentColor = NextAccentCyan,
                                     selectedBg = NextHeroMid.copy(alpha = 0.14f),

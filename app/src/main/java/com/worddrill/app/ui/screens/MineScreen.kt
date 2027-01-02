@@ -123,6 +123,7 @@ fun MineScreen(
     onShowUpdate: (Updater.UpdateInfo) -> Unit,
 ) {
     val p = WordDrillThemeTokens.palette
+    val en = LocalNextEnglishUi.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -242,7 +243,7 @@ fun MineScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
-                        text = "我的",
+                        text = nextText(en, "我的", "Mine"),
                         fontSize = 26.sp,
                         fontWeight = FontWeight.Bold,
                         color = p.textPrimary,
@@ -264,7 +265,7 @@ fun MineScreen(
         item {
             if (settings.appMode == AppMode.NEXT) {
                 NextHeroGradientCard {
-                    Text("Next 今日已练", fontSize = 13.sp, color = androidx.compose.ui.graphics.Color(0xFFBAE6FD))
+                    Text(nextText(en, "Next 今日已练", "Next Drilled Today"), fontSize = 13.sp, color = androidx.compose.ui.graphics.Color(0xFFBAE6FD))
                     Spacer(Modifier.height(4.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -272,13 +273,17 @@ fun MineScreen(
                         verticalAlignment = Alignment.Bottom,
                     ) {
                         Text(
-                            text = "${nextState.todayCount} 项",
+                            text = nextText(en, "${nextState.todayCount} 项", "${nextState.todayCount}"),
                             fontSize = 28.sp,
                             fontWeight = FontWeight.Bold,
                             color = androidx.compose.ui.graphics.Color(0xFFF1F5F9),
                         )
                         Text(
-                            text = "待复习 ${nextState.dueSenses.size} 项 · 已掌握 ${nextState.masteredSenseCount} 项",
+                            text = nextText(
+                                en,
+                                "待复习 ${nextState.dueSenses.size} 项 · 已掌握 ${nextState.masteredSenseCount} 项",
+                                "${nextState.dueSenses.size} due · ${nextState.masteredSenseCount} mastered",
+                            ),
                             fontSize = 12.sp,
                             color = androidx.compose.ui.graphics.Color(0xFFBAE6FD),
                         )
@@ -415,7 +420,7 @@ fun MineScreen(
                     scope.launch {
                         when (val outcome = container.cloudSyncManager.syncNow()) {
                             is SyncOutcome.Success -> onNotice(outcome.message)
-                            is SyncOutcome.UpToDate -> onNotice("已是最新进度")
+                            is SyncOutcome.UpToDate -> onNotice(nextText(en, "已是最新进度", "Already up to date"))
                             is SyncOutcome.Skipped -> onNotice(outcome.reason)
                             is SyncOutcome.Error -> onNotice(outcome.message)
                         }
@@ -536,14 +541,14 @@ fun MineScreen(
 
         item {
             Column {
-                SectionHeader(title = "语音与提醒")
+                SectionHeader(title = nextText(en, "语音与提醒", "Audio & Reminders"))
                 GlassCard {
                     SettingRowItem(
                         iconRes = R.drawable.ic_volume_up,
                         iconTint = p.brand,
                         iconBg = p.brandContainer,
-                        title = "单词朗读",
-                        subtitle = "关闭后不出听力题",
+                        title = nextText(en, "单词朗读", "Word Pronunciation"),
+                        subtitle = nextText(en, "关闭后不出听力题", "Disable auto-speech & listening prompts"),
                         trailingContent = {
                             Switch(
                                 checked = settings.ttsEnabled,
@@ -556,8 +561,12 @@ fun MineScreen(
                         iconRes = R.drawable.ic_record_voice_over,
                         iconTint = p.cyan,
                         iconBg = p.cyanContainer,
-                        title = "口音偏好",
-                        trailingText = settings.accent.label,
+                        title = nextText(en, "口音偏好", "Accent"),
+                        trailingText = if (en) {
+                            if (settings.accent == Accent.UK) "UK" else "US"
+                        } else {
+                            settings.accent.label
+                        },
                         showChevron = true,
                         onClick = {
                             val next = if (settings.accent == Accent.US) Accent.UK else Accent.US
@@ -570,7 +579,7 @@ fun MineScreen(
                         iconRes = R.drawable.ic_speed,
                         iconTint = p.violet,
                         iconBg = p.violetContainer,
-                        title = "语速",
+                        title = nextText(en, "语速", "Speech Rate"),
                         trailingText = "${settings.speechRate}×",
                         showChevron = true,
                         onClick = { showRateDialog = true },
@@ -581,8 +590,8 @@ fun MineScreen(
                             iconRes = R.drawable.ic_graphic_eq,
                             iconTint = p.brand,
                             iconBg = p.brandContainer,
-                            title = "使用离线语音",
-                            subtitle = "使用独立离线语音引擎朗读，断网可用",
+                            title = nextText(en, "使用离线语音", "Offline Voice Engine"),
+                            subtitle = nextText(en, "使用独立离线语音引擎朗读，断网可用", "Use bundled offline TTS without internet"),
                             trailingContent = {
                                 Switch(
                                     checked = settings.offlineTtsEnabled,
@@ -602,7 +611,7 @@ fun MineScreen(
                             iconRes = R.drawable.ic_cloud_download,
                             iconTint = p.cyan,
                             iconBg = p.cyanContainer,
-                            title = "离线语音包",
+                            title = nextText(en, "离线语音包", "Offline Voice Pack"),
                             trailingText = ttsPackLabel,
                             showChevron = true,
                             onClick = { showTtsPackSheet = true },
@@ -613,7 +622,7 @@ fun MineScreen(
                         iconRes = R.drawable.ic_help_outline,
                         iconTint = p.textSecondary,
                         iconBg = p.surfaceVariant,
-                        title = "测试与诊断发音",
+                        title = nextText(en, "测试与诊断发音", "Test & Diagnose Audio"),
                         onClick = {
                             container.ttsManager.speakIgnoringToggle("abandon") { onNotice(it) }
                             showTtsDiagnose = true
@@ -624,8 +633,12 @@ fun MineScreen(
                         iconRes = R.drawable.ic_notifications,
                         iconTint = p.accent,
                         iconBg = p.warmBg,
-                        title = "每日复习提醒",
-                        subtitle = if (settings.reminderEnabled) "每天 ${settings.reminderHour}:00 检查提醒（点击修改时间）" else "固定时间提醒到期复习",
+                        title = nextText(en, "每日复习提醒", "Daily Review Reminder"),
+                        subtitle = if (settings.reminderEnabled) {
+                            nextText(en, "每天 ${settings.reminderHour}:00 检查提醒（点击修改时间）", "Daily at ${settings.reminderHour}:00 (tap to change)")
+                        } else {
+                            nextText(en, "固定时间提醒到期复习", "Get reminded when reviews are due")
+                        },
                         onClick = { if (settings.reminderEnabled) showReminderHourDialog = true },
                         trailingContent = {
                             Switch(
@@ -647,14 +660,14 @@ fun MineScreen(
 
         item {
             Column {
-                SectionHeader(title = "数据与备份")
+                SectionHeader(title = nextText(en, "数据与备份", "Data & Backup"))
                 GlassCard {
                     SettingRowItem(
                         iconRes = R.drawable.ic_save,
                         iconTint = p.mint,
                         iconBg = p.mintContainer,
-                        title = "导出 JSON 备份",
-                        subtitle = "自建词库、错题、星标、打卡与复习排期",
+                        title = nextText(en, "导出 JSON 备份", "Export JSON Backup"),
+                        subtitle = nextText(en, "自建词库、错题、星标、打卡与复习排期", "Books, mistakes, favorites, streaks & schedules"),
                         showChevron = true,
                         onClick = {
                             scope.launch {
@@ -669,8 +682,8 @@ fun MineScreen(
                         iconRes = R.drawable.ic_restore,
                         iconTint = p.brand,
                         iconBg = p.brandContainer,
-                        title = "导入 JSON 备份",
-                        subtitle = "与现有数据合并，不覆盖已有词条",
+                        title = nextText(en, "导入 JSON 备份", "Import JSON Backup"),
+                        subtitle = nextText(en, "与现有数据合并，不覆盖已有词条", "Merge with local progress without overwriting"),
                         showChevron = true,
                         onClick = { importBackupLauncher.launch(arrayOf("application/json", "*/*")) },
                     )
@@ -679,8 +692,8 @@ fun MineScreen(
                         iconRes = R.drawable.ic_backup,
                         iconTint = p.mint,
                         iconBg = p.mintContainer,
-                        title = "自动备份与快照",
-                        subtitle = "当前本地保留 $backupCount 份快照",
+                        title = nextText(en, "自动备份与快照", "Auto Backup & Snapshots"),
+                        subtitle = nextText(en, "当前本地保留 $backupCount 份快照", "$backupCount local snapshot${if (backupCount == 1) "" else "s"} saved"),
                         showChevron = true,
                         onClick = { showBackupManage = true },
                     )
@@ -701,15 +714,15 @@ fun MineScreen(
 
         item {
             Column {
-                SectionHeader(title = "更多")
+                SectionHeader(title = nextText(en, "更多", "More"))
                 GlassCard {
                     SettingRowItem(
                         iconRes = R.drawable.ic_palette,
                         iconTint = p.brand,
                         iconBg = p.brandContainer,
-                        title = "配色方案",
-                        subtitle = settings.colorPalette.subtitle,
-                        trailingText = settings.colorPalette.label,
+                        title = nextText(en, "配色方案", "Color Palette"),
+                        subtitle = if (en) settings.colorPalette.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() } else settings.colorPalette.subtitle,
+                        trailingText = if (en) settings.colorPalette.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() } else settings.colorPalette.label,
                         trailingBadgeBg = p.brandSoft,
                         trailingBadgeColor = p.brand,
                         showChevron = true,
@@ -720,8 +733,16 @@ fun MineScreen(
                         iconRes = R.drawable.ic_palette,
                         iconTint = p.violet,
                         iconBg = p.violetContainer,
-                        title = "深浅外观",
-                        trailingText = settings.themeMode.label,
+                        title = nextText(en, "深浅外观", "Appearance"),
+                        trailingText = if (en) {
+                            when (settings.themeMode) {
+                                ThemeMode.SYSTEM -> "System"
+                                ThemeMode.LIGHT -> "Light"
+                                ThemeMode.DARK -> "Dark"
+                            }
+                        } else {
+                            settings.themeMode.label
+                        },
                         showChevron = true,
                         onClick = { showThemeDialog = true },
                     )
@@ -730,14 +751,14 @@ fun MineScreen(
                         iconRes = R.drawable.ic_sparkle,
                         iconTint = p.accent,
                         iconBg = p.warmBg,
-                        title = "添加桌面小组件",
-                        subtitle = "2×2 透明磨砂 · 今日进度与闪卡",
+                        title = nextText(en, "添加桌面小组件", "Add Home Widget"),
+                        subtitle = nextText(en, "2×2 透明磨砂 · 今日进度与闪卡", "2×2 frosted glass · today's progress & cards"),
                         showChevron = true,
                         onClick = {
                             if (WordDrillWidgetProvider.requestPin(context)) {
-                                onNotice("已请求添加到桌面，请在系统弹窗确认")
+                                onNotice(nextText(en, "已请求添加到桌面，请在系统弹窗确认", "Widget pin requested. Confirm in system prompt."))
                             } else {
-                                onNotice("请长按桌面空白处 → 小组件 → 添加「今日进度与闪卡」")
+                                onNotice(nextText(en, "请长按桌面空白处 → 小组件 → 添加「今日进度与闪卡」", "Long-press home screen → Widgets → add WordDrill."))
                             }
                         },
                     )
@@ -746,11 +767,11 @@ fun MineScreen(
                         iconRes = R.drawable.ic_system_update_alt,
                         iconTint = p.brand,
                         iconBg = p.brandContainer,
-                        title = "检查更新",
+                        title = nextText(en, "检查更新", "Check for Updates"),
                         trailingText = "v${BuildConfig.VERSION_NAME}",
                         showChevron = true,
                         onClick = {
-                            onNotice("正在检查更新…")
+                            onNotice(nextText(en, "正在检查更新…", "Checking for updates…"))
                             scope.launch {
                                 val res = Updater.check(context)
                                 val current = Updater.appVersionCode(context)
@@ -758,10 +779,10 @@ fun MineScreen(
                                     if (info != null && info.versionCode > current) {
                                         onShowUpdate(info)
                                     } else {
-                                        onNotice("已是最新版本（${BuildConfig.VERSION_NAME}）")
+                                        onNotice(nextText(en, "已是最新版本（${BuildConfig.VERSION_NAME}）", "Already up to date (${BuildConfig.VERSION_NAME})"))
                                     }
                                 }.onFailure { err ->
-                                    onNotice("检查更新失败：${err.message}")
+                                    onNotice(nextText(en, "检查更新失败：${err.message}", "Update check failed: ${err.message}"))
                                 }
                             }
                         },
@@ -771,7 +792,7 @@ fun MineScreen(
                         iconRes = R.drawable.ic_help_outline,
                         iconTint = p.cyan,
                         iconBg = p.cyanContainer,
-                        title = "使用帮助",
+                        title = nextText(en, "使用帮助", "Help"),
                         showChevron = true,
                         onClick = { showHelpDialog = true },
                     )
@@ -780,12 +801,12 @@ fun MineScreen(
                         iconRes = R.drawable.ic_lock,
                         iconTint = p.textSecondary,
                         iconBg = p.surfaceVariant,
-                        title = "隐私政策",
+                        title = nextText(en, "隐私政策", "Privacy Policy"),
                         onClick = {
-                            docTitle = "隐私政策"
+                            docTitle = nextText(en, "隐私政策", "Privacy Policy")
                             docBody = runCatching {
                                 context.assets.open("privacy.md").bufferedReader().use { it.readText() }
-                            }.getOrDefault("数据保存在本机，不收集个人信息。")
+                            }.getOrDefault(nextText(en, "数据保存在本机，不收集个人信息。", "Data stays on your device. No personal info collected."))
                         },
                     )
                     SettingRowDivider()
@@ -793,9 +814,9 @@ fun MineScreen(
                         iconRes = R.drawable.ic_description,
                         iconTint = p.textSecondary,
                         iconBg = p.surfaceVariant,
-                        title = "开放源代码许可",
+                        title = nextText(en, "开放源代码许可", "Open Source Licenses"),
                         onClick = {
-                            docTitle = "开放源代码许可"
+                            docTitle = nextText(en, "开放源代码许可", "Open Source Licenses")
                             docBody = runCatching {
                                 context.assets.open("license.md").bufferedReader().use { it.readText() }
                             }.getOrDefault("GNU GPL v3")
@@ -806,7 +827,7 @@ fun MineScreen(
                         iconRes = R.drawable.ic_info_outline,
                         iconTint = p.brand,
                         iconBg = p.brandContainer,
-                        title = "关于",
+                        title = nextText(en, "关于", "About"),
                         trailingText = "v${BuildConfig.VERSION_NAME}",
                         showChevron = true,
                         onClick = { showAboutDialog = true },
@@ -838,8 +859,8 @@ fun MineScreen(
         }
         AppBottomSheet(
             onDismissRequest = { showPaletteSheet = false },
-            title = "配色方案",
-            subtitle = "切换实时预览，明暗模式均已适配",
+            title = nextText(en, "配色方案", "Color Palette"),
+            subtitle = nextText(en, "切换实时预览，明暗模式均已适配", "Live preview · light & dark supported"),
         ) {
             ColorSchemePreset.entries.forEach { preset ->
                 val selected = preset == settings.colorPalette
@@ -892,16 +913,24 @@ fun MineScreen(
     if (showThemeDialog) {
         AppBottomSheet(
             onDismissRequest = { showThemeDialog = false },
-            title = "深浅外观",
-            subtitle = "切换浅色、深色或跟随系统外观",
+            title = nextText(en, "深浅外观", "Appearance"),
+            subtitle = nextText(en, "切换浅色、深色或跟随系统外观", "Choose Light, Dark, or follow System"),
         ) {
             ThemeMode.entries.forEach { mode ->
                 SheetOptionCard(
-                    title = mode.label,
+                    title = if (en) {
+                        when (mode) {
+                            ThemeMode.SYSTEM -> "System"
+                            ThemeMode.LIGHT -> "Light"
+                            ThemeMode.DARK -> "Dark"
+                        }
+                    } else {
+                        mode.label
+                    },
                     subtitle = when (mode) {
-                        ThemeMode.SYSTEM -> "随系统自动切换日间与夜间"
-                        ThemeMode.LIGHT -> "通透柔和浅色玻璃质感"
-                        ThemeMode.DARK -> "护眼深邃暗夜质感"
+                        ThemeMode.SYSTEM -> nextText(en, "随系统自动切换日间与夜间", "Automatically match system theme")
+                        ThemeMode.LIGHT -> nextText(en, "通透柔和浅色玻璃质感", "Bright frosted light surface")
+                        ThemeMode.DARK -> nextText(en, "护眼深邃暗夜质感", "Eye-friendly deep dark surface")
                     },
                     selected = mode == settings.themeMode,
                     onClick = {
@@ -1075,16 +1104,16 @@ fun MineScreen(
     if (showRateDialog) {
         AppBottomSheet(
             onDismissRequest = { showRateDialog = false },
-            title = "朗读语速",
-            subtitle = "调节发音播报速率，支持系统与离线语音",
+            title = nextText(en, "朗读语速", "Speech Rate"),
+            subtitle = nextText(en, "调节发音播报速率，支持系统与离线语音", "Adjust playback speed for system & offline TTS"),
         ) {
             SettingsStore.SPEECH_RATES.forEach { rate ->
                 SheetOptionCard(
-                    title = "${rate}× 语速",
+                    title = nextText(en, "${rate}× 语速", "${rate}× Speed"),
                     subtitle = when {
-                        rate < 0.9f -> "偏慢清晰，适合跟读与听写磨细节"
-                        rate <= 1.05f -> "标准自然语速"
-                        else -> "紧凑提速，适合快刷过词"
+                        rate < 0.9f -> nextText(en, "偏慢清晰，适合跟读与听写磨细节", "Slower & clearer for listening practice")
+                        rate <= 1.05f -> nextText(en, "标准自然语速", "Natural standard pace")
+                        else -> nextText(en, "紧凑提速，适合快刷过词", "Faster pace for quick reviews")
                     },
                     selected = kotlin.math.abs(rate - settings.speechRate) < 0.01f,
                     onClick = {
@@ -1100,12 +1129,12 @@ fun MineScreen(
     if (showReminderHourDialog) {
         AppBottomSheet(
             onDismissRequest = { showReminderHourDialog = false },
-            title = "每日复习提醒时间",
-            subtitle = "将在选定整点推送一次温柔复习通知",
+            title = nextText(en, "每日复习提醒时间", "Daily Reminder Time"),
+            subtitle = nextText(en, "将在选定整点推送一次温柔复习通知", "Send a gentle daily review notification"),
         ) {
             listOf(8, 12, 18, 20, 21, 22).forEach { h ->
                 SheetOptionCard(
-                    title = "每天 $h:00",
+                    title = nextText(en, "每天 $h:00", "Daily at $h:00"),
                     selected = h == settings.reminderHour,
                     onClick = {
                         container.settingsStore.setReminderHour(h)
@@ -1119,8 +1148,8 @@ fun MineScreen(
 
     if (showTtsDiagnose) {
         AppTextSheet(
-            title = "发音诊断",
-            subtitle = "本地引擎与音频路由状态检测",
+            title = nextText(en, "发音诊断", "Audio Diagnostics"),
+            subtitle = nextText(en, "本地引擎与音频路由状态检测", "Local TTS engine & voice data status"),
             body = container.ttsManager.diagnose(),
             onDismiss = { showTtsDiagnose = false },
         )
@@ -1131,12 +1160,12 @@ fun MineScreen(
         val lastStr = if (lastMs > 0) {
             SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(lastMs))
         } else {
-            "暂无"
+            nextText(en, "暂无", "None")
         }
         AppBottomSheet(
             onDismissRequest = { showBackupManage = false },
-            title = "自动备份管理",
-            subtitle = "最近快照：$lastStr（共 $backupCount 份）",
+            title = nextText(en, "自动备份管理", "Auto Backup"),
+            subtitle = nextText(en, "最近快照：$lastStr（共 $backupCount 份）", "Latest: $lastStr ($backupCount saved)"),
         ) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -1152,8 +1181,8 @@ fun MineScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("启用自动备份", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = p.textPrimary)
-                        Text("定时自动保留本地轻量进度快照（默认每 6 小时）", fontSize = 12.sp, color = p.textSecondary)
+                        Text(nextText(en, "启用自动备份", "Enable Auto Backup"), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = p.textPrimary)
+                        Text(nextText(en, "定时自动保留本地轻量进度快照（默认每 6 小时）", "Periodically save local progress snapshots (every 6h)"), fontSize = 12.sp, color = p.textSecondary)
                     }
                     Switch(
                         checked = settings.autoBackupEnabled,
@@ -1162,21 +1191,21 @@ fun MineScreen(
                 }
             }
             SheetOptionCard(
-                title = "立即存一份快照",
-                subtitle = "保存当前词库进度、星标与助记笔记到本地",
+                title = nextText(en, "立即存一份快照", "Save Snapshot Now"),
+                subtitle = nextText(en, "保存当前词库进度、星标与助记笔记到本地", "Save current progress, favorites & notes locally"),
                 selected = false,
                 onClick = {
                     scope.launch {
                         val ok = container.autoBackup.snapshotNow()
                         backupCount = withContext(Dispatchers.IO) { container.autoBackup.count() }
-                        onNotice(if (ok) "已保存本地快照" else "快照失败")
+                        onNotice(if (ok) nextText(en, "已保存本地快照", "Snapshot saved") else nextText(en, "快照失败", "Snapshot failed"))
                         showBackupManage = false
                     }
                 },
             )
             SheetOptionCard(
-                title = "从最近自动备份恢复",
-                subtitle = "将用最新快照覆盖当前学习状态",
+                title = nextText(en, "从最近自动备份恢复", "Restore Latest Snapshot"),
+                subtitle = nextText(en, "将用最新快照覆盖当前学习状态", "Overwrite current data with the latest snapshot"),
                 selected = false,
                 onClick = {
                     showBackupManage = false
@@ -1184,15 +1213,15 @@ fun MineScreen(
                 },
             )
             SheetOptionCard(
-                title = "清除备份缓存",
-                subtitle = "仅删除历史自动备份文件，不影响当前数据",
+                title = nextText(en, "清除备份缓存", "Clear Backup Cache"),
+                subtitle = nextText(en, "仅删除历史自动备份文件，不影响当前数据", "Delete old snapshot files only; keeps current data"),
                 selected = false,
                 destructive = true,
                 onClick = {
                     scope.launch {
                         withContext(Dispatchers.IO) { container.autoBackup.clearAll() }
                         backupCount = 0
-                        onNotice("已清除全部备份快照")
+                        onNotice(nextText(en, "已清除全部备份快照", "All backup snapshots cleared"))
                         showBackupManage = false
                     }
                 },
@@ -1200,7 +1229,7 @@ fun MineScreen(
             SheetActionRow(
                 dismissLabel = null,
                 onDismiss = null,
-                confirmLabel = "关闭",
+                confirmLabel = nextText(en, "关闭", "Close"),
                 onConfirm = { showBackupManage = false },
             )
         }
@@ -1208,9 +1237,9 @@ fun MineScreen(
 
     if (showRestoreBackupConfirm) {
         AppConfirmSheet(
-            title = "从最近自动备份恢复？",
-            message = "将用最新本地快照覆盖当前所有学习进度、错题、星标与自建词库，操作不可撤销。",
-            confirmLabel = "确认覆盖恢复",
+            title = nextText(en, "从最近自动备份恢复？", "Restore Latest Snapshot?"),
+            message = nextText(en, "将用最新本地快照覆盖当前所有学习进度、错题、星标与自建词库，操作不可撤销。", "This will overwrite all current progress, mistakes, favorites, and custom books. This cannot be undone."),
+            confirmLabel = nextText(en, "确认覆盖恢复", "Restore"),
             destructive = true,
             onDismiss = { showRestoreBackupConfirm = false },
             onConfirm = {
@@ -1218,14 +1247,14 @@ fun MineScreen(
                 scope.launch {
                     runCatching {
                         val latest = withContext(Dispatchers.IO) { container.autoBackup.latest() }
-                            ?: throw IllegalStateException("暂无可用自动备份")
+                            ?: throw IllegalStateException(nextText(en, "暂无可用自动备份", "No snapshot available"))
                         container.backupRepository.replaceFromBackupJson(latest)
                     }.onSuccess { msg ->
                         container.cloudSyncManager.markDirtyAndSchedulePush()
                         onRefreshAll()
                         onNotice(msg)
                     }.onFailure { err ->
-                        onNotice("恢复失败：${err.message}")
+                        onNotice(nextText(en, "恢复失败：${err.message}", "Restore failed: ${err.message}"))
                     }
                 }
             },
@@ -1292,9 +1321,7 @@ fun MineScreen(
     }
 
     if (showNextCefrSheet) {
-        val en = LocalNextEnglishUi.current
         NextCefrFilterSheet(
-            bookName = nextBookLabel(nextState.bookId, en),
             selectedLevels = settings.nextMeaningCefrLevels,
             levelCounts = nextState.cefrWordCounts,
             onDismiss = { showNextCefrSheet = false },
@@ -1308,8 +1335,8 @@ fun MineScreen(
 
     if (showHelpDialog) {
         AppTextSheet(
-            title = "使用帮助",
-            subtitle = "学习包、复习机制与题型说明",
+            title = nextText(en, "使用帮助", "Help"),
+            subtitle = nextText(en, "学习包、复习机制与题型说明", "Study packs, review curve & drill guide"),
             body = context.getString(R.string.help_body),
             onDismiss = { showHelpDialog = false },
         )
@@ -1355,7 +1382,7 @@ fun MineScreen(
             SheetActionRow(
                 dismissLabel = null,
                 onDismiss = null,
-                confirmLabel = "关闭",
+                confirmLabel = nextText(en, "关闭", "Close"),
                 onConfirm = { showAboutDialog = false },
             )
         }

@@ -57,6 +57,7 @@ data class SettingsSnapshot(
     val nextMeaningCefrLevels: Set<NextCefrLevel> = emptySet(),
     val nextOnboardingDone: Boolean = false,
     val nextEnglishUi: Boolean = false,
+    val nextSessionSize: Int = SettingsStore.DEFAULT_NEXT_SESSION_SIZE,
 )
 
 class SettingsStore(context: Context) {
@@ -193,6 +194,10 @@ class SettingsStore(context: Context) {
 
     fun setNextEnglishUi(enabled: Boolean) {
         update { putBoolean(KEY_NEXT_ENGLISH_UI, enabled) }
+    }
+
+    fun setNextSessionSize(size: Int) {
+        update { putInt(KEY_NEXT_SESSION_SIZE, size.coerceIn(MIN_NEXT_SESSION_SIZE, MAX_NEXT_SESSION_SIZE)) }
     }
 
     fun setNextMeaningCefrLevels(levels: Set<NextCefrLevel>) {
@@ -385,6 +390,8 @@ class SettingsStore(context: Context) {
             nextSelectedBook = NextBookId.fromId(prefs.getString(KEY_NEXT_SELECTED_BOOK, null)),
             nextOnboardingDone = prefs.getBoolean(KEY_NEXT_ONBOARDING_DONE, false),
             nextEnglishUi = prefs.getBoolean(KEY_NEXT_ENGLISH_UI, false),
+            nextSessionSize = prefs.getInt(KEY_NEXT_SESSION_SIZE, DEFAULT_NEXT_SESSION_SIZE)
+                .coerceIn(MIN_NEXT_SESSION_SIZE, MAX_NEXT_SESSION_SIZE),
             nextFlashMastery = NextFlashMastery.entries.find { it.name == prefs.getString(KEY_NEXT_FLASH_MASTERY, null) }
                 ?: NextFlashMastery.LEVEL_UP,
             nextSkipMastered = prefs.getBoolean(KEY_NEXT_SKIP_MASTERED, false),
@@ -395,6 +402,11 @@ class SettingsStore(context: Context) {
 
     companion object {
         const val PREFS = "worddrill_settings"
+        const val DEFAULT_NEXT_SESSION_SIZE = 10
+        const val MIN_NEXT_SESSION_SIZE = 5
+        const val MAX_NEXT_SESSION_SIZE = 50
+        val NEXT_SESSION_SIZE_OPTIONS = listOf(10, 20, 30, 50)
+        private const val KEY_NEXT_SESSION_SIZE = "next_session_size"
         private const val KEY_SYNC_SETTINGS_UPDATED_AT = "sync_settings_updated_at"
         private const val KEY_APP_MODE = "app_mode"
         private const val KEY_NEXT_SELECTED_BOOK = "next_selected_book"

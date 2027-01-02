@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.worddrill.app.R
+import com.worddrill.app.data.prefs.SettingsStore
 import com.worddrill.app.domain.model.Accent
 import com.worddrill.app.domain.next.AppMode
 import com.worddrill.app.domain.next.NextBookId
@@ -80,6 +81,7 @@ fun NextCatalogErrorView(
     onSwitchToStandard: () -> Unit,
 ) {
     val p = WordDrillThemeTokens.palette
+    val en = LocalNextEnglishUi.current
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -99,7 +101,7 @@ fun NextCatalogErrorView(
                     modifier = Modifier.size(36.dp),
                 )
                 Text(
-                    text = "Next 词库加载失败",
+                    text = nextText(en, "Next 词库加载失败", "Failed to Load Next Dictionary"),
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     color = p.textPrimary,
@@ -118,7 +120,7 @@ fun NextCatalogErrorView(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(14.dp),
                     ) {
-                        Text("重试加载", color = p.textPrimary)
+                        Text(nextText(en, "重试加载", "Retry"), color = p.textPrimary)
                     }
                     Button(
                         onClick = onSwitchToStandard,
@@ -126,7 +128,7 @@ fun NextCatalogErrorView(
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = p.brand),
                     ) {
-                        Text("切回标准模式", color = Color.White)
+                        Text(nextText(en, "切回标准模式", "Standard Mode"), color = Color.White)
                     }
                 }
             }
@@ -137,6 +139,8 @@ fun NextCatalogErrorView(
 @Composable
 fun NextPracticeScreen(
     state: NextUiState,
+    sessionSize: Int,
+    onSelectSessionSize: (Int) -> Unit,
     onSelectBook: (NextBookId) -> Unit,
     onSwitchToStandard: () -> Unit,
     onRetryLoad: () -> Unit,
@@ -166,7 +170,7 @@ fun NextPracticeScreen(
     }
 
     val totalSenses = state.catalog?.senses?.size ?: 0
-    val todayAvailable = (state.dueSenses.size + state.newSenseCount).coerceAtMost(10)
+    val todayAvailable = (state.dueSenses.size + state.newSenseCount).coerceAtMost(sessionSize)
 
     Column(
         modifier = Modifier
@@ -281,7 +285,7 @@ fun NextPracticeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                     Text(
                         text = nextText(en, "已掌握 ${state.masteredSenseCount} / $totalSenses", "Mastered ${state.masteredSenseCount} / $totalSenses"),
                         fontSize = 12.5.sp,
@@ -313,6 +317,30 @@ fun NextPracticeScreen(
                         },
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = nextText(en, "每次题数", "Session Size"),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = p.textSecondary,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SettingsStore.NEXT_SESSION_SIZE_OPTIONS.forEach { count ->
+                    PillChoiceChip(
+                        selected = sessionSize == count,
+                        label = nextText(en, "${count}题", "$count"),
+                        onClick = { onSelectSessionSize(count) },
                     )
                 }
             }
@@ -411,7 +439,6 @@ fun NextPracticeScreen(
 
 @Composable
 fun NextCefrFilterSheet(
-    bookName: String,
     selectedLevels: Set<NextCefrLevel>,
     levelCounts: Map<NextCefrLevel, Int>,
     onDismiss: () -> Unit,
@@ -441,15 +468,19 @@ fun NextCefrFilterSheet(
                     color = p.textPrimary,
                 )
                 Text(
-                    text = nextText(en, "$bookName · 当前范围 $selectedAvailable 词（支持多选）", "$bookName · $selectedAvailable words (multi-select)"),
+                    text = nextText(
+                        en,
+                        "Next 全局词库共 $allAvailable 词 · 当前已选 $selectedAvailable 词（支持多选）",
+                        "$selectedAvailable of $allAvailable words across all Next books (multi-select)",
+                    ),
                     fontSize = 12.sp,
                     color = p.textSecondary,
                 )
                 Text(
                     text = nextText(
                         en,
-                        "CEFR 为欧洲语言难度分级：A1/A2 基础、B1/B2 进阶、C1/C2 高阶。选定后作用于 Next 全部练习与复习抽题（错题本与词库仍保留全量）。",
-                        "CEFR grades difficulty: A1/A2 basic, B1/B2 intermediate, C1/C2 advanced. Applies globally to all Next drills & reviews (Mistakes & Library stay full).",
+                        "CEFR 为欧洲语言难度分级：A1/A2 基础、B1/B2 进阶、C1/C2 高阶。作为全局筛选作用于所有 Next 词库与练习抽题（错题本与词库浏览仍保留全量）。",
+                        "CEFR grades difficulty: A1/A2 basic, B1/B2 intermediate, C1/C2 advanced. Applies globally across all Next books & drills (Mistakes & Library stay full).",
                     ),
                     fontSize = 11.5.sp,
                     lineHeight = 16.sp,
@@ -489,7 +520,7 @@ fun NextCefrFilterSheet(
                 }
             }
 
-            // A1-C2 2×3 网格
+            // A1-C2 2×3 网格（全局筛选，全部 6 个等级始终可选）
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 NextCefrLevel.entries.chunked(3).forEach { rowLevels ->
                     Row(
@@ -499,24 +530,14 @@ fun NextCefrFilterSheet(
                         rowLevels.forEach { level ->
                             val count = levelCounts[level] ?: 0
                             val checked = level in draft
-                            val enabled = count > 0 || checked
                             Surface(
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(14.dp),
-                                color = when {
-                                    checked -> p.cyanContainer
-                                    enabled -> p.glassCard
-                                    else -> p.surfaceVariant.copy(alpha = 0.45f)
-                                },
+                                color = if (checked) p.cyanContainer else p.glassCard,
                                 border = BorderStroke(
                                     width = if (checked) 1.5.dp else 1.dp,
-                                    color = when {
-                                        checked -> p.cyan
-                                        enabled -> p.glassStroke
-                                        else -> p.divider.copy(alpha = 0.5f)
-                                    },
+                                    color = if (checked) p.cyan else p.glassStroke,
                                 ),
-                                enabled = enabled,
                                 onClick = {
                                     draft = if (checked) draft - level else draft + level
                                 },
@@ -530,14 +551,10 @@ fun NextCefrFilterSheet(
                                         text = level.code,
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = when {
-                                            checked -> p.cyan
-                                            enabled -> p.textPrimary
-                                            else -> p.textHint
-                                        },
+                                        color = if (checked) p.cyan else p.textPrimary,
                                     )
                                     Text(
-                                        text = if (count > 0) nextText(en, "$count 词", "$count") else nextText(en, "暂无", "None"),
+                                        text = nextText(en, "$count 词", "$count"),
                                         fontSize = 11.sp,
                                         color = if (checked) p.cyan.copy(alpha = 0.85f) else p.textHint,
                                     )
@@ -550,7 +567,6 @@ fun NextCefrFilterSheet(
 
             Button(
                 onClick = { onApply(draft) },
-                enabled = draft.isEmpty() || selectedAvailable > 0,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 4.dp, bottom = 6.dp)
@@ -656,6 +672,7 @@ private fun NextModeEntryCard(
 @Composable
 fun NextReviewScreen(
     state: NextUiState,
+    keepMistakesPermanently: Boolean = false,
     onSwitchToStandard: () -> Unit,
     onRetryLoad: () -> Unit,
     onStartDue: () -> Unit,
@@ -714,7 +731,11 @@ fun NextReviewScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp),
+                    ) {
                         Text(
                             text = nextText(en, "${state.dueSenses.size} 项待复习", "${state.dueSenses.size} due"),
                             fontSize = 26.sp,
@@ -728,6 +749,7 @@ fun NextReviewScreen(
                                 else -> nextText(en, "完成练习后将自动安排 0–7 级复习", "Complete drills to schedule 0–7 spaced review")
                             },
                             fontSize = 12.sp,
+                            lineHeight = 17.sp,
                             color = NextHeroSub.copy(alpha = 0.85f),
                         )
                     }
@@ -739,8 +761,14 @@ fun NextReviewScreen(
                             containerColor = NextCyan,
                             contentColor = Color(0xFF081220),
                         ),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
                     ) {
-                        Text(nextText(en, "开始复习", "Review"), fontWeight = FontWeight.Bold)
+                        Text(
+                            text = nextText(en, "开始复习", "Review"),
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     }
                 }
             }
@@ -808,14 +836,14 @@ fun NextReviewScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "错题本 (${state.mistakeSenses.size})",
+                    text = nextText(en, "错题本 (${state.mistakeSenses.size})", "Mistakes (${state.mistakeSenses.size})"),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     color = p.textPrimary,
                 )
                 if (state.mistakeSenses.isNotEmpty()) {
                     PillBadge(
-                        text = "批量重练",
+                        text = nextText(en, "批量重练", "Retry All"),
                         containerColor = p.brandContainer,
                         contentColor = p.brand,
                         modifier = Modifier.clickable(onClick = onStartAllMistakes),
@@ -840,8 +868,29 @@ fun NextReviewScreen(
                             tint = p.mint,
                             modifier = Modifier.size(28.dp),
                         )
-                        Text("暂无待攻克错题", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = p.textPrimary)
-                        Text("英文释义题答错后会自动收录，连续答对 2 次移出", fontSize = 12.sp, color = p.textSecondary)
+                        Text(
+                            text = nextText(en, "暂无待攻克错题", "No Mistakes Yet"),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.textPrimary,
+                        )
+                        Text(
+                            text = if (keepMistakesPermanently) {
+                                nextText(
+                                    en,
+                                    "答错后会自动收录，当前已开启错题永久保留，答对不自动移出",
+                                    "Missed senses are saved automatically. Permanent retention is enabled — items won't be auto-removed.",
+                                )
+                            } else {
+                                nextText(
+                                    en,
+                                    "英文释义题答错后会自动收录，连续答对 2 次移出",
+                                    "Missed senses are saved automatically and cleared after 2 correct answers in a row.",
+                                )
+                            },
+                            fontSize = 12.sp,
+                            color = p.textSecondary,
+                        )
                     }
                 }
             }
@@ -873,7 +922,7 @@ fun NextReviewScreen(
                                     color = p.textHint,
                                 )
                                 if (sense.isRare) {
-                                    PillBadge("僻义", p.warmBg, p.warn)
+                                    PillBadge(nextText(en, "僻义", "Rare"), p.warmBg, p.warn)
                                 }
                             }
                             Text(
@@ -884,7 +933,19 @@ fun NextReviewScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = "等级 L${progress?.level ?: 0} · 连对 ${progress?.streak ?: 0}/2",
+                                text = if (keepMistakesPermanently) {
+                                    nextText(
+                                        en,
+                                        "等级 L${progress?.level ?: 0} · 连对 ${progress?.streak ?: 0} · 永久保留",
+                                        "L${progress?.level ?: 0} · Streak ${progress?.streak ?: 0} · Permanent",
+                                    )
+                                } else {
+                                    nextText(
+                                        en,
+                                        "等级 L${progress?.level ?: 0} · 连对 ${progress?.streak ?: 0}/2",
+                                        "L${progress?.level ?: 0} · Streak ${progress?.streak ?: 0}/2",
+                                    )
+                                },
                                 fontSize = 11.sp,
                                 color = p.textHint,
                             )
@@ -992,7 +1053,7 @@ fun NextLibraryScreen(
                     IconButton(onClick = { onSearchChange("") }) {
                         Icon(
                             painter = painterResource(R.drawable.ic_close),
-                            contentDescription = "清除",
+                            contentDescription = nextText(en, "清除", "Clear"),
                             tint = p.textHint,
                             modifier = Modifier.size(18.dp),
                         )
@@ -1013,7 +1074,7 @@ fun NextLibraryScreen(
             NextLibraryFilter.entries.forEach { filter ->
                 PillChoiceChip(
                     selected = state.filter == filter,
-                    label = filter.label,
+                    label = filter.labelFor(en),
                     onClick = { onFilterChange(filter) },
                 )
             }
@@ -1057,7 +1118,7 @@ fun NextLibraryScreen(
                                     Text(word.cefrLevel, fontSize = 10.5.sp, color = p.brand, fontWeight = FontWeight.SemiBold)
                                 }
                                 if (hasRare) {
-                                    PillBadge("僻义", p.warmBg, p.warn)
+                                    PillBadge(nextText(en, "僻义", "Rare"), p.warmBg, p.warn)
                                 }
                                 if (maxLevel >= 0) {
                                     val allMastered = senseCount > 0 && masteredCount == senseCount
@@ -1089,7 +1150,7 @@ fun NextLibraryScreen(
                                 painter = painterResource(
                                     if (isFav) R.drawable.ic_star_filled else R.drawable.ic_star_outline,
                                 ),
-                                contentDescription = if (isFav) "取消收藏" else "收藏",
+                                contentDescription = if (isFav) nextText(en, "取消收藏", "Unfavorite") else nextText(en, "收藏", "Favorite"),
                                 tint = if (isFav) p.star else p.textHint,
                                 modifier = Modifier.size(20.dp),
                             )
@@ -1134,6 +1195,7 @@ fun NextWordDetailSheet(
     lookupCatalogs: List<NextCatalog> = listOf(catalog),
 ) {
     val p = WordDrillThemeTokens.palette
+    val en = LocalNextEnglishUi.current
     val phonetic = if (accent == Accent.UK) word.phoneticUk.ifBlank { word.phoneticUs } else word.phoneticUs.ifBlank { word.phoneticUk }
 
     AppBottomSheet(
@@ -1142,14 +1204,14 @@ fun NextWordDetailSheet(
         subtitle = buildString {
             if (phonetic.isNotBlank()) append("/$phonetic/  ")
             if (word.cefrLevel.isNotBlank()) append("${word.cefrLevel}  ")
-            append("${word.senses.size} 个义项")
+            append(nextText(en, "${word.senses.size} 个义项", "${word.senses.size} sense${if (word.senses.size == 1) "" else "s"}"))
         },
         trailingHeader = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { tts.speakIgnoringToggle(word.word) }) {
                     Icon(
                         painter = painterResource(R.drawable.ic_volume_up),
-                        contentDescription = "朗读",
+                        contentDescription = nextText(en, "朗读", "Pronounce"),
                         tint = p.brand,
                         modifier = Modifier.size(20.dp),
                     )
@@ -1159,7 +1221,7 @@ fun NextWordDetailSheet(
                         painter = painterResource(
                             if (isFavorite) R.drawable.ic_star_filled else R.drawable.ic_star_outline,
                         ),
-                        contentDescription = if (isFavorite) "取消收藏" else "收藏",
+                        contentDescription = if (isFavorite) nextText(en, "取消收藏", "Unfavorite") else nextText(en, "收藏", "Favorite"),
                         tint = if (isFavorite) p.star else p.textHint,
                         modifier = Modifier.size(20.dp),
                     )
@@ -1197,10 +1259,10 @@ fun NextWordDetailSheet(
                                 contentColor = p.brand,
                             )
                             if (sense.isRare) {
-                                PillBadge("僻义", p.warmBg, p.warn)
+                                PillBadge(nextText(en, "僻义", "Rare"), p.warmBg, p.warn)
                             }
                             if (prog?.mistakeActive == true) {
-                                PillBadge("错题", p.wrongBg, p.wrong)
+                                PillBadge(nextText(en, "错题", "Mistake"), p.wrongBg, p.wrong)
                             }
                         }
 
@@ -1267,15 +1329,19 @@ fun NextWordDetailSheet(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    text = "掌握等级（点击调级）",
+                                    text = nextText(en, "掌握等级（点击调级）", "Mastery Level (Tap to Set)"),
                                     fontSize = 11.5.sp,
                                     color = p.textHint,
                                 )
                                 Text(
                                     text = if (curLevel >= 0) {
-                                        if (curLevel == NextScheduler.masteredLevel) "L7 已掌握" else "当前 L$curLevel"
+                                        if (curLevel == NextScheduler.masteredLevel) {
+                                            nextText(en, "L7 已掌握", "L7 Mastered")
+                                        } else {
+                                            nextText(en, "当前 L$curLevel", "Current L$curLevel")
+                                        }
                                     } else {
-                                        "未学习"
+                                        nextText(en, "未学习", "New")
                                     },
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -1323,7 +1389,7 @@ fun NextWordDetailSheet(
 
             if (word.phrases.isNotEmpty()) {
                 Text(
-                    text = "常用词组 (${word.phrases.size})",
+                    text = nextText(en, "常用词组 (${word.phrases.size})", "Common Phrases (${word.phrases.size})"),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     color = p.textPrimary,

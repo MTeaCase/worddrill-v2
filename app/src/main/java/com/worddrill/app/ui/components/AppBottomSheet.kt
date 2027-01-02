@@ -60,6 +60,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.worddrill.app.R
+import com.worddrill.app.ui.next.LocalNextEnglishUi
+import com.worddrill.app.ui.next.nextText
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
 
 /**
@@ -263,7 +265,7 @@ fun SheetActionRow(
     confirmLabel: String,
     onConfirm: () -> Unit,
     modifier: Modifier = Modifier,
-    dismissLabel: String? = "取消",
+    dismissLabel: String? = nextText(LocalNextEnglishUi.current, "取消", "Cancel"),
     onDismiss: (() -> Unit)? = null,
     confirmEnabled: Boolean = true,
     destructive: Boolean = false,
@@ -330,7 +332,7 @@ fun AppConfirmSheet(
     confirmLabel: String,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
-    dismissLabel: String? = "取消",
+    dismissLabel: String? = nextText(LocalNextEnglishUi.current, "取消", "Cancel"),
     destructive: Boolean = false,
     extraContent: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
@@ -375,7 +377,7 @@ fun AppTextSheet(
     body: String,
     onDismiss: () -> Unit,
     subtitle: String? = null,
-    closeLabel: String = "关闭",
+    closeLabel: String = nextText(LocalNextEnglishUi.current, "关闭", "Close"),
 ) {
     val p = WordDrillThemeTokens.palette
     AppBottomSheet(
