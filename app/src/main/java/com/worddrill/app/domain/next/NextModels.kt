@@ -2,12 +2,14 @@ package com.worddrill.app.domain.next
 
 enum class AppMode { STANDARD, NEXT }
 
+private const val NEXT_LEXICON_ASSET_PATH = "next/next_lexicon.db.gzbin"
+
 enum class NextBookId(val id: String, val displayName: String, val assetPath: String) {
-    GAOKAO_3500("gaokao_3500", "高中 3500 词", LEXICON_ASSET_PATH),
-    CET4("cet4", "大学英语四级", LEXICON_ASSET_PATH);
+    GAOKAO_3500("gaokao_3500", "高中 3500 词", NEXT_LEXICON_ASSET_PATH),
+    CET4("cet4", "大学英语四级", NEXT_LEXICON_ASSET_PATH);
 
     companion object {
-        const val LEXICON_ASSET_PATH = "next/next_lexicon.db.gzbin"
+        const val LEXICON_ASSET_PATH = NEXT_LEXICON_ASSET_PATH
         fun fromId(id: String?): NextBookId = entries.firstOrNull { it.id == id } ?: GAOKAO_3500
     }
 }
