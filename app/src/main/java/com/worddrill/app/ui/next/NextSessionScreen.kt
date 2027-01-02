@@ -507,7 +507,7 @@ fun NextSessionScreen(
                             painter = painterResource(
                                 if (isFav) R.drawable.ic_star_filled else R.drawable.ic_star_outline,
                             ),
-                            contentDescription = "收藏",
+                            contentDescription = if (isFav) nextText(en, "取消收藏", "Unfavorite") else nextText(en, "收藏", "Favorite"),
                             tint = if (isFav) p.star else p.textHint,
                             modifier = Modifier.size(18.dp),
                         )
@@ -1843,10 +1843,15 @@ private fun NextPhraseChoiceBody(
 
     val exampleText = remember(question.prompt, phraseText, p.brand, p.brandContainer) {
         if (!showSeparateExample) return@remember AnnotatedString(phraseText)
-        val idx = question.prompt.indexOf(phraseText, ignoreCase = true)
+        val match = if (phraseText.isNotBlank()) {
+            Regex("(?<![\\p{L}\\p{N}_])${Regex.escape(phraseText)}(?![\\p{L}\\p{N}_])", RegexOption.IGNORE_CASE)
+                .find(question.prompt)
+        } else {
+            null
+        }
         buildAnnotatedString {
-            if (idx >= 0 && phraseText.isNotBlank()) {
-                append(question.prompt.substring(0, idx))
+            if (match != null) {
+                append(question.prompt.substring(0, match.range.first))
                 withStyle(
                     SpanStyle(
                         color = p.brand,
@@ -1854,9 +1859,9 @@ private fun NextPhraseChoiceBody(
                         background = p.brandContainer,
                     ),
                 ) {
-                    append(question.prompt.substring(idx, idx + phraseText.length))
+                    append(question.prompt.substring(match.range.first, match.range.last + 1))
                 }
-                append(question.prompt.substring(idx + phraseText.length))
+                append(question.prompt.substring(match.range.last + 1))
             } else {
                 append(question.prompt)
             }
@@ -2133,7 +2138,7 @@ private fun NextMeaningChoiceBody(
                     IconButton(onClick = { onSpeak(question.prompt) }) {
                         Icon(
                             painter = painterResource(R.drawable.ic_volume_up),
-                            contentDescription = "朗读例句",
+                            contentDescription = nextText(LocalNextEnglishUi.current, "朗读例句", "Read sentence"),
                             tint = p.brand,
                             modifier = Modifier.size(20.dp),
                         )
@@ -2539,8 +2544,26 @@ private fun NextListeningChoiceBody(
                 else -> p.divider
             }
             val label = ('A' + idx).toString()
-            val zhAid = remember(answered, choice, question.id) {
-                if (answered) catalog.choiceTranslation(question, choice) else null
+            val choiceAid = remember(answered, choice, question.id, catalog, isListenWord) {
+                if (!answered) return@remember null
+                val sense = catalog.choiceSense(question, choice) ?: return@remember null
+                val zh = sense.definitionZh.trim()
+                if (isListenWord) {
+                    if (zh.isEmpty()) return@remember null
+                    AnnotatedString(zh)
+                } else {
+                    val word = sense.word.trim()
+                    if (word.isEmpty() && zh.isEmpty()) return@remember null
+                    buildAnnotatedString {
+                        if (word.isNotEmpty()) {
+                            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
+                                append(word)
+                            }
+                        }
+                        if (word.isNotEmpty() && zh.isNotEmpty()) append(" · ")
+                        if (zh.isNotEmpty()) append(zh)
+                    }
+                }
             }
 
             Surface(
@@ -2581,9 +2604,9 @@ private fun NextListeningChoiceBody(
                             fontWeight = if (isListenWord) FontWeight.SemiBold else FontWeight.Medium,
                             color = p.textPrimary,
                         )
-                        if (zhAid != null) {
+                        if (choiceAid != null) {
                             Text(
-                                text = zhAid,
+                                text = choiceAid,
                                 fontSize = 12.5.sp,
                                 color = if (isCorrect) p.correct else p.textSecondary,
                             )
@@ -3017,9 +3040,18 @@ private fun NextSessionResultView(
                                 PillBadge(kindLabel, p.surfaceVariant, p.textSecondary)
                             }
                         }
-                        if (sense.hasEnglishDefinition) {
+                        val phraseDetail = if (rec.card.kind == NextKind.PHRASE) {
+                            rec.card.question?.let { catalog.choicePhrase(it, it.correct)?.second }
+                        } else {
+                            null
+                        }
+                        val displayDefEn = phraseDetail?.definitionEn?.takeIf { it.isNotBlank() }
+                            ?: if (rec.card.kind != NextKind.PHRASE && sense.hasEnglishDefinition) sense.definitionEn.orEmpty() else ""
+                        val displayDefZh = phraseDetail?.definitionZh?.takeIf { it.isNotBlank() }
+                            ?: if (rec.card.kind != NextKind.PHRASE) sense.definitionZh else ""
+                        if (displayDefEn.isNotBlank()) {
                             Text(
-                                text = sense.definitionEn.orEmpty(),
+                                text = displayDefEn,
                                 fontSize = 12.5.sp,
                                 lineHeight = 18.sp,
                                 color = p.textSecondary,
@@ -3027,9 +3059,9 @@ private fun NextSessionResultView(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        if (sense.definitionZh.isNotBlank()) {
+                        if (displayDefZh.isNotBlank()) {
                             Text(
-                                text = sense.definitionZh,
+                                text = displayDefZh,
                                 fontSize = 12.5.sp,
                                 color = p.textHint,
                                 maxLines = 1,

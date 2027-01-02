@@ -163,6 +163,27 @@ class NextViewModel(
                     val curQuery = _uiState.value.query
                     val curFilter = _uiState.value.filter
                     val curLibCefr = _uiState.value.libraryCefrLevels
+                    class RefreshStats(
+                        val due: List<NextSense>,
+                        val newCount: Int,
+                        val mistakes: List<NextSense>,
+                        val nextDue: String?,
+                        val levelBuckets: List<Int>,
+                        val mastered: Int,
+                        val learningCount: Int,
+                        val todayCount: Int,
+                        val weekTotal: Int,
+                        val weekObjective: Int,
+                        val weekCorrect: Int,
+                        val heatmapTotal: Int,
+                        val activeDays: Int,
+                        val streakDays: Int,
+                        val learned: List<NextSense>,
+                        val starred: List<NextWord>,
+                        val initialFiltered: List<NextWord>,
+                        val bookCefrCounts: Map<NextCefrLevel, Int>,
+                        val cefrCounts: Map<NextCefrLevel, Int>,
+                    )
                     val computed = withContext(Dispatchers.Default) {
                         val planner = NextPlanner(
                             catalog = catalog,
@@ -201,7 +222,37 @@ class NextViewModel(
                         val starred = catalog.words.filter { it.id in learning.favorites }
                         val filtered = applyFilter(catalog, learning, curQuery, curFilter, curLibCefr)
 
-                        _uiState.value.copy(
+                        RefreshStats(
+                            due = due,
+                            newCount = newCount,
+                            mistakes = mistakes,
+                            nextDue = nextDue,
+                            levelBuckets = levelBuckets.toList(),
+                            mastered = mastered,
+                            learningCount = learningCount,
+                            todayCount = todayCount,
+                            weekTotal = weekTotal,
+                            weekObjective = weekObjective,
+                            weekCorrect = weekCorrect,
+                            heatmapTotal = heatmapTotal,
+                            activeDays = activeDays,
+                            streakDays = streakDays,
+                            learned = learned,
+                            starred = starred,
+                            initialFiltered = filtered,
+                            bookCefrCounts = bookCefrCounts,
+                            cefrCounts = cefrCounts,
+                        )
+                    }
+                    searchJob?.cancel()
+                    var needRecomputeFilter = false
+                    // Apply onto the latest state inside update{} so concurrent session/search/filter edits are never clobbered.
+                    _uiState.update { latest ->
+                        val filterChanged = latest.query != curQuery ||
+                            latest.filter != curFilter ||
+                            latest.libraryCefrLevels != curLibCefr
+                        if (filterChanged) needRecomputeFilter = true
+                        latest.copy(
                             loading = false,
                             isSwitchingBook = false,
                             bookId = bookId,
@@ -209,50 +260,32 @@ class NextViewModel(
                             lookupCatalogs = buildLookupCatalogs(catalog),
                             errorMessage = null,
                             snapshot = learning,
-                            libraryCefrWordCounts = bookCefrCounts,
-                            filteredWords = filtered,
-                            dueSenses = due,
-                            newSenseCount = newCount,
-                            mistakeSenses = mistakes,
-                            learnedSenses = learned,
-                            starredWords = starred,
-                            masteredSenseCount = mastered,
-                            learningSenseCount = learningCount,
-                            nextDueDay = nextDue,
-                            todayCount = todayCount,
-                            weekTotal = weekTotal,
-                            weekObjective = weekObjective,
-                            weekCorrect = weekCorrect,
+                            libraryCefrWordCounts = computed.bookCefrCounts,
+                            filteredWords = if (filterChanged) latest.filteredWords else computed.initialFiltered,
+                            dueSenses = computed.due,
+                            newSenseCount = computed.newCount,
+                            mistakeSenses = computed.mistakes,
+                            learnedSenses = computed.learned,
+                            starredWords = computed.starred,
+                            masteredSenseCount = computed.mastered,
+                            learningSenseCount = computed.learningCount,
+                            nextDueDay = computed.nextDue,
+                            todayCount = computed.todayCount,
+                            weekTotal = computed.weekTotal,
+                            weekObjective = computed.weekObjective,
+                            weekCorrect = computed.weekCorrect,
                             heatmapDays = learning.recentDays,
-                            heatmapTotal = heatmapTotal,
-                            activeDays = activeDays,
-                            streakDays = streakDays,
-                            levelCounts = levelBuckets.toList(),
-                            cefrWordCounts = cefrCounts,
+                            heatmapTotal = computed.heatmapTotal,
+                            activeDays = computed.activeDays,
+                            streakDays = computed.streakDays,
+                            levelCounts = computed.levelBuckets,
+                            cefrWordCounts = computed.cefrCounts,
                         )
                     }
-                    searchJob?.cancel()
-                    // Keep any selection made while the catalog was loading.
-                    _uiState.update {
-                        val merged = computed.copy(
-                            meaningCefrLevels = it.meaningCefrLevels,
-                            libraryCefrLevels = it.libraryCefrLevels,
-                        )
-                        if (merged.libraryCefrLevels != curLibCefr) {
-                            merged.copy(
-                                filteredWords = applyFilter(
-                                    catalog = catalog,
-                                    snapshot = learning,
-                                    query = merged.query,
-                                    filter = merged.filter,
-                                    cefrLevels = merged.libraryCefrLevels,
-                                ),
-                            )
-                        } else {
-                            merged
-                        }
+                    if (needRecomputeFilter) {
+                        val latest = _uiState.value
+                        updateFilter(latest.filter)
                     }
-                    if (computed.query != curQuery || computed.filter != curFilter) updateFilter(computed.filter)
                     preloadOtherCatalogs()
                 },
                 onFailure = { err ->

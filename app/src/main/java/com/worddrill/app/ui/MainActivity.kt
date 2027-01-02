@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.animateColorAsState
@@ -753,6 +754,13 @@ private fun WordDrillShell(
                                     lastSession = nextState.activeSession
                                 }
                                 val session = lastSession
+                                val exitNextSession = {
+                                    nextVm.clearActiveSession()
+                                    nextVm.refresh()
+                                    navController.popBackStack(SubRoute.NEXT_SESSION, inclusive = true)
+                                    Unit
+                                }
+                                BackHandler(onBack = exitNextSession)
                                 if (catalog != null && session != null) {
                                     NextSessionScreen(
                                         mode = session.mode,
@@ -789,11 +797,7 @@ private fun WordDrillShell(
                                         onRetryWrongCards = { wrongCards ->
                                             nextVm.startRetrySession(session.mode, wrongCards)
                                         },
-                                        onBack = {
-                                            nextVm.clearActiveSession()
-                                            nextVm.refresh()
-                                            navController.popBackStack(SubRoute.NEXT_SESSION, inclusive = true)
-                                        },
+                                        onBack = exitNextSession,
                                     )
                                 } else {
                                     LaunchedEffect(Unit) {

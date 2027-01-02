@@ -634,4 +634,39 @@ class NextEngineAndCatalogTest {
         assertEquals("2026-01-10", afterWrong.dueDay)
         assertEquals("PHRASE", afterWrong.lastKind)
     }
+
+    @Test
+    fun phraseDrillDistractorsAvoidConflictingDefinitions() {
+        val phraseCatalog = NextCatalog.parseJson(
+            NextBookId.GAOKAO_3500,
+            """
+            [
+              {"word_id":"pd1","word":"quit","tags":{"cefr_level":"B1"},
+               "phrases":[{"phrase_id":"pph1","phrase_en":"give up","definition_en":"stop trying to do something","definition_zh":"放弃"}],
+               "senses":[{"sense_id":"s_pd1","definition_en":"leave a place","definition_zh":"离开"}]},
+              {"word_id":"pd2","word":"halt","tags":{"cefr_level":"B1"},
+               "phrases":[{"phrase_id":"pph2","phrase_en":"call off","definition_en":"cancel an arranged event","definition_zh":"取消"}],
+               "senses":[{"sense_id":"s_pd2","definition_en":"bring to a stop","definition_zh":"停止"}]},
+              {"word_id":"pd3","word":"abort","tags":{"cefr_level":"B1"},
+               "phrases":[{"phrase_id":"pph3","phrase_en":"scrap it","definition_en":"cancel an arranged event completely","definition_zh":"彻底取消"}],
+               "senses":[{"sense_id":"s_pd3","definition_en":"end early","definition_zh":"中止"}]},
+              {"word_id":"pd4","word":"meet","tags":{"cefr_level":"B1"},
+               "phrases":[{"phrase_id":"pph4","phrase_en":"drop by","definition_en":"visit informally for a short time","definition_zh":"顺便拜访"}],
+               "senses":[{"sense_id":"s_pd4","definition_en":"come together","definition_zh":"遇见"}]},
+              {"word_id":"pd5","word":"read","tags":{"cefr_level":"B1"},
+               "phrases":[{"phrase_id":"pph5","phrase_en":"look over","definition_en":"examine quickly before deciding","definition_zh":"浏览"}],
+               "senses":[{"sense_id":"s_pd5","definition_en":"interpret written words","definition_zh":"阅读"}]}
+            ]
+            """.trimIndent(),
+        )
+        val word = phraseCatalog.words.first()
+        val phrase = word.phrases.first()
+        repeat(20) { seed ->
+            val q = requireNotNull(phraseCatalog.generatePhraseQuestion(word, phrase, Random(seed)))
+            assertEquals(4, q.options.size)
+            val bothCancel = q.options.any { it == "cancel an arranged event" } &&
+                q.options.any { it == "cancel an arranged event completely" }
+            assertFalse("Conflicting phrase distractors should not appear together (seed=$seed)", bothCancel)
+        }
+    }
 }

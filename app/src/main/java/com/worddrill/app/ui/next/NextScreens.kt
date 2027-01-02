@@ -1497,6 +1497,8 @@ fun NextWordDetailSheet(
 ) {
     val p = WordDrillThemeTokens.palette
     val en = LocalNextEnglishUi.current
+    val detailScrollState = rememberScrollState()
+    LaunchedEffect(word.id) { detailScrollState.scrollTo(0) }
     val phonetic = if (accent == Accent.UK) word.phoneticUk.ifBlank { word.phoneticUs } else word.phoneticUs.ifBlank { word.phoneticUk }
 
     AppBottomSheet(
@@ -1533,7 +1535,7 @@ fun NextWordDetailSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(detailScrollState),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             word.senses.forEachIndexed { idx, sense ->

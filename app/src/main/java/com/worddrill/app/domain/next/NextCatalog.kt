@@ -266,7 +266,17 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
             }
         }
         if (eligibleCount < 3) return null
+        fun phraseConflicts(a: PhraseEntry, b: PhraseEntry): Boolean {
+            if (a.defLower == b.defLower) return true
+            if (a.chinese.isNotEmpty() && b.chinese.isNotEmpty() &&
+                (a.chinese.contains(b.chinese) || b.chinese.contains(a.chinese))
+            ) return true
+            val common = a.tokens.count { it in b.tokens }
+            val overlap = common.toDouble() / (a.tokens.size + b.tokens.size - common).coerceAtLeast(1)
+            return overlap >= 0.6
+        }
         val pool = top.toMutableList()
+        val chosenEntries = mutableListOf<PhraseEntry>()
         val chosen = mutableListOf<String>()
         val chosenLower = mutableSetOf(correctLower)
         while (chosen.size < 3 && pool.isNotEmpty()) {
@@ -276,11 +286,27 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
                 draw < 0.0
             } ?: pool.last()
             pool.remove(pick)
-            if (chosenLower.add(pick.entry.defLower)) {
-                chosen.add(pick.entry.def)
+            if (chosenLower.contains(pick.entry.defLower)) continue
+            if (chosenEntries.any { phraseConflicts(it, pick.entry) }) continue
+            chosenLower.add(pick.entry.defLower)
+            chosenEntries.add(pick.entry)
+            chosen.add(pick.entry.def)
+        }
+        if (chosen.size < 3) {
+            val shuffled = phraseEntries.shuffled(random)
+            for (other in shuffled) {
+                if (other.word.id == word.id || other.phrase.id == phrase.id) continue
+                if (phraseConflicts(answer, other)) continue
+                if (chosenEntries.any { phraseConflicts(it, other) }) continue
+                if (chosenLower.add(other.defLower)) {
+                    chosenEntries.add(other)
+                    chosen.add(other.def)
+                }
+                if (chosen.size == 3) break
             }
         }
         if (chosen.size < 3) {
+            // Relax inter-distractor similarity check only if strict pool cannot supply 3 options.
             for (other in phraseEntries.shuffled(random)) {
                 if (other.word.id == word.id || other.phrase.id == phrase.id) continue
                 if (correctZh.isNotEmpty() && other.chinese.isNotEmpty() &&

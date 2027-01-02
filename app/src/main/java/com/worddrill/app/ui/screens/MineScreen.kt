@@ -343,7 +343,7 @@ fun MineScreen(
                             iconRes = R.drawable.ic_check_circle,
                             iconTint = p.mint,
                             iconBg = p.mintContainer,
-                            title = nextText(en, "不再抽取已掌握单词", "Skip Mastered Senses"),
+                            title = nextText(en, "不再抽取已掌握义项", "Skip Mastered Senses"),
                             subtitle = nextText(en, "自动抽题跳过 7 级义项；同词其他未掌握义项仍可练习", "Exclude Level 7 senses from automatic practice pools"),
                             trailingContent = {
                                 Switch(
