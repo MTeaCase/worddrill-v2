@@ -45,6 +45,7 @@ object NextScheduler {
         current: NextProgress,
         attempt: NextAttempt,
         flashMastery: NextFlashMastery = NextFlashMastery.LEVEL_UP,
+        keepMistakesPermanently: Boolean = false,
     ): NextProgress {
         require(current.senseId == attempt.senseId)
         val next = (current.level + 1).coerceAtMost(masteredLevel)
@@ -57,6 +58,7 @@ object NextScheduler {
             attempt.kind == NextKind.FLASH -> base
             !attempt.correct -> base.copy(mistakeActive = true, streak = 0)
             !base.mistakeActive -> base
+            keepMistakesPermanently -> base.copy(streak = (base.streak + 1).coerceAtMost(2))
             base.streak == 0 -> base.copy(streak = 1)
             else -> base.copy(mistakeActive = false, streak = 0)
         }

@@ -97,9 +97,15 @@ class NextRepository(
     suspend fun recordAttempt(
         attempt: NextAttempt,
         flashMastery: NextFlashMastery,
+        keepMistakesPermanently: Boolean = false,
     ): Pair<NextProgress?, NextProgress> = mutate {
         val previous = readProgress(attempt.senseId)
-        val updated = NextScheduler.after(previous ?: NextProgress(attempt.senseId), attempt, flashMastery)
+        val updated = NextScheduler.after(
+            previous ?: NextProgress(attempt.senseId),
+            attempt,
+            flashMastery,
+            keepMistakesPermanently,
+        )
         saveProgress(updated)
         insertWithOnConflict("next_attempts", null, ContentValues().apply {
             put("id", attempt.id)
@@ -130,12 +136,18 @@ class NextRepository(
     suspend fun recordAttempts(
         attempts: List<NextAttempt>,
         flashMastery: NextFlashMastery,
+        keepMistakesPermanently: Boolean = false,
     ): List<Pair<NextProgress?, NextProgress>> {
         if (attempts.isEmpty()) return emptyList()
         return mutate {
             attempts.map { attempt ->
                 val previous = readProgress(attempt.senseId)
-                val updated = NextScheduler.after(previous ?: NextProgress(attempt.senseId), attempt, flashMastery)
+                val updated = NextScheduler.after(
+                    previous ?: NextProgress(attempt.senseId),
+                    attempt,
+                    flashMastery,
+                    keepMistakesPermanently,
+                )
                 saveProgress(updated)
                 replaceOrThrow("next_attempts", null, ContentValues().apply {
                     put("id", attempt.id)

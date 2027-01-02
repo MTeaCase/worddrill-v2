@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.worddrill.app.R
@@ -73,6 +74,7 @@ fun AppBottomSheet(
     title: String? = null,
     subtitle: String? = null,
     dismissible: Boolean = true,
+    horizontalPadding: Dp = 20.dp,
     trailingHeader: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -126,7 +128,7 @@ fun AppBottomSheet(
                 }
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = horizontalPadding)
                 .padding(top = 4.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

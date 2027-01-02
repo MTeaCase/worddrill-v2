@@ -725,6 +725,7 @@ private fun WordDrillShell(
                                         catalog = catalog,
                                         lookupCatalogs = nextState.lookupCatalogs.ifEmpty { listOf(catalog) },
                                         flashMastery = settings.nextFlashMastery,
+                                        keepMistakesPermanently = settings.keepMistakesPermanently,
                                         accent = settings.accent,
                                         favorites = nextState.snapshot.favorites,
                                         progressMap = nextState.snapshot.progress,

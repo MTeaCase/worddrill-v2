@@ -1146,7 +1146,7 @@ fun NextWordDetailSheet(
         },
         trailingHeader = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { tts.speak(word.word) }) {
+                IconButton(onClick = { tts.speakIgnoringToggle(word.word) }) {
                     Icon(
                         painter = painterResource(R.drawable.ic_volume_up),
                         contentDescription = "朗读",
@@ -1239,7 +1239,7 @@ fun NextWordDetailSheet(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
-                                    .clickable { tts.speak(ex.en) }
+                                    .clickable { tts.speakIgnoringToggle(ex.en) }
                                     .padding(vertical = 3.dp),
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
@@ -1337,7 +1337,7 @@ fun NextWordDetailSheet(
                     ) {
                         Column(
                             modifier = Modifier
-                                .clickable { tts.speak(ph.en) }
+                                .clickable { tts.speakIgnoringToggle(ph.en) }
                                 .padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {

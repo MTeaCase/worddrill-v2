@@ -97,6 +97,7 @@ fun NextSessionScreen(
     catalog: NextCatalog,
     lookupCatalogs: List<NextCatalog> = listOf(catalog),
     flashMastery: NextFlashMastery,
+    keepMistakesPermanently: Boolean = false,
     accent: Accent,
     favorites: Set<String>,
     progressMap: Map<String, NextProgress> = emptyMap(),
@@ -198,7 +199,7 @@ fun NextSessionScreen(
                     timeMs = System.currentTimeMillis(),
                     choice = choice,
                 )
-                val (prev, updated) = nextRepo.recordAttempt(attempt, flashMastery)
+                val (prev, updated) = nextRepo.recordAttempt(attempt, flashMastery, keepMistakesPermanently)
                 liveProgress = liveProgress + (updated.senseId to updated)
                 undoStack.add(
                     NextUndoRecord(
@@ -254,7 +255,7 @@ fun NextSessionScreen(
                         choice = null,
                     )
                 }
-                val results = nextRepo.recordAttempts(attempts, flashMastery)
+                val results = nextRepo.recordAttempts(attempts, flashMastery, keepMistakesPermanently)
                 if (results.isNotEmpty()) {
                     liveProgress = liveProgress + results.associate { (_, updated) -> updated.senseId to updated }
                 }
@@ -417,7 +418,7 @@ fun NextSessionScreen(
                         accent = accent,
                         flipped = flipped,
                         onToggleFlip = { flipped = !flipped },
-                        onSpeak = { tts.speak(it) },
+                        onSpeak = { tts.speakIgnoringToggle(it) },
                         onOpenWord = { previewWord = it },
                         onJudge = { remembered, selectedSenseIds ->
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -451,7 +452,7 @@ fun NextSessionScreen(
                         catalog = catalog,
                         selectedChoice = selectedChoice,
                         nextEnabled = !busy,
-                        onSpeak = { tts.speak(it) },
+                        onSpeak = { tts.speakIgnoringToggle(it) },
                         onSelectChoice = { choice ->
                             if (selectedChoice != null || busy) return@NextMeaningChoiceBody
                             selectedChoice = choice

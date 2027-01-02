@@ -370,6 +370,24 @@ fun MineScreen(
                         )
                         SettingRowDivider()
                         SettingRowItem(
+                            iconRes = R.drawable.ic_error_outline,
+                            iconTint = p.wrong,
+                            iconBg = p.wrongBg,
+                            title = nextText(en, "错题永久保留", "Keep Mistakes Permanently"),
+                            subtitle = nextText(
+                                en,
+                                "开启后答对不自动移出错题本，方便随时反复巩固",
+                                "Keep missed senses in Mistakes even after answering correctly",
+                            ),
+                            trailingContent = {
+                                Switch(
+                                    checked = settings.keepMistakesPermanently,
+                                    onCheckedChange = container.settingsStore::setKeepMistakesPermanently,
+                                )
+                            },
+                        )
+                        SettingRowDivider()
+                        SettingRowItem(
                             iconRes = R.drawable.ic_translate,
                             iconTint = p.cyan,
                             iconBg = p.cyanContainer,

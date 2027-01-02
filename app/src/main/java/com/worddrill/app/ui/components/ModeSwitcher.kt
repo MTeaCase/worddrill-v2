@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -48,7 +49,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -294,89 +297,305 @@ fun AppModeDropdownTrigger(
                     ) {
                         Column(
                             modifier = Modifier
-                                .padding(14.dp)
+                                .padding(12.dp)
                                 .selectableGroup(),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            // 顶部模式解析说明（纯文本标题区，非按钮样式）
-                            Column(
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 4.dp, vertical = 2.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Text(
-                                        text = "切换学习模式",
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = p.textPrimary,
-                                    )
-                                    Text(
-                                        text = "数据独立 · 云同步互通",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = p.textHint,
-                                    )
-                                }
                                 Text(
-                                    text = "两种模式的词库、掌握进度与错题记录彼此隔离，随时切换互不覆盖，且都会随云同步自动备份。",
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 16.5.sp,
-                                    color = p.textSecondary,
+                                    text = "切换模式",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = p.textPrimary,
+                                )
+                                Text(
+                                    text = "数据独立 · 云同步互通",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = p.textHint,
                                 )
                             }
 
-                            Box(
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(1.dp)
-                                    .background(p.divider.copy(alpha = 0.6f)),
-                            )
-
-                            ModeDropdownOptionCard(
-                                title = "标准模式",
-                                badge = "STANDARD",
-                                badgeBg = p.brandContainer,
-                                badgeColor = p.brand,
-                                description = "经典中文释义 · 含高中 3500、四级、固定搭配与自建词表，支持闪卡快刷、拼写听写、易混词辨析与艾宾浩斯复习。",
-                                selected = !isNext,
-                                accentColor = p.brand,
-                                selectedBg = p.brandContainer.copy(alpha = 0.42f),
-                                onClick = {
-                                    if (currentMode != AppMode.STANDARD) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onSelectMode(AppMode.STANDARD)
-                                    }
-                                    expanded = false
-                                },
-                            )
-
-                            ModeDropdownOptionCard(
-                                title = "Next 模式",
-                                badge = "NEXT",
-                                badgeBg = NextHeroMid,
-                                badgeColor = NextAccentCyan,
-                                description = "英文原版释义 · 内置高中 3500（5,186 义项）与四级（6,142 义项），按义项追踪 0–7 级熟练度，支持点词联动查词、英文闪卡与释义四选一。",
-                                selected = isNext,
-                                accentColor = NextAccentCyan,
-                                selectedBg = NextHeroMid.copy(alpha = 0.14f),
-                                onClick = {
-                                    if (currentMode != AppMode.NEXT) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onSelectMode(AppMode.NEXT)
-                                    }
-                                    expanded = false
-                                },
-                            )
+                                    .height(IntrinsicSize.Min),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                ModeVisualPortraitCard(
+                                    title = "标准模式",
+                                    subtitle = "中文释义 · 经典全题型",
+                                    selected = !isNext,
+                                    accentColor = p.brand,
+                                    selectedBg = p.brandContainer.copy(alpha = 0.36f),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
+                                    illustration = { StandardModeSchematic(accent = p.brand, surfaceTint = p.surfaceVariant) },
+                                    onClick = {
+                                        if (currentMode != AppMode.STANDARD) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onSelectMode(AppMode.STANDARD)
+                                        }
+                                        expanded = false
+                                    },
+                                )
+                                ModeVisualPortraitCard(
+                                    title = "Next 模式",
+                                    subtitle = "英英释义 · 0–7 级义项",
+                                    selected = isNext,
+                                    accentColor = NextAccentCyan,
+                                    selectedBg = NextHeroMid.copy(alpha = 0.14f),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
+                                    illustration = { NextModeSchematic() },
+                                    onClick = {
+                                        if (currentMode != AppMode.NEXT) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onSelectMode(AppMode.NEXT)
+                                        }
+                                        expanded = false
+                                    },
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ModeVisualPortraitCard(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    accentColor: Color,
+    selectedBg: Color,
+    illustration: @Composable () -> Unit,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val p = WordDrillThemeTokens.palette
+    val border by animateColorAsState(
+        targetValue = if (selected) accentColor else p.divider,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "modeVisualCardBorder",
+    )
+    val bg by animateColorAsState(
+        targetValue = if (selected) selectedBg else p.surfaceVariant.copy(alpha = 0.45f),
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "modeVisualCardBg",
+    )
+    Surface(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                onClick = onClick,
+            ),
+        shape = RoundedCornerShape(16.dp),
+        color = bg,
+        border = BorderStroke(if (selected) 1.5.dp else 1.dp, border),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxHeight()
+                .padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(92.dp)
+                    .clip(RoundedCornerShape(11.dp)),
+            ) {
+                illustration()
+                // 右上角选中态圆环
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) accentColor else Color.Black.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (selected) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(Color.White),
+                        )
+                    }
+                }
+            }
+            Column(
+                modifier = Modifier.padding(horizontal = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = title,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.textPrimary,
+                )
+                Text(
+                    text = subtitle,
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.sp,
+                    color = p.textSecondary,
+                )
+            }
+        }
+    }
+}
+
+/** 标准模式竖版微缩示意图：浅色卡片 + 单词栏 + 四选一中文释义块 */
+@Composable
+private fun StandardModeSchematic(
+    accent: Color,
+    surfaceTint: Color,
+) {
+    Canvas(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(surfaceTint.copy(alpha = 0.95f), accent.copy(alpha = 0.14f)),
+                ),
+            ),
+    ) {
+        val w = size.width
+        val h = size.height
+        val pad = w * 0.10f
+        // 顶部单词条
+        drawRoundRect(
+            color = accent.copy(alpha = 0.85f),
+            topLeft = Offset(pad, h * 0.16f),
+            size = Size(w * 0.44f, h * 0.13f),
+            cornerRadius = CornerRadius(h * 0.06f),
+        )
+        // 音标小条
+        drawRoundRect(
+            color = accent.copy(alpha = 0.28f),
+            topLeft = Offset(pad, h * 0.34f),
+            size = Size(w * 0.28f, h * 0.07f),
+            cornerRadius = CornerRadius(h * 0.04f),
+        )
+        // 2×2 经典中文四选一选项格
+        val cellW = (w - pad * 2f - w * 0.06f) / 2f
+        val cellH = h * 0.18f
+        val startY = h * 0.50f
+        for (row in 0..1) {
+            for (col in 0..1) {
+                val x = pad + col * (cellW + w * 0.06f)
+                val y = startY + row * (cellH + h * 0.07f)
+                val isHighlight = row == 0 && col == 0
+                drawRoundRect(
+                    color = if (isHighlight) accent.copy(alpha = 0.26f) else Color.White.copy(alpha = 0.72f),
+                    topLeft = Offset(x, y),
+                    size = Size(cellW, cellH),
+                    cornerRadius = CornerRadius(h * 0.06f),
+                )
+                drawRoundRect(
+                    color = if (isHighlight) accent else accent.copy(alpha = 0.28f),
+                    topLeft = Offset(x + cellW * 0.14f, y + cellH * 0.36f),
+                    size = Size(cellW * (if (isHighlight) 0.65f else 0.52f), cellH * 0.28f),
+                    cornerRadius = CornerRadius(h * 0.03f),
+                )
+            }
+        }
+    }
+}
+
+/** Next 模式竖版微缩示意图：深邃科技渐变 + 光棱标 + 英英划线释义 + 0–7 级义项进度条 */
+@Composable
+private fun NextModeSchematic() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(NextHeroStart, NextHeroMid, NextHeroEnd),
+                ),
+            ),
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val pad = w * 0.10f
+            // 右上青蓝微光
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(NextAccentCyan.copy(alpha = 0.28f), Color.Transparent),
+                    center = Offset(w * 0.85f, h * 0.18f),
+                    radius = w * 0.55f,
+                ),
+                radius = w * 0.55f,
+                center = Offset(w * 0.85f, h * 0.18f),
+            )
+            // 英文词头条
+            drawRoundRect(
+                color = Color(0xFFE0F2FE),
+                topLeft = Offset(pad + w * 0.16f, h * 0.17f),
+                size = Size(w * 0.40f, h * 0.11f),
+                cornerRadius = CornerRadius(h * 0.05f),
+            )
+            // 英英释义行 + 青色划线联动词
+            drawRoundRect(
+                color = Color(0xFFBAE6FD).copy(alpha = 0.35f),
+                topLeft = Offset(pad, h * 0.38f),
+                size = Size(w * 0.46f, h * 0.075f),
+                cornerRadius = CornerRadius(h * 0.03f),
+            )
+            drawRoundRect(
+                color = NextAccentCyan.copy(alpha = 0.90f),
+                topLeft = Offset(pad + w * 0.50f, h * 0.38f),
+                size = Size(w * 0.28f, h * 0.075f),
+                cornerRadius = CornerRadius(h * 0.03f),
+            )
+            drawRoundRect(
+                color = Color(0xFFBAE6FD).copy(alpha = 0.28f),
+                topLeft = Offset(pad, h * 0.51f),
+                size = Size(w * 0.68f, h * 0.07f),
+                cornerRadius = CornerRadius(h * 0.03f),
+            )
+            // 底部 0–7 级义项分段进度条
+            val segments = 7
+            val gap = w * 0.025f
+            val totalBarW = w - pad * 2f
+            val segW = (totalBarW - gap * (segments - 1)) / segments
+            for (i in 0 until segments) {
+                val active = i < 5
+                drawRoundRect(
+                    color = if (active) {
+                        if (i < 3) NextAccentCyan else NextAccentIndigo
+                    } else {
+                        Color.White.copy(alpha = 0.14f)
+                    },
+                    topLeft = Offset(pad + i * (segW + gap), h * 0.72f),
+                    size = Size(segW, h * 0.12f),
+                    cornerRadius = CornerRadius(h * 0.04f),
+                )
+            }
+        }
+        NextBrandIcon(
+            size = 13.dp,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(start = 10.dp, top = 12.dp),
+        )
     }
 }
 

@@ -96,6 +96,7 @@ fun NextOnboardingSheet(
         AppBottomSheet(
             onDismissRequest = onSkip,
             dismissible = false,
+            horizontalPadding = 12.dp,
         ) {
             Column(
                 modifier = Modifier
