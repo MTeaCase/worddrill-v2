@@ -409,7 +409,23 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
         }
         val chosen = mutableListOf<Meaning>()
         fun available(item: Meaning) = chosen.none { it.conflicts(item, allowedHead) }
-        val pool = top.toMutableList()
+        val matchingPool = if (
+            style == ChoiceStyle.CLOZE_CHOICE &&
+            targetShape != FormShape.BASE &&
+            targetShape != FormShape.OTHER
+        ) {
+            top.filter { cand ->
+                val cw = wordsById[cand.item.sense.wordId] ?: return@filter false
+                clozeHasMatchingForm(cw, targetShape, answer.sense.partOfSpeech)
+            }.toMutableList()
+        } else {
+            mutableListOf()
+        }
+        val pool = if (matchingPool.distinctBy { it.item.sense.wordId }.size >= 3) {
+            matchingPool
+        } else {
+            top.toMutableList()
+        }
         while (chosen.size < 3 && pool.isNotEmpty()) {
             var draw = random.nextDouble(pool.sumOf { it.weight })
             val pick = pool.firstOrNull {
