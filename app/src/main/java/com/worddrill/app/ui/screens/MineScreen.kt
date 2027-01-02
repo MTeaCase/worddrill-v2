@@ -66,10 +66,13 @@ import com.worddrill.app.domain.model.ColorSchemePreset
 import com.worddrill.app.domain.model.KnownBehavior
 import com.worddrill.app.domain.model.ThemeMode
 import com.worddrill.app.domain.next.AppMode
+import com.worddrill.app.domain.next.NextCefrLevel
 import com.worddrill.app.domain.next.NextFlashMastery
 import com.worddrill.app.ui.MainUiState
 import com.worddrill.app.ui.next.LocalNextEnglishUi
+import com.worddrill.app.ui.next.NextCefrFilterSheet
 import com.worddrill.app.ui.next.NextUiState
+import com.worddrill.app.ui.next.nextBookLabel
 import com.worddrill.app.ui.next.nextText
 import com.worddrill.app.data.sync.SyncOutcome
 import com.worddrill.app.ui.components.AppBottomSheet
@@ -128,6 +131,7 @@ fun MineScreen(
     var showGoalDialog by remember { mutableStateOf(false) }
     var showKnownBehaviorSheet by remember { mutableStateOf(false) }
     var showNextFlashMasterySheet by remember { mutableStateOf(false) }
+    var showNextCefrSheet by remember { mutableStateOf(false) }
     var showQuotaDialog by remember { mutableStateOf(false) }
     var showExamDialog by remember { mutableStateOf(false) }
     var showRateDialog by remember { mutableStateOf(false) }
@@ -340,6 +344,29 @@ fun MineScreen(
                                     },
                                 )
                             },
+                        )
+                        SettingRowDivider()
+                        val cefrSummary = remember(settings.nextMeaningCefrLevels, en) {
+                            val sorted = NextCefrLevel.entries.filter { it in settings.nextMeaningCefrLevels }
+                            when {
+                                sorted.isEmpty() -> nextText(en, "全部等级", "All Levels")
+                                sorted.size <= 3 -> sorted.joinToString(" · ") { it.code }
+                                else -> nextText(en, "${sorted.size} 个等级", "${sorted.size} levels")
+                            }
+                        }
+                        SettingRowItem(
+                            iconRes = R.drawable.ic_tune,
+                            iconTint = p.cyan,
+                            iconBg = p.cyanContainer,
+                            title = nextText(en, "CEFR 难度范围", "CEFR Level Range"),
+                            subtitle = nextText(
+                                en,
+                                "作用于 Next 全部练习与复习抽题（错题本与词库保持全量）",
+                                "Applies globally to Next drills & reviews (Mistakes & Library stay full)",
+                            ),
+                            trailingText = cefrSummary,
+                            showChevron = true,
+                            onClick = { showNextCefrSheet = true },
                         )
                         SettingRowDivider()
                         SettingRowItem(
@@ -1215,14 +1242,19 @@ fun MineScreen(
     }
 
     if (showNextFlashMasterySheet) {
+        val en = LocalNextEnglishUi.current
         AppBottomSheet(
             onDismissRequest = { showNextFlashMasterySheet = false },
-            title = "闪卡掌握等级",
-            subtitle = "选择 Next 英文闪卡点「记得」时的升级规则（7 级为已掌握）",
+            title = nextText(en, "闪卡掌握等级", "Flashcard Mastery"),
+            subtitle = nextText(
+                en,
+                "Next 词汇义项掌握等级独立计算，分为 0～7 级（7 级为已掌握）",
+                "Next tracks each word sense independently from Level 0 to 7 (Level 7 = Mastered)",
+            ),
         ) {
             SheetOptionCard(
-                title = "升一级",
-                subtitle = "每次点「记得」将该义项掌握等级 +1，逐步进入长期复习",
+                title = nextText(en, "升一级", "Level Up (+1)"),
+                subtitle = nextText(en, "每次点「记得」将所选义项掌握等级 +1，逐步进入长期复习", "Increase selected sense(s) by +1 along the spaced review curve"),
                 selected = settings.nextFlashMastery == NextFlashMastery.LEVEL_UP,
                 onClick = {
                     container.settingsStore.setNextFlashMastery(NextFlashMastery.LEVEL_UP)
@@ -1230,8 +1262,8 @@ fun MineScreen(
                 },
             )
             SheetOptionCard(
-                title = "标为已掌握",
-                subtitle = "点「记得」直接将该义项设为 7 级（已掌握）",
+                title = nextText(en, "标为已掌握", "Mark Mastered"),
+                subtitle = nextText(en, "点「记得」直接将所选义项设为 7 级（已掌握）", "Jump selected sense(s) straight to Level 7 (Mastered)"),
                 selected = settings.nextFlashMastery == NextFlashMastery.MASTERED,
                 onClick = {
                     container.settingsStore.setNextFlashMastery(NextFlashMastery.MASTERED)
@@ -1239,6 +1271,21 @@ fun MineScreen(
                 },
             )
         }
+    }
+
+    if (showNextCefrSheet) {
+        val en = LocalNextEnglishUi.current
+        NextCefrFilterSheet(
+            bookName = nextBookLabel(nextState.bookId, en),
+            selectedLevels = settings.nextMeaningCefrLevels,
+            levelCounts = nextState.cefrWordCounts,
+            onDismiss = { showNextCefrSheet = false },
+            onApply = { levels ->
+                container.settingsStore.setNextMeaningCefrLevels(levels)
+                onRefreshNext()
+                showNextCefrSheet = false
+            },
+        )
     }
 
     if (showHelpDialog) {

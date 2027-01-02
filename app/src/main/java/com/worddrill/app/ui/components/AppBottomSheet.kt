@@ -34,8 +34,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
@@ -70,11 +72,15 @@ fun AppBottomSheet(
     modifier: Modifier = Modifier,
     title: String? = null,
     subtitle: String? = null,
+    dismissible: Boolean = true,
     trailingHeader: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val p = WordDrillThemeTokens.palette
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { dismissible || it != SheetValue.Hidden },
+    )
     var contentShown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { contentShown = true }
     val contentScale by animateFloatAsState(
@@ -89,20 +95,25 @@ fun AppBottomSheet(
     )
 
     ModalBottomSheet(
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = { if (dismissible) onDismissRequest() },
         sheetState = sheetState,
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = dismissible),
         containerColor = p.surface,
         contentColor = p.textPrimary,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = {
-            Box(
-                modifier = Modifier
-                    .padding(top = 10.dp, bottom = 6.dp)
-                    .width(38.dp)
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(p.divider),
-            )
+        dragHandle = if (dismissible) {
+            {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 10.dp, bottom = 6.dp)
+                        .width(38.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(p.divider),
+                )
+            }
+        } else {
+            { Spacer(Modifier.height(10.dp)) }
         },
     ) {
         Column(

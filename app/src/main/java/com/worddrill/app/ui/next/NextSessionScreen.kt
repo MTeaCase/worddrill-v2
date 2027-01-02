@@ -85,9 +85,7 @@ import kotlin.math.abs
 
 private data class NextUndoRecord(
     val cardIndex: Int,
-    val attemptId: String,
-    val senseId: String,
-    val previousProgress: NextProgress?,
+    val records: List<Triple<String, String, NextProgress?>>,
     val kind: NextKind,
     val correct: Boolean,
 )
@@ -124,6 +122,7 @@ fun NextSessionScreen(
     var flipped by remember(cards, index) { mutableStateOf(false) }
     var busy by remember(cards) { mutableStateOf(false) }
     var previewWord by remember { mutableStateOf<NextWord?>(null) }
+    var liveProgress by remember(cards, progressMap) { mutableStateOf(progressMap) }
     val undoStack = remember(cards) { mutableStateListOf<NextUndoRecord>() }
 
     val title = when (mode) {
@@ -199,13 +198,12 @@ fun NextSessionScreen(
                     timeMs = System.currentTimeMillis(),
                     choice = choice,
                 )
-                val (prev, _) = nextRepo.recordAttempt(attempt, flashMastery)
+                val (prev, updated) = nextRepo.recordAttempt(attempt, flashMastery)
+                liveProgress = liveProgress + (updated.senseId to updated)
                 undoStack.add(
                     NextUndoRecord(
                         cardIndex = capturedIndex,
-                        attemptId = attempt.id,
-                        senseId = capturedCard.sense.id,
-                        previousProgress = prev,
+                        records = listOf(Triple(attempt.id, capturedCard.sense.id, prev)),
                         kind = capturedCard.kind,
                         correct = correct,
                     ),
@@ -228,13 +226,72 @@ fun NextSessionScreen(
         }
     }
 
+    fun submitFlashcard(remembered: Boolean, selectedSenseIds: Set<String>) {
+        if (busy) return
+        val capturedIndex = index
+        val capturedCard = card
+        val targetSenseIds = if (remembered) {
+            val ordered = capturedCard.word.senses.map { it.id }.filter { it in selectedSenseIds }
+            ordered.ifEmpty { listOf(capturedCard.sense.id) }
+        } else {
+            listOf(capturedCard.sense.id)
+        }
+        busy = true
+        scope.launch {
+            try {
+                val now = System.currentTimeMillis()
+                val today = NextDays.todayIso()
+                val attempts = targetSenseIds.mapIndexed { idx, sid ->
+                    NextAttempt(
+                        id = if (idx == 0 && sid == capturedCard.sense.id) capturedCard.attemptId else UUID.randomUUID().toString(),
+                        sessionId = sessionId,
+                        mode = mode,
+                        senseId = sid,
+                        kind = NextKind.FLASH,
+                        correct = remembered,
+                        day = today,
+                        timeMs = now + idx,
+                        choice = null,
+                    )
+                }
+                val results = nextRepo.recordAttempts(attempts, flashMastery)
+                if (results.isNotEmpty()) {
+                    liveProgress = liveProgress + results.associate { (_, updated) -> updated.senseId to updated }
+                }
+                val undoTriples = attempts.zip(results).map { (att, pair) ->
+                    Triple(att.id, att.senseId, pair.first)
+                }
+                undoStack.add(
+                    NextUndoRecord(
+                        cardIndex = capturedIndex,
+                        records = undoTriples,
+                        kind = NextKind.FLASH,
+                        correct = remembered,
+                    ),
+                )
+                flashTotal++
+                if (remembered) flashCorrect++
+                index = capturedIndex + 1
+            } catch (_: Exception) {
+                // keep card on failure
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     fun undoLast() {
         if (busy || undoStack.isEmpty()) return
         busy = true
         scope.launch {
             try {
                 val last = undoStack.last()
-                nextRepo.undoAttempt(last.attemptId, last.senseId, last.previousProgress)
+                nextRepo.undoAttempts(last.records)
+                liveProgress = liveProgress.toMutableMap().apply {
+                    last.records.forEach { (_, sid, prev) ->
+                        if (prev == null) remove(sid) else put(sid, prev)
+                    }
+                }
                 undoStack.removeAt(undoStack.lastIndex)
                 if (last.kind == NextKind.FLASH) {
                     flashTotal = (flashTotal - 1).coerceAtLeast(0)
@@ -356,14 +413,15 @@ fun NextSessionScreen(
                         card = card,
                         catalog = catalog,
                         lookupCatalogs = lookupCatalogs,
+                        progressMap = liveProgress,
                         accent = accent,
                         flipped = flipped,
                         onToggleFlip = { flipped = !flipped },
                         onSpeak = { tts.speak(it) },
                         onOpenWord = { previewWord = it },
-                        onJudge = { remembered ->
+                        onJudge = { remembered, selectedSenseIds ->
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            submitAnswer(correct = remembered, choice = null, advanceImmediately = true)
+                            submitFlashcard(remembered = remembered, selectedSenseIds = selectedSenseIds)
                         },
                     )
                 }
@@ -413,7 +471,7 @@ fun NextSessionScreen(
             word = w,
             catalog = catalog,
             lookupCatalogs = lookupCatalogs,
-            progressMap = progressMap,
+            progressMap = liveProgress,
             isFavorite = w.id in favorites,
             accent = accent,
             tts = tts,
@@ -430,21 +488,43 @@ private fun NextFlashcardBody(
     card: NextCard,
     catalog: NextCatalog,
     lookupCatalogs: List<NextCatalog>,
+    progressMap: Map<String, NextProgress>,
     accent: Accent,
     flipped: Boolean,
     onToggleFlip: () -> Unit,
     onSpeak: (String) -> Unit,
     onOpenWord: (NextWord) -> Unit,
-    onJudge: (Boolean) -> Unit,
+    onJudge: (Boolean, Set<String>) -> Unit,
 ) {
     val p = WordDrillThemeTokens.palette
+    val en = LocalNextEnglishUi.current
     val scope = rememberCoroutineScope()
     val offsetX = remember(card.attemptId) { Animatable(0f) }
+    var selectedSenseIds by remember(card.attemptId) { mutableStateOf(setOf(card.sense.id)) }
     val phonetic = if (accent == Accent.UK) {
         card.word.phoneticUk.ifBlank { card.word.phoneticUs }
     } else {
         card.word.phoneticUs.ifBlank { card.word.phoneticUk }
     }
+    val allSenses = card.word.senses
+    val senseIndex = remember(card.attemptId) {
+        allSenses.indexOfFirst { it.id == card.sense.id }.coerceAtLeast(0)
+    }
+    val otherSenses = remember(card.attemptId) {
+        allSenses.filter { it.id != card.sense.id }
+    }
+    val frontContextHint = remember(card.attemptId) {
+        val raw = card.sense.primaryExample?.en.orEmpty().trim()
+        if (raw.isBlank()) return@remember null
+        val variants = (card.word.forms + card.word.word)
+            .filter { it.isNotBlank() }
+            .sortedByDescending { it.length }
+            .joinToString("|") { Regex.escape(it) }
+        if (variants.isBlank()) return@remember null
+        val regex = Regex("(?<![\\p{L}\\p{N}_])(?:$variants)(?![\\p{L}\\p{N}_])", RegexOption.IGNORE_CASE)
+        if (regex.containsMatchIn(raw)) regex.replace(raw, "____") else null
+    }
+    val canConfirmRemember = allSenses.size <= 1 || selectedSenseIds.isNotEmpty()
 
     LaunchedEffect(card.attemptId) {
         offsetX.snapTo(0f)
@@ -458,15 +538,21 @@ private fun NextFlashcardBody(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .pointerInput(card.attemptId) {
+                .pointerInput(card.attemptId, canConfirmRemember, selectedSenseIds) {
                     detectHorizontalDragGestures(
                         onDragEnd = {
                             val current = offsetX.value
                             if (abs(current) > 170f) {
                                 val remembered = current > 0f
-                                scope.launch {
-                                    offsetX.animateTo(if (remembered) 900f else -900f, spring(stiffness = Spring.StiffnessMedium))
-                                    onJudge(remembered)
+                                if (remembered && !canConfirmRemember) {
+                                    scope.launch {
+                                        offsetX.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow))
+                                    }
+                                } else {
+                                    scope.launch {
+                                        offsetX.animateTo(if (remembered) 900f else -900f, spring(stiffness = Spring.StiffnessMedium))
+                                        onJudge(remembered, selectedSenseIds)
+                                    }
                                 }
                             } else {
                                 scope.launch {
@@ -519,14 +605,25 @@ private fun NextFlashcardBody(
                         ) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 PillBadge(card.sense.partOfSpeech, p.surfaceVariant, p.textSecondary)
-                                PillBadge(if (accent == Accent.UK) "英式" else "美式", p.brandContainer, p.brand)
+                                if (allSenses.size > 1) {
+                                    PillBadge(
+                                        text = nextText(en, "义项 ${senseIndex + 1}/${allSenses.size}", "Sense ${senseIndex + 1}/${allSenses.size}"),
+                                        containerColor = p.cyanContainer,
+                                        contentColor = p.cyan,
+                                    )
+                                }
+                                PillBadge(
+                                    if (accent == Accent.UK) nextText(en, "英式", "UK") else nextText(en, "美式", "US"),
+                                    p.brandContainer,
+                                    p.brand,
+                                )
                                 if (card.sense.isRare) {
-                                    PillBadge("僻义", p.warmBg, p.warn)
+                                    PillBadge(nextText(en, "僻义", "Rare"), p.warmBg, p.warn)
                                 }
                             }
                             if (abs(drag) > 55f) {
                                 PillBadge(
-                                    text = if (drag > 0f) "记得" else "忘了",
+                                    text = if (drag > 0f) nextText(en, "记得", "Known") else nextText(en, "忘了", "Forgot"),
                                     containerColor = if (drag > 0f) p.correctBg else p.wrongBg,
                                     contentColor = if (drag > 0f) p.correct else p.wrong,
                                 )
@@ -536,7 +633,7 @@ private fun NextFlashcardBody(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 20.dp),
+                                .padding(vertical = 16.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
@@ -566,11 +663,44 @@ private fun NextFlashcardBody(
                                 ) {
                                     Icon(
                                         painter = painterResource(R.drawable.ic_volume_up),
-                                        contentDescription = "朗读",
+                                        contentDescription = nextText(en, "朗读", "Speak"),
                                         tint = p.brand,
                                         modifier = Modifier.size(16.dp),
                                     )
-                                    Text("朗读发音", fontSize = 13.sp, color = p.brand, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        nextText(en, "朗读发音", "Pronounce"),
+                                        fontSize = 13.sp,
+                                        color = p.brand,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+
+                            if (!flipped && frontContextHint != null) {
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 6.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = p.surfaceVariant.copy(alpha = 0.65f),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Text(
+                                            text = nextText(en, "当前考察语境提示", "Context hint for this sense"),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = p.textHint,
+                                        )
+                                        Text(
+                                            text = frontContextHint,
+                                            fontSize = 13.sp,
+                                            lineHeight = 19.sp,
+                                            color = p.textSecondary,
+                                        )
+                                    }
                                 }
                             }
 
@@ -578,55 +708,209 @@ private fun NextFlashcardBody(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(top = 12.dp),
+                                        .padding(top = 10.dp),
                                     verticalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    if (card.sense.hasEnglishDefinition) {
-                                        NextLinkedDefinition(
-                                            definition = card.sense.definitionEn.orEmpty(),
-                                            ownerWordId = card.word.id,
-                                            catalog = catalog,
-                                            lookupCatalogs = lookupCatalogs,
-                                            onOpenWord = onOpenWord,
-                                        )
-                                    }
-                                    if (card.sense.definitionZh.isNotBlank()) {
-                                        Text(
-                                            text = card.sense.definitionZh,
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = p.textSecondary,
-                                        )
-                                    }
-                                    if (card.sense.usageNote.isNotBlank()) {
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = p.surfaceVariant,
+                                    val primaryChecked = card.sense.id in selectedSenseIds
+                                    val primaryLevel = progressMap[card.sense.id]?.level
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = if (primaryChecked && allSenses.size > 1) {
+                                            p.brandContainer.copy(alpha = 0.22f)
+                                        } else {
+                                            p.surfaceVariant.copy(alpha = 0.45f)
+                                        },
+                                        border = BorderStroke(
+                                            width = if (primaryChecked && allSenses.size > 1) 1.2.dp else 1.dp,
+                                            color = if (primaryChecked && allSenses.size > 1) p.brand.copy(alpha = 0.5f) else p.divider,
+                                        ),
+                                        onClick = {
+                                            if (allSenses.size > 1) {
+                                                selectedSenseIds = if (primaryChecked) {
+                                                    selectedSenseIds - card.sense.id
+                                                } else {
+                                                    selectedSenseIds + card.sense.id
+                                                }
+                                            }
+                                        },
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
-                                            Text(
-                                                text = card.sense.usageNote,
-                                                fontSize = 12.5.sp,
-                                                lineHeight = 18.sp,
-                                                color = p.textSecondary,
-                                                modifier = Modifier.padding(12.dp),
-                                            )
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    if (allSenses.size > 1) {
+                                                        Icon(
+                                                            painter = painterResource(
+                                                                if (primaryChecked) R.drawable.ic_check_circle else R.drawable.ic_radio_unchecked,
+                                                            ),
+                                                            contentDescription = null,
+                                                            tint = if (primaryChecked) p.brand else p.textHint,
+                                                            modifier = Modifier.size(18.dp),
+                                                        )
+                                                        PillBadge(
+                                                            text = nextText(en, "当前义项", "Current"),
+                                                            containerColor = p.brandContainer,
+                                                            contentColor = p.brand,
+                                                        )
+                                                    }
+                                                    PillBadge(card.sense.partOfSpeech, p.surfaceVariant, p.textSecondary)
+                                                }
+                                                PillBadge(
+                                                    text = primaryLevel?.let { "L$it" } ?: nextText(en, "新义项", "New"),
+                                                    containerColor = if (primaryLevel == 7) p.mintContainer else p.surfaceVariant,
+                                                    contentColor = if (primaryLevel == 7) p.mint else p.textSecondary,
+                                                )
+                                            }
+                                            if (card.sense.hasEnglishDefinition) {
+                                                NextLinkedDefinition(
+                                                    definition = card.sense.definitionEn.orEmpty(),
+                                                    ownerWordId = card.word.id,
+                                                    catalog = catalog,
+                                                    lookupCatalogs = lookupCatalogs,
+                                                    onOpenWord = onOpenWord,
+                                                )
+                                            }
+                                            if (card.sense.definitionZh.isNotBlank()) {
+                                                Text(
+                                                    text = card.sense.definitionZh,
+                                                    fontSize = 14.5.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = p.textSecondary,
+                                                )
+                                            }
+                                            if (card.sense.usageNote.isNotBlank()) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    color = p.surfaceVariant,
+                                                ) {
+                                                    Text(
+                                                        text = card.sense.usageNote,
+                                                        fontSize = 12.sp,
+                                                        lineHeight = 17.sp,
+                                                        color = p.textSecondary,
+                                                        modifier = Modifier.padding(10.dp),
+                                                    )
+                                                }
+                                            }
+                                            card.sense.primaryExample?.let { ex ->
+                                                Surface(
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    color = p.surfaceContainer,
+                                                    onClick = { onSpeak(ex.en) },
+                                                ) {
+                                                    Column(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(10.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                                                    ) {
+                                                        Text(ex.en, fontSize = 13.sp, color = p.textPrimary)
+                                                        if (ex.zh.isNotBlank()) {
+                                                            Text(ex.zh, fontSize = 11.5.sp, color = p.textHint)
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
-                                    card.sense.primaryExample?.let { ex ->
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = p.surfaceContainer,
-                                            onClick = { onSpeak(ex.en) },
-                                        ) {
-                                            Column(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(12.dp),
-                                                verticalArrangement = Arrangement.spacedBy(3.dp),
+
+                                    if (otherSenses.isNotEmpty()) {
+                                        Text(
+                                            text = nextText(
+                                                en,
+                                                "同词其他义项（点选可一并提升掌握度）",
+                                                "Other senses (tap to also level up)",
+                                            ),
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = p.textHint,
+                                            modifier = Modifier.padding(top = 2.dp, start = 2.dp),
+                                        )
+                                        otherSenses.forEach { other ->
+                                            val checked = other.id in selectedSenseIds
+                                            val lv = progressMap[other.id]?.level
+                                            Surface(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = if (checked) p.brandContainer.copy(alpha = 0.22f) else p.surfaceVariant.copy(alpha = 0.35f),
+                                                border = BorderStroke(
+                                                    width = if (checked) 1.2.dp else 1.dp,
+                                                    color = if (checked) p.brand.copy(alpha = 0.5f) else p.divider.copy(alpha = 0.7f),
+                                                ),
+                                                onClick = {
+                                                    selectedSenseIds = if (checked) {
+                                                        selectedSenseIds - other.id
+                                                    } else {
+                                                        selectedSenseIds + other.id
+                                                    }
+                                                },
                                             ) {
-                                                Text(ex.en, fontSize = 13.5.sp, color = p.textPrimary)
-                                                if (ex.zh.isNotBlank()) {
-                                                    Text(ex.zh, fontSize = 12.sp, color = p.textHint)
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 11.dp, vertical = 10.dp),
+                                                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                                                    verticalAlignment = Alignment.Top,
+                                                ) {
+                                                    Icon(
+                                                        painter = painterResource(
+                                                            if (checked) R.drawable.ic_check_circle else R.drawable.ic_radio_unchecked,
+                                                        ),
+                                                        contentDescription = null,
+                                                        tint = if (checked) p.brand else p.textHint,
+                                                        modifier = Modifier
+                                                            .padding(top = 2.dp)
+                                                            .size(18.dp),
+                                                    )
+                                                    Column(
+                                                        modifier = Modifier.weight(1f),
+                                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                        ) {
+                                                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                                PillBadge(other.partOfSpeech, p.surfaceVariant, p.textSecondary)
+                                                                if (other.isRare) {
+                                                                    PillBadge(nextText(en, "僻义", "Rare"), p.warmBg, p.warn)
+                                                                }
+                                                            }
+                                                            Text(
+                                                                text = lv?.let { "L$it" } ?: nextText(en, "新", "New"),
+                                                                fontSize = 11.sp,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                color = if (lv == 7) p.mint else p.textHint,
+                                                            )
+                                                        }
+                                                        if (other.hasEnglishDefinition) {
+                                                            NextLinkedDefinition(
+                                                                definition = other.definitionEn.orEmpty(),
+                                                                ownerWordId = card.word.id,
+                                                                catalog = catalog,
+                                                                lookupCatalogs = lookupCatalogs,
+                                                                onOpenWord = onOpenWord,
+                                                            )
+                                                        }
+                                                        if (other.definitionZh.isNotBlank()) {
+                                                            Text(
+                                                                text = other.definitionZh,
+                                                                fontSize = 13.sp,
+                                                                color = p.textSecondary,
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -636,7 +920,14 @@ private fun NextFlashcardBody(
                         }
 
                         Text(
-                            text = if (flipped) "左滑忘了 · 右滑记得" else "轻点卡片翻面查看释义 · 左滑忘 / 右滑过",
+                            text = when {
+                                flipped && allSenses.size > 1 && selectedSenseIds.isEmpty() ->
+                                    nextText(en, "请至少勾选 1 个义项，或点击「忘了」", "Select at least 1 sense, or tap Forgot")
+                                flipped && allSenses.size > 1 ->
+                                    nextText(en, "已选 ${selectedSenseIds.size} 个义项 · 左滑忘 / 右滑仅提升已选义项", "${selectedSenseIds.size} sense(s) selected · swipe right to level up selected")
+                                flipped -> nextText(en, "左滑忘了 · 右滑记得", "Swipe left Forgot · right Known")
+                                else -> nextText(en, "轻点卡片翻面查看全部义项 · 左滑忘 / 右滑过", "Tap to flip & view senses · swipe left/right")
+                            },
                             fontSize = 12.sp,
                             color = p.textHint,
                             textAlign = TextAlign.Center,
@@ -659,10 +950,10 @@ private fun NextFlashcardBody(
                 shape = RoundedCornerShape(999.dp),
                 color = p.wrongBg,
                 border = BorderStroke(1.dp, p.wrong.copy(alpha = 0.25f)),
-                onClick = { onJudge(false) },
+                onClick = { onJudge(false, selectedSenseIds) },
             ) {
                 Box(modifier = Modifier.padding(vertical = 13.dp), contentAlignment = Alignment.Center) {
-                    Text(nextText(LocalNextEnglishUi.current, "忘了 (左滑)", "Forgot"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = p.wrong)
+                    Text(nextText(en, "忘了 (左滑)", "Forgot"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = p.wrong)
                 }
             }
             Surface(
@@ -672,17 +963,23 @@ private fun NextFlashcardBody(
                 onClick = onToggleFlip,
             ) {
                 Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp), contentAlignment = Alignment.Center) {
-                    Text(nextText(LocalNextEnglishUi.current, "翻面", "Flip"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = p.textPrimary)
+                    Text(nextText(en, "翻面", "Flip"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = p.textPrimary)
                 }
             }
             Surface(
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(999.dp),
-                color = p.correct,
-                onClick = { onJudge(true) },
+                color = if (canConfirmRemember) p.correct else p.correct.copy(alpha = 0.38f),
+                enabled = canConfirmRemember,
+                onClick = { onJudge(true, selectedSenseIds) },
             ) {
                 Box(modifier = Modifier.padding(vertical = 13.dp), contentAlignment = Alignment.Center) {
-                    Text(nextText(LocalNextEnglishUi.current, "记得 (右滑)", "Known"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    val label = if (flipped && allSenses.size > 1) {
+                        nextText(en, "记得 (${selectedSenseIds.size} 义项)", "Known (${selectedSenseIds.size})")
+                    } else {
+                        nextText(en, "记得 (右滑)", "Known")
+                    }
+                    Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 }
             }
         }

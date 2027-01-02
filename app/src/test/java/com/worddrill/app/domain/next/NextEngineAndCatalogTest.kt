@@ -87,6 +87,79 @@ class NextEngineAndCatalogTest {
     }
 
     @Test
+    fun seededChoicesPreferMatchingPartsOfSpeechAndVaryWithoutConflicts() {
+        val verbs = listOf("sail", "bake", "jump", "walk", "read", "sing", "send", "draw", "wash", "swim", "ride", "talk")
+        val nouns = listOf("book", "desk", "roof", "fish")
+        val words = (nouns + verbs + listOf("play", "game")).map { head ->
+            val translation = when (head) {
+                "play", "game" -> "玩"
+                "walk", "ride" -> "出行"
+                else -> ""
+            }
+            val sense = catalog.senses.first().copy(
+                id = head, wordId = head, word = head, partOfSpeech = if (head in nouns) "noun" else "verb",
+                definitionEn = "to $head", definitionZh = translation, examples = emptyList(),
+            )
+            catalog.words.first().copy(id = head, word = head, senses = listOf(sense), forms = emptySet())
+        }
+        val choices = NextCatalog(catalog.bookId, words)
+        val answer = choices.sensesById.getValue("play")
+        for (generate in listOf(choices::generateMeaningQuestion, choices::generateListenMeaningQuestion,
+            choices::generateListenWordQuestion)) {
+            val sets = (0 until 24).map { seed ->
+                val question = requireNotNull(generate(answer, Random(seed)))
+                assertEquals(4, question.options.size)
+                val wrong = (question.options - question.correct).map { it.removePrefix("to ") }.toSet()
+                assertEquals(3, wrong.size)
+                assertTrue(wrong.all { it in verbs })
+                assertFalse("walk" in wrong && "ride" in wrong)
+                wrong
+            }
+            assertTrue(sets.distinct().size > 1)
+        }
+    }
+
+    @Test
+    fun conflictingTopCandidatesFallBackToOtherWords() {
+        val boat = catalog.wordsById.getValue("w5")
+        val senses = List(12) { boat.senses.single().copy(id = "boat$it", partOfSpeech = "verb") }
+        val study = catalog.sensesById.getValue("study").copy(partOfSpeech = "verb")
+        val choices = NextCatalog(catalog.bookId, listOf(
+            catalog.words.first().copy(senses = listOf(study)), boat.copy(senses = senses),
+            catalog.wordsById.getValue("w6"), catalog.wordsById.getValue("w7"),
+        ))
+        val question = requireNotNull(choices.generateListenWordQuestion(study, Random(4)))
+        assertEquals(setOf("learn", "sail", "bake", "jump"), question.options.toSet())
+    }
+
+    @Test
+    fun globalCefrFiltersStatsAndPlansButKeepsHistoricalMistakes() {
+        val filtered = NextPlanner(catalog, Random(8), skipMastered = true, cefrLevels = setOf(NextCefrLevel.B2))
+        val states = listOf(
+            NextProgress("study", dueDay = today),
+            NextProgress("boat", dueDay = "2025-12-30", mistakeActive = true),
+            NextProgress("oven", level = NextScheduler.masteredLevel, mistakeActive = true),
+        ).associateBy { it.senseId }
+        assertEquals(listOf("study"), filtered.due(states, today).map { it.id })
+        assertEquals(listOf("teach"), filtered.newSenses(states).map { it.id })
+        assertEquals(today, filtered.nextDueDay(states))
+        val modes = listOf(
+            NextPracticeMode.TODAY, NextPracticeMode.DUE, NextPracticeMode.SPECIAL_FLASH,
+            NextPracticeMode.SPECIAL_MEANING, NextPracticeMode.SPECIAL_LISTEN_MEANING, NextPracticeMode.SPECIAL_LISTEN_WORD,
+        )
+        for (mode in modes) {
+            val expected = if (mode == NextPracticeMode.DUE) setOf("study") else setOf("study", "teach")
+            assertEquals(expected, filtered.plan(mode, states, today).map { it.sense.id }.toSet())
+            val overrideCards = filtered.plan(mode, states, today, cefrLevels = setOf(NextCefrLevel.A2))
+            assertEquals("boat", overrideCards.single().sense.id)
+        }
+        assertEquals(setOf("boat", "oven"), filtered.mistakes(states).map { it.id }.toSet())
+        assertEquals("boat", filtered.practiceMistakes(states).single().id)
+        val mistakes = filtered.plan(NextPracticeMode.MISTAKES, states, today, cefrLevels = setOf(NextCefrLevel.C2))
+        assertEquals("boat", mistakes.single().sense.id)
+    }
+
+    @Test
     fun meaningCefrFilterKeepsBothB2SensesAndUsesOtherWordsForDistractors() {
         val cards = planner.plan(
             NextPracticeMode.SPECIAL_MEANING, emptyMap(), today, cefrLevels = setOf(NextCefrLevel.B2),

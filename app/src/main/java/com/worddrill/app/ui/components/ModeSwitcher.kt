@@ -74,8 +74,101 @@ private val NextHeroStart = Color(0xFF0A1020)
 private val NextHeroMid = Color(0xFF10203A)
 private val NextHeroEnd = Color(0xFF0D354A)
 private val NextAccentCyan = Color(0xFF38BDF8)
+private val NextAccentIndigo = Color(0xFF818CF8)
 private val NextAccentGlow = Color(0x3338BDF8)
 private val NextAccentVioletGlow = Color(0x286366F1)
+
+/**
+ * 极简几何折线 / 光棱标矢量图标（Linear / Codex 风格）：
+ * 左侧精准菱形光棱 + 右侧锐利前向折线，统一用于 Next 顶栏、引导页与模式切换。
+ */
+@Composable
+fun NextBrandIcon(
+    modifier: Modifier = Modifier,
+    size: Dp = 15.dp,
+    primaryColor: Color = NextAccentCyan,
+    secondaryColor: Color = NextAccentIndigo,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = (w * 0.13f).coerceAtLeast(1.35.dp.toPx())
+        val prismBrush = Brush.linearGradient(
+            colors = listOf(primaryColor, secondaryColor),
+            start = Offset(0f, 0f),
+            end = Offset(w, h),
+        )
+        // 左侧几何菱形光棱
+        val prism = Path().apply {
+            moveTo(w * 0.34f, h * 0.16f)
+            lineTo(w * 0.56f, h * 0.50f)
+            lineTo(w * 0.34f, h * 0.84f)
+            lineTo(w * 0.12f, h * 0.50f)
+            close()
+        }
+        drawPath(
+            path = prism,
+            brush = prismBrush,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        // 菱形内微光星核
+        drawCircle(
+            color = primaryColor,
+            radius = (w * 0.085f).coerceAtLeast(1.dp.toPx()),
+            center = Offset(w * 0.34f, h * 0.50f),
+        )
+        // 右侧极简前向折线（象征 Next 进阶）
+        val chevron = Path().apply {
+            moveTo(w * 0.63f, h * 0.24f)
+            lineTo(w * 0.88f, h * 0.50f)
+            lineTo(w * 0.63f, h * 0.76f)
+        }
+        drawPath(
+            path = chevron,
+            brush = prismBrush,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+    }
+}
+
+/**
+ * 轻质感渐变细描边 Next 品牌徽章胶囊（替代旧的纯黑底文字方框）。
+ */
+@Composable
+fun NextBrandPill(
+    text: String = "NEXT",
+    modifier: Modifier = Modifier,
+    darkSurface: Boolean = false,
+) {
+    val p = WordDrillThemeTokens.palette
+    val borderBrush = Brush.linearGradient(
+        colors = listOf(
+            NextAccentCyan.copy(alpha = if (darkSurface) 0.58f else 0.62f),
+            NextAccentIndigo.copy(alpha = if (darkSurface) 0.44f else 0.42f),
+        ),
+    )
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(999.dp),
+        color = if (darkSurface) Color(0xFF0E1D34).copy(alpha = 0.86f) else NextHeroMid.copy(alpha = 0.92f),
+        border = BorderStroke(1.dp, borderBrush),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            NextBrandIcon(size = 13.dp)
+            Text(
+                text = text,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.1.sp,
+                color = Color(0xFFE0F2FE),
+            )
+        }
+    }
+}
 
 /**
  * 「我的」标题右侧的下拉模式切换器（类似 ChatGPT ↔ Codex 的文字 + 箭头下拉风格），
@@ -132,17 +225,21 @@ fun AppModeDropdownTrigger(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(if (isNext) NextAccentCyan else p.brand),
-                )
+                if (isNext) {
+                    NextBrandIcon(size = 14.dp)
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(p.brand),
+                    )
+                }
                 Text(
                     text = if (isNext) "Next 模式" else "标准模式",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (isNext) NextAccentCyan else p.textPrimary,
+                    color = if (isNext) Color(0xFFE0F2FE) else p.textPrimary,
                 )
                 Canvas(
                     modifier = Modifier
@@ -626,22 +723,26 @@ fun TopModeBadge(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(if (isNext) NextAccentCyan else p.brand),
-            )
+            if (isNext) {
+                NextBrandIcon(size = 14.dp)
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(p.brand),
+                )
+            }
             Text(
                 text = if (isNext) "Next" else "标准",
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (isNext) NextAccentCyan else p.textPrimary,
+                color = if (isNext) Color(0xFFE0F2FE) else p.textPrimary,
             )
             Text(
                 text = "⇄",
                 fontSize = 11.sp,
-                color = if (isNext) NextAccentCyan.copy(alpha = 0.75f) else p.textHint,
+                color = if (isNext) NextAccentCyan.copy(alpha = 0.8f) else p.textHint,
             )
         }
     }

@@ -3,6 +3,7 @@ package com.worddrill.app.domain.next
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.InputStream
+import java.util.PriorityQueue
 import java.util.zip.GZIPInputStream
 import kotlin.math.abs
 import kotlin.random.Random
@@ -23,7 +24,9 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
     private val byHeadword = words.associateBy { it.word.lowercase() }
     private val byForm = words.flatMap { w -> w.forms.map { it.lowercase() to w } }
         .groupBy({ it.first }, { it.second }).mapValues { it.value.distinctBy { w -> w.id }.singleOrNull() }
-    private val meanings = senses.filter { it.hasEnglishDefinition }.map { Meaning(it) }
+    private val meanings = senses.filter { it.hasEnglishDefinition }.map {
+        Meaning(it, NextCefrLevel.fromCode(wordsById[it.wordId]?.cefrLevel))
+    }
     private val byId = meanings.associateBy { it.sense.id }
     private val byDefinition = meanings.groupBy { it.definition }
 
@@ -51,7 +54,7 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
     private fun definitionOptions(sense: NextSense, random: Random): List<String>? {
         if (!sense.hasEnglishDefinition) return null
         val answer = byId[sense.id] ?: return null
-        val wrong = distractors(answer)
+        val wrong = distractors(answer, ChoiceStyle.DEFINITION_CHOICE, random)
         if (wrong.size != 3) return null
         return (wrong.map { requireNotNull(it.sense.definitionEn) } + requireNotNull(sense.definitionEn)).shuffled(random)
     }
@@ -70,7 +73,8 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
         if (!sense.hasEnglishDefinition) return null
         val answer = byId[sense.id] ?: return null
         val word = wordsById[sense.wordId] ?: return null
-        val wrong = distractors(answer).map { wordsById[it.sense.wordId]?.word ?: return null }
+        val wrong = distractors(answer, ChoiceStyle.WORD_CHOICE, random)
+            .map { wordsById[it.sense.wordId]?.word ?: return null }
         val options = (wrong + word.word).shuffled(random)
         if (options.distinctBy { it.lowercase() }.size != 4) return null
         return NextQuestion(
@@ -94,7 +98,7 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
         )
     }
 
-    private class Meaning(val sense: NextSense) {
+    private class Meaning(val sense: NextSense, val level: NextCefrLevel?) {
         val head = sense.word.lowercase()
         val definition = requireNotNull(sense.definitionEn).lowercase()
         val tokens = english.findAll(definition).map { it.value }.filterNot { it in stop }.toSet()
@@ -111,10 +115,37 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
                 (chinese.contains(other.chinese) || other.chinese.contains(chinese)))
     }
 
-    private fun distractors(answer: Meaning): List<Meaning> {
+    private enum class ChoiceStyle { DEFINITION_CHOICE, WORD_CHOICE }
+    private class Candidate(val item: Meaning, val weight: Double)
+
+    private fun distractorWeight(
+        answer: Meaning, item: Meaning, style: ChoiceStyle, overlap: Double, spelling: Double,
+    ): Double {
+        val pos = answer.sense.partOfSpeech
+        val samePos = pos.isNotBlank() && pos.equals(item.sense.partOfSpeech, ignoreCase = true)
+        val proximity = if (answer.level != null && item.level != null) {
+            1.0 / (1 + abs(answer.level.ordinal - item.level.ordinal))
+        } else 0.0
+        // Prefer moderate token overlap, tapering off before the conflict threshold.
+        val semantic = (1.0 - abs(overlap - 0.3) / 0.3).coerceAtLeast(0.0)
+        val score = when (style) {
+            ChoiceStyle.DEFINITION_CHOICE -> {
+                val a = answer.definition.length
+                val b = item.definition.length
+                val lengthRatio = minOf(a, b).toDouble() / maxOf(a, b)
+                (if (samePos) 5.0 else 0.0) + 2 * semantic + 2 * lengthRatio + proximity + 0.4 * spelling
+            }
+            ChoiceStyle.WORD_CHOICE ->
+                (if (samePos) 3.0 else 0.0) + 5 * spelling + proximity + 0.5 * semantic
+        }
+        // Sharpen the preference while keeping every candidate selectable.
+        return (score + 0.5) * (score + 0.5)
+    }
+
+    private fun distractors(answer: Meaning, style: ChoiceStyle, random: Random): List<Meaning> {
         val eligible = ArrayList<Meaning>()
-        val near = mutableListOf<Pair<Meaning, Double>>()
-        val related = mutableListOf<Pair<Meaning, Double>>()
+        val topK = 12
+        val top = PriorityQueue<Candidate>(topK, compareBy { it.weight })
         val head = answer.head
         val rows = Array(3) { IntArray(head.length + 1) }
         var lastHead = ""
@@ -123,31 +154,35 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
             val overlap = answer.overlap(item)
             if (answer.conflicts(item, overlap)) continue
             eligible.add(item)
-            if (overlap in 0.2..0.5) related.add(item to abs(overlap - 0.35))
-            if (abs(head.length - item.head.length) > 4) continue
             // Senses of a word are contiguous. Reuse the distance matrix across candidates.
             if (lastHead != item.head) {
                 lastHead = item.head
-                spelling = spellingScore(head, lastHead, rows)
+                spelling = if (abs(head.length - lastHead.length) > 4) 0.0 else spellingScore(head, lastHead, rows)
             }
-            val score = spelling + if (item.sense.partOfSpeech == answer.sense.partOfSpeech) 0.15 else 0.0
-            if (score >= 0.4) near.add(item to score)
+            val weight = distractorWeight(answer, item, style, overlap, spelling)
+            if (top.size < topK || weight > top.element().weight) {
+                if (top.size == topK) top.remove()
+                top.add(Candidate(item, weight))
+            }
         }
         val chosen = mutableListOf<Meaning>()
         fun available(item: Meaning) = chosen.none { it.conflicts(item) }
-        near.sortByDescending { it.second }
-        for ((item, _) in near) {
-            if (available(item)) chosen.add(item)
-            if (chosen.size == 2) break
+        val pool = top.toMutableList()
+        while (chosen.size < 3 && pool.isNotEmpty()) {
+            var draw = random.nextDouble(pool.sumOf { it.weight })
+            val pick = pool.firstOrNull {
+                draw -= it.weight
+                draw < 0.0
+            } ?: pool.last()
+            chosen.add(pick.item)
+            pool.removeAll { !available(it.item) }
         }
-        related.filter { available(it.first) }.minByOrNull { it.second }?.let { chosen.add(it.first) }
-        val fallback = compareBy<Meaning>(
-            { it.sense.partOfSpeech != answer.sense.partOfSpeech },
-            { it.head.first() != head.first() }, { abs(it.head.length - head.length) },
-        )
-        while (chosen.size < 3) {
-            val item = eligible.asSequence().filter(::available).minWithOrNull(fallback) ?: break
-            chosen.add(item)
+        if (chosen.size < 3) {
+            eligible.shuffle(random)
+            for (item in eligible) {
+                if (available(item)) chosen.add(item)
+                if (chosen.size == 3) break
+            }
         }
         return chosen
     }

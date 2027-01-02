@@ -59,6 +59,7 @@ import com.worddrill.app.domain.next.NextScheduler
 import com.worddrill.app.domain.next.NextWord
 import com.worddrill.app.ui.components.AppBottomSheet
 import com.worddrill.app.ui.components.GlassCard
+import com.worddrill.app.ui.components.NextBrandPill
 import com.worddrill.app.ui.components.NextHeroGradientCard
 import com.worddrill.app.ui.components.PillBadge
 import com.worddrill.app.ui.components.PillChoiceChip
@@ -137,7 +138,6 @@ fun NextCatalogErrorView(
 fun NextPracticeScreen(
     state: NextUiState,
     onSelectBook: (NextBookId) -> Unit,
-    onSetMeaningCefrLevels: (Set<NextCefrLevel>) -> Unit,
     onSwitchToStandard: () -> Unit,
     onRetryLoad: () -> Unit,
     onStartPractice: (NextPracticeMode) -> Unit,
@@ -145,7 +145,6 @@ fun NextPracticeScreen(
 ) {
     val p = WordDrillThemeTokens.palette
     val en = LocalNextEnglishUi.current
-    var showCefrSheet by remember { mutableStateOf(false) }
 
     if (state.errorMessage != null) {
         NextCatalogErrorView(
@@ -197,19 +196,7 @@ fun NextPracticeScreen(
                     color = p.textPrimary,
                     letterSpacing = (-0.4).sp,
                 )
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = Color(0xFF10203A),
-                ) {
-                    Text(
-                        text = "NEXT",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp,
-                        color = NextCyan,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                    )
-                }
+                NextBrandPill(text = "NEXT")
             }
             TopModeBadge(
                 currentMode = AppMode.NEXT,
@@ -351,23 +338,12 @@ fun NextPracticeScreen(
                 modifier = Modifier.weight(1f),
                 onClick = { onStartPractice(NextPracticeMode.SPECIAL_FLASH) },
             )
-            val cefrBadge = remember(state.meaningCefrLevels, en) {
-                val sorted = NextCefrLevel.entries.filter { it in state.meaningCefrLevels }
-                when {
-                    sorted.isEmpty() -> nextText(en, "CEFR 全部", "CEFR All")
-                    sorted.size <= 2 -> sorted.joinToString("·") { it.code }
-                    else -> nextText(en, "CEFR ${sorted.size}级", "CEFR ${sorted.size}")
-                }
-            }
             NextModeEntryCard(
                 title = nextText(en, "英文释义选择", "Meaning Choice"),
                 subtitle = nextText(en, "例句语境 · 四选一英英辨析", "Context sentence · 4-way EN quiz"),
                 iconRes = R.drawable.ic_translate,
                 accentColor = p.cyan,
                 accentBg = p.cyanContainer,
-                badgeText = cefrBadge,
-                badgeActive = state.meaningCefrLevels.isNotEmpty(),
-                onBadgeClick = { showCefrSheet = true },
                 modifier = Modifier.weight(1f),
                 onClick = { onStartPractice(NextPracticeMode.SPECIAL_MEANING) },
             )
@@ -431,29 +407,15 @@ fun NextPracticeScreen(
             }
         }
     }
-
-    if (showCefrSheet) {
-        NextCefrFilterSheet(
-            bookName = state.bookId.displayName,
-            selectedLevels = state.meaningCefrLevels,
-            levelCounts = state.cefrWordCounts,
-            onDismiss = { showCefrSheet = false },
-            onApply = { levels, startNow ->
-                onSetMeaningCefrLevels(levels)
-                showCefrSheet = false
-                if (startNow) onStartPractice(NextPracticeMode.SPECIAL_MEANING)
-            },
-        )
-    }
 }
 
 @Composable
-private fun NextCefrFilterSheet(
+fun NextCefrFilterSheet(
     bookName: String,
     selectedLevels: Set<NextCefrLevel>,
     levelCounts: Map<NextCefrLevel, Int>,
     onDismiss: () -> Unit,
-    onApply: (Set<NextCefrLevel>, Boolean) -> Unit,
+    onApply: (Set<NextCefrLevel>) -> Unit,
 ) {
     val p = WordDrillThemeTokens.palette
     val en = LocalNextEnglishUi.current
@@ -467,42 +429,32 @@ private fun NextCefrFilterSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(
-                        text = nextText(en, "英文释义选择 · CEFR 范围", "Meaning Choice · CEFR Filter"),
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = p.textPrimary,
-                    )
-                    Text(
-                        text = nextText(en, "$bookName · 当前范围 $selectedAvailable 词（支持多选）", "$bookName · $selectedAvailable words (multi-select)"),
-                        fontSize = 12.sp,
-                        color = p.textSecondary,
-                    )
-                }
-                if (draft.isNotEmpty()) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = p.surfaceVariant,
-                        onClick = { draft = emptySet() },
-                    ) {
-                        Text(
-                            text = nextText(en, "重置全部", "Reset"),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = p.textSecondary,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        )
-                    }
-                }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = nextText(en, "CEFR 难度范围（全局）", "CEFR Level Range (Global)"),
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.textPrimary,
+                )
+                Text(
+                    text = nextText(en, "$bookName · 当前范围 $selectedAvailable 词（支持多选）", "$bookName · $selectedAvailable words (multi-select)"),
+                    fontSize = 12.sp,
+                    color = p.textSecondary,
+                )
+                Text(
+                    text = nextText(
+                        en,
+                        "CEFR 为欧洲语言难度分级：A1/A2 基础、B1/B2 进阶、C1/C2 高阶。选定后作用于 Next 全部练习与复习抽题（错题本与词库仍保留全量）。",
+                        "CEFR grades difficulty: A1/A2 basic, B1/B2 intermediate, C1/C2 advanced. Applies globally to all Next drills & reviews (Mistakes & Library stay full).",
+                    ),
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp,
+                    color = p.textHint,
+                )
             }
 
             // 全部选项
@@ -596,32 +548,17 @@ private fun NextCefrFilterSheet(
                 }
             }
 
-            Row(
+            Button(
+                onClick = { onApply(draft) },
+                enabled = draft.isEmpty() || selectedAvailable > 0,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 4.dp, bottom = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    .padding(top = 4.dp, bottom = 6.dp)
+                    .height(46.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = p.brand),
             ) {
-                OutlinedButton(
-                    onClick = { onApply(draft, false) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(46.dp),
-                    shape = RoundedCornerShape(14.dp),
-                ) {
-                    Text(nextText(en, "仅保存", "Save"), color = p.textPrimary, fontWeight = FontWeight.SemiBold)
-                }
-                Button(
-                    onClick = { onApply(draft, true) },
-                    enabled = selectedAvailable > 0,
-                    modifier = Modifier
-                        .weight(1.3f)
-                        .height(46.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = p.brand),
-                ) {
-                    Text(nextText(en, "保存并开始练习", "Save & Start"), color = Color.White, fontWeight = FontWeight.Bold)
-                }
+                Text(nextText(en, "保存范围", "Save Range"), color = Color.White, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -1091,6 +1028,9 @@ fun NextLibraryScreen(
         ) {
             items(state.filteredWords, key = { it.id }) { word ->
                 val isFav = word.id in state.snapshot.favorites
+                val senseCount = word.senses.size
+                val masteredCount = word.senses.count { state.snapshot.progress[it.id]?.level == NextScheduler.masteredLevel }
+                val startedCount = word.senses.count { state.snapshot.progress[it.id] != null }
                 val maxLevel = word.senses.maxOfOrNull { state.snapshot.progress[it.id]?.level ?: -1 } ?: -1
                 val hasRare = word.senses.any { it.isRare }
                 val firstSense = word.senses.firstOrNull()
@@ -1120,10 +1060,17 @@ fun NextLibraryScreen(
                                     PillBadge("僻义", p.warmBg, p.warn)
                                 }
                                 if (maxLevel >= 0) {
+                                    val allMastered = senseCount > 0 && masteredCount == senseCount
+                                    val badgeLabel = when {
+                                        allMastered -> nextText(en, "已掌握", "Mastered")
+                                        masteredCount > 0 -> nextText(en, "已掌握 $masteredCount/$senseCount", "$masteredCount/$senseCount")
+                                        senseCount > 1 -> "L$maxLevel · $startedCount/$senseCount"
+                                        else -> "L$maxLevel"
+                                    }
                                     PillBadge(
-                                        text = if (maxLevel == NextScheduler.masteredLevel) "已掌握" else "L$maxLevel",
-                                        containerColor = if (maxLevel == NextScheduler.masteredLevel) p.mintContainer else p.brandContainer,
-                                        contentColor = if (maxLevel == NextScheduler.masteredLevel) p.mint else p.brand,
+                                        text = badgeLabel,
+                                        containerColor = if (allMastered) p.mintContainer else p.brandContainer,
+                                        contentColor = if (allMastered) p.mint else p.brand,
                                     )
                                 }
                             }

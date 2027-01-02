@@ -127,6 +127,48 @@ class NextRepository(
         }
     }
 
+    suspend fun recordAttempts(
+        attempts: List<NextAttempt>,
+        flashMastery: NextFlashMastery,
+    ): List<Pair<NextProgress?, NextProgress>> {
+        if (attempts.isEmpty()) return emptyList()
+        return mutate {
+            attempts.map { attempt ->
+                val previous = readProgress(attempt.senseId)
+                val updated = NextScheduler.after(previous ?: NextProgress(attempt.senseId), attempt, flashMastery)
+                saveProgress(updated)
+                replaceOrThrow("next_attempts", null, ContentValues().apply {
+                    put("id", attempt.id)
+                    put("session_id", attempt.sessionId)
+                    put("mode", attempt.mode.name)
+                    put("sense_id", attempt.senseId)
+                    put("kind", attempt.kind.name)
+                    put("correct", if (attempt.correct) 1 else 0)
+                    put("day", attempt.day)
+                    put("time_ms", attempt.timeMs)
+                    put("choice", attempt.choice)
+                })
+                previous to updated
+            }
+        }
+    }
+
+    suspend fun undoAttempts(records: List<Triple<String, String, NextProgress?>>) {
+        if (records.isEmpty()) return
+        mutate {
+            // Unwind repeated attempts on the same sense in reverse recording order.
+            for ((attemptId, senseId, previous) in records.asReversed()) {
+                delete("next_attempts", "id = ?", arrayOf(attemptId))
+                if (previous == null) {
+                    delete("next_progress", "sense_id = ?", arrayOf(senseId))
+                } else {
+                    require(previous.senseId == senseId)
+                    saveProgress(previous)
+                }
+            }
+        }
+    }
+
     suspend fun setManualLevel(
         senseId: String,
         level: Int,

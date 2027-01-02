@@ -589,7 +589,6 @@ private fun WordDrillShell(
                                     NextPracticeScreen(
                                         state = nextState,
                                         onSelectBook = nextVm::selectBook,
-                                        onSetMeaningCefrLevels = nextVm::setMeaningCefrLevels,
                                         onSwitchToStandard = { switchAppMode(AppMode.STANDARD) },
                                         onRetryLoad = nextVm::refresh,
                                         onStartPractice = { mode -> launchNextPractice(mode) },
@@ -943,6 +942,7 @@ private fun WordDrillShell(
             initialSkipMastered = settings.nextSkipMastered,
             initialCefrLevels = settings.nextMeaningCefrLevels,
             initialEnglishUi = settings.nextEnglishUi,
+            cefrWordCounts = nextState.cefrWordCounts,
             onSkip = {
                 container.settingsStore.setNextOnboardingDone(true)
             },

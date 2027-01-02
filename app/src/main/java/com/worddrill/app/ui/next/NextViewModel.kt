@@ -150,7 +150,11 @@ class NextViewModel(
                     val curQuery = _uiState.value.query
                     val curFilter = _uiState.value.filter
                     val computed = withContext(Dispatchers.Default) {
-                        val planner = NextPlanner(catalog, skipMastered = skipMastered)
+                        val planner = NextPlanner(
+                            catalog = catalog,
+                            skipMastered = skipMastered,
+                            cefrLevels = snap.nextMeaningCefrLevels,
+                        )
                         val due = planner.due(learning.progress, today)
                         val newCount = planner.newSenses(learning.progress).size
                         val mistakes = planner.mistakes(learning.progress)
@@ -159,9 +163,7 @@ class NextViewModel(
                         val cefrCounts = NextCefrLevel.entries.associateWith { 0 }.toMutableMap()
                         for (word in catalog.words) {
                             val level = NextCefrLevel.fromCode(word.cefrLevel) ?: continue
-                            if (word.senses.any { it.hasEnglishDefinition }) {
-                                cefrCounts[level] = cefrCounts.getValue(level) + 1
-                            }
+                            cefrCounts[level] = cefrCounts.getValue(level) + 1
                         }
 
                         val levelBuckets = IntArray(NextScheduler.intervals.size)
@@ -293,6 +295,7 @@ class NextViewModel(
     fun setMeaningCefrLevels(levels: Set<NextCefrLevel>) {
         settingsStore.setNextMeaningCefrLevels(levels)
         _uiState.update { it.copy(meaningCefrLevels = levels) }
+        refresh()
     }
 
     suspend fun startSession(
@@ -311,15 +314,17 @@ class NextViewModel(
             val learning = runCatching { nextRepo.loadLearningSnapshot(today, recentDays = 7) }
                 .getOrElse { _uiState.value.snapshot }
             val cards = withContext(Dispatchers.Default) {
-                NextPlanner(catalog = catalog, skipMastered = snap.nextSkipMastered).plan(
+                NextPlanner(
+                    catalog = catalog,
+                    skipMastered = snap.nextSkipMastered,
+                    cefrLevels = snap.nextMeaningCefrLevels,
+                ).plan(
                     mode = mode,
                     states = learning.progress,
                     today = today,
                     onlySenseId = onlySenseId,
                     limit = limit,
-                    cefrLevels = if (mode == NextPracticeMode.SPECIAL_MEANING) {
-                        snap.nextMeaningCefrLevels
-                    } else emptySet(),
+                    cefrLevels = snap.nextMeaningCefrLevels,
                 )
             }
             if (cards.isNotEmpty()) {

@@ -76,24 +76,36 @@ class NextPlanner(
     private val catalog: NextCatalog,
     private val random: Random = Random.Default,
     private val skipMastered: Boolean = false,
+    private val cefrLevels: Set<NextCefrLevel> = emptySet(),
 ) {
     private val order = catalog.orderedSenses
 
-    private fun eligible(states: Map<String, NextProgress>) =
-        if (skipMastered) order.filter { states[it.id]?.level != NextScheduler.masteredLevel } else order
+    private fun matchesCefr(sense: NextSense, activeCefr: Set<NextCefrLevel>) =
+        activeCefr.isEmpty() || NextCefrLevel.fromCode(catalog.wordsById[sense.wordId]?.cefrLevel) in activeCefr
+
+    private fun eligible(states: Map<String, NextProgress>, activeCefr: Set<NextCefrLevel> = cefrLevels) =
+        order.filter {
+            (!skipMastered || states[it.id]?.level != NextScheduler.masteredLevel) && matchesCefr(it, activeCefr)
+        }
 
     fun due(states: Map<String, NextProgress>, today: String) =
-        eligible(states).filter { states[it.id]?.dueDay?.let { day -> day <= today } == true }
+        due(states, today, eligible(states))
+
+    private fun due(states: Map<String, NextProgress>, today: String, candidates: List<NextSense>) =
+        candidates.filter { states[it.id]?.dueDay?.let { day -> day <= today } == true }
             .sortedBy { states[it.id]?.dueDay }
 
-    fun newSenses(states: Map<String, NextProgress>) = eligible(states).filter { states[it.id]?.dueDay == null }
+    fun newSenses(states: Map<String, NextProgress>) = newSenses(states, eligible(states))
+
+    private fun newSenses(states: Map<String, NextProgress>, candidates: List<NextSense>) =
+        candidates.filter { states[it.id]?.dueDay == null }
 
     fun nextDueDay(states: Map<String, NextProgress>) = eligible(states).mapNotNull { states[it.id]?.dueDay }.minOrNull()
 
     fun mistakes(states: Map<String, NextProgress>) = order.filter { states[it.id]?.mistakeActive == true }
 
     fun practiceMistakes(states: Map<String, NextProgress>) =
-        eligible(states).filter { states[it.id]?.mistakeActive == true }
+        eligible(states, emptySet()).filter { states[it.id]?.mistakeActive == true }
 
     fun plan(
         mode: NextPracticeMode,
@@ -103,16 +115,14 @@ class NextPlanner(
         limit: Int = 10,
         cefrLevels: Set<NextCefrLevel> = emptySet(),
     ): List<NextCard> {
-        val filterByCefr = mode == NextPracticeMode.SPECIAL_MEANING && cefrLevels.isNotEmpty()
+        val activeCefr = cefrLevels.ifEmpty { this.cefrLevels }
         val pool = when (mode) {
-            NextPracticeMode.TODAY -> due(states, today) + newSenses(states)
-            NextPracticeMode.DUE -> due(states, today)
-            NextPracticeMode.SPECIAL_FLASH -> eligible(states).shuffled(random)
+            NextPracticeMode.TODAY -> eligible(states, activeCefr).let { due(states, today, it) + newSenses(states, it) }
+            NextPracticeMode.DUE -> due(states, today, eligible(states, activeCefr))
+            NextPracticeMode.SPECIAL_FLASH -> eligible(states, activeCefr).shuffled(random)
             NextPracticeMode.SPECIAL_MEANING, NextPracticeMode.SPECIAL_LISTEN_MEANING,
-            NextPracticeMode.SPECIAL_LISTEN_WORD -> eligible(states).filter { sense ->
-                sense.hasEnglishDefinition && (!filterByCefr ||
-                    NextCefrLevel.fromCode(catalog.wordsById[sense.wordId]?.cefrLevel) in cefrLevels)
-            }.shuffled(random)
+            NextPracticeMode.SPECIAL_LISTEN_WORD -> eligible(states, activeCefr)
+                .filter { it.hasEnglishDefinition }.shuffled(random)
             NextPracticeMode.MISTAKES -> if (onlySenseId == null) practiceMistakes(states)
                 else mistakes(states).filter { it.id == onlySenseId }
         }
