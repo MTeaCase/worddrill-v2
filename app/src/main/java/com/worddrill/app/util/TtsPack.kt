@@ -25,6 +25,9 @@ object TtsPack {
     private const val KEY_LAST_CHECK = "last_check"
     private const val CHECK_INTERVAL_MS = 2L * 60 * 60 * 1000
 
+    private const val GITEE_RELEASE_PREFIX = "https://gitee.com/MTeaCase/worddrilltts/releases/download/"
+    private const val GITHUB_RELEASE_PREFIX = "https://github.com/MTeaCase/worddrilltts/releases/download/"
+
     data class Info(
         val versionCode: Int,
         val versionName: String,
@@ -32,7 +35,14 @@ object TtsPack {
         val size: Long = 0L,
         val md5: String = "",
         val content: String = "",
-    )
+        val urls: List<String> = listOf(url),
+    ) {
+        val downloadUrls: List<String>
+            get() = (listOf(url) + urls)
+                .map { it.trim() }
+                .filter { it.startsWith("http://") || it.startsWith("https://") }
+                .distinct()
+    }
 
     enum class SheetMode {
         UNSUPPORTED,
@@ -98,7 +108,14 @@ object TtsPack {
         var best: Info? = null
         for (url in urls) {
             val info = runCatching { fetchOne(url) }.getOrNull() ?: continue
-            if (best == null || info.versionCode > best.versionCode) best = info
+            val known = best
+            best = when {
+                known == null || info.versionCode > known.versionCode -> info
+                info.versionCode == known.versionCode -> known.copy(
+                    urls = (known.downloadUrls + info.downloadUrls).distinct(),
+                )
+                else -> known
+            }
         }
         if (best != null) prefs.edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply()
         best
@@ -125,17 +142,40 @@ object TtsPack {
     internal fun parse(text: String): Info? = runCatching {
         val json = JSONObject(text)
         val code = json.optInt("versionCode", 0)
-        val downloadUrl = json.optString("url", "")
-        if (code <= 0 || downloadUrl.isBlank()) return null
+        val primary = json.optString("url", "").trim()
+        val array = json.optJSONArray("urls")
+        val extraUrls = if (array != null) {
+            (0 until array.length()).map { array.optString(it, "").trim() }
+        } else {
+            emptyList()
+        }
+        val candidates = withMirrorFallbacks(listOf(primary) + extraUrls)
+        if (code <= 0 || candidates.isEmpty()) return null
         Info(
             versionCode = code,
             versionName = json.optString("versionName", code.toString()),
-            url = downloadUrl,
+            url = candidates.first(),
             size = json.optLong("size", 0L),
             md5 = json.optString("md5", ""),
             content = json.optString("content", ""),
+            urls = candidates,
         )
     }.getOrNull()
+
+    internal fun withMirrorFallbacks(urls: List<String>): List<String> {
+        val result = mutableListOf<String>()
+        for (raw in urls) {
+            val clean = raw.trim()
+            if (clean.startsWith("http://") || clean.startsWith("https://")) {
+                if (clean !in result) result += clean
+                if (clean.startsWith(GITEE_RELEASE_PREFIX)) {
+                    val mirror = GITHUB_RELEASE_PREFIX + clean.removePrefix(GITEE_RELEASE_PREFIX)
+                    if (mirror !in result) result += mirror
+                }
+            }
+        }
+        return result
+    }
 
     fun uninstall(activity: Activity): UninstallResult {
         val launched = runCatching {

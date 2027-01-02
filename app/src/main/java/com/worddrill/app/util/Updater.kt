@@ -17,6 +17,9 @@ object Updater {
     private const val KEY_SKIP_VERSION = "skip_version"
     private const val SIX_HOURS = 6L * 60 * 60 * 1000
 
+    private const val GITEE_RELEASE_PREFIX = "https://gitee.com/MTeaCase/worddrill/releases/download/"
+    private const val GITHUB_RELEASE_PREFIX = "https://github.com/MTeaCase/worddrill-v2/releases/download/"
+
     data class UpdateInfo(
         val versionCode: Int,
         val versionName: String,
@@ -24,7 +27,14 @@ object Updater {
         val url: String,
         val size: Long = 0L,
         val md5: String = "",
-    )
+        val urls: List<String> = listOf(url),
+    ) {
+        val downloadUrls: List<String>
+            get() = (listOf(url) + urls)
+                .map { it.trim() }
+                .filter { it.startsWith("http://") || it.startsWith("https://") }
+                .distinct()
+    }
 
     fun shouldAutoCheck(context: Context): Boolean {
         if (Build.FINGERPRINT.contains("robolectric", ignoreCase = true)) return false
@@ -75,9 +85,18 @@ object Updater {
                 lastError = error
                 null
             } ?: continue
-            if (info.versionCode > currentVersion) return info
             val known = best
-            if (known == null || info.versionCode > known.versionCode) best = info
+            best = when {
+                known == null || info.versionCode > known.versionCode -> info
+                info.versionCode == known.versionCode -> known.copy(
+                    urls = (known.downloadUrls + info.downloadUrls).distinct(),
+                )
+                else -> known
+            }
+            val currentBest = best
+            if (currentBest != null && currentBest.versionCode > currentVersion && currentBest.downloadUrls.size > 1) {
+                return currentBest
+            }
         }
         if (best == null) lastError?.let { throw it }
         return best
@@ -104,17 +123,40 @@ object Updater {
     internal fun parseManifest(text: String): UpdateInfo? = runCatching {
         val json = JSONObject(text)
         val code = json.optInt("versionCode", 0)
-        val downloadUrl = json.optString("url", "")
-        if (code <= 0 || downloadUrl.isBlank()) return null
+        val primary = json.optString("url", "").trim()
+        val array = json.optJSONArray("urls")
+        val extraUrls = if (array != null) {
+            (0 until array.length()).map { array.optString(it, "").trim() }
+        } else {
+            emptyList()
+        }
+        val candidates = withMirrorFallbacks(listOf(primary) + extraUrls)
+        if (code <= 0 || candidates.isEmpty()) return null
         UpdateInfo(
             versionCode = code,
             versionName = json.optString("versionName", code.toString()),
             content = content(json),
-            url = downloadUrl,
+            url = candidates.first(),
             size = json.optLong("size", 0L),
             md5 = json.optString("md5", ""),
+            urls = candidates,
         )
     }.getOrNull()
+
+    internal fun withMirrorFallbacks(urls: List<String>): List<String> {
+        val result = mutableListOf<String>()
+        for (raw in urls) {
+            val clean = raw.trim()
+            if (clean.startsWith("http://") || clean.startsWith("https://")) {
+                if (clean !in result) result += clean
+                if (clean.startsWith(GITEE_RELEASE_PREFIX)) {
+                    val mirror = GITHUB_RELEASE_PREFIX + clean.removePrefix(GITEE_RELEASE_PREFIX)
+                    if (mirror !in result) result += mirror
+                }
+            }
+        }
+        return result
+    }
 
     private fun content(json: JSONObject): String {
         val array = json.optJSONArray("content")

@@ -117,21 +117,27 @@ fun UpdateFoundDialog(
                     runCatching { dir.listFiles()?.forEach { if (it.isFile) it.delete() } }
                     val safeName = info.versionName.replace(Regex("[^0-9A-Za-z._-]"), "_")
                     val target = File(dir, "WordDrill-$safeName.apk")
-                    val dl = ApkDownloader(info.url, target)
+                    val dl = ApkDownloader(info.downloadUrls, target)
                     activeDownloader = dl
                     downloading = true
                     status = "正在连接…"
                     scope.launch {
                         val res = withContext(Dispatchers.IO) {
                             runCatching {
-                                dl.download { pct, done, total ->
-                                    if (pct >= 0) {
-                                        progress = pct
-                                        status = "已下载 $pct% (${ApkDownloader.formatSize(done)} / ${ApkDownloader.formatSize(total)})"
-                                    } else {
-                                        status = "已下载 ${ApkDownloader.formatSize(done)}"
-                                    }
-                                }
+                                dl.download(
+                                    onProgress = { pct, done, total ->
+                                        if (pct >= 0) {
+                                            progress = pct
+                                            status = "已下载 $pct% (${ApkDownloader.formatSize(done)} / ${ApkDownloader.formatSize(total)})"
+                                        } else {
+                                            status = "已下载 ${ApkDownloader.formatSize(done)}"
+                                        }
+                                    },
+                                    onSourceSwitch = { attempt, total, _ ->
+                                        progress = 0
+                                        status = "当前源不可用，正在切换备用源 ($attempt/$total)…"
+                                    },
+                                )
                                 target
                             }
                         }

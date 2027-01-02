@@ -173,7 +173,7 @@ fun TtsPackModalSheet(
                                         return@Button
                                     }
                                     val file = File(dir, "WordDrill-tts-engine.apk")
-                                    val dl = ApkDownloader(info.url, file)
+                                    val dl = ApkDownloader(info.downloadUrls, file)
                                     activeDownloader = dl
                                     downloadCancelled = false
                                     downloading = true
@@ -181,22 +181,32 @@ fun TtsPackModalSheet(
                                     scope.launch {
                                         val res = withContext(Dispatchers.IO) {
                                             runCatching {
-                                                dl.download { pct, done, total ->
-                                                    if (pct >= 0) {
-                                                        progress = pct
+                                                dl.download(
+                                                    onProgress = { pct, done, total ->
+                                                        if (pct >= 0) {
+                                                            progress = pct
+                                                            statusText = nextText(
+                                                                en,
+                                                                "已下载 $pct% (${ApkDownloader.formatSize(done)} / ${ApkDownloader.formatSize(total)})",
+                                                                "Downloaded $pct% (${ApkDownloader.formatSize(done)} / ${ApkDownloader.formatSize(total)})",
+                                                            )
+                                                        } else {
+                                                            statusText = nextText(
+                                                                en,
+                                                                "已下载 ${ApkDownloader.formatSize(done)}",
+                                                                "Downloaded ${ApkDownloader.formatSize(done)}",
+                                                            )
+                                                        }
+                                                    },
+                                                    onSourceSwitch = { attempt, total, _ ->
+                                                        progress = 0
                                                         statusText = nextText(
                                                             en,
-                                                            "已下载 $pct% (${ApkDownloader.formatSize(done)} / ${ApkDownloader.formatSize(total)})",
-                                                            "Downloaded $pct% (${ApkDownloader.formatSize(done)} / ${ApkDownloader.formatSize(total)})",
+                                                            "当前源不可用，正在切换备用源 ($attempt/$total)…",
+                                                            "Primary source unavailable, switching mirror ($attempt/$total)…",
                                                         )
-                                                    } else {
-                                                        statusText = nextText(
-                                                            en,
-                                                            "已下载 ${ApkDownloader.formatSize(done)}",
-                                                            "Downloaded ${ApkDownloader.formatSize(done)}",
-                                                        )
-                                                    }
-                                                }
+                                                    },
+                                                )
                                                 file
                                             }
                                         }
