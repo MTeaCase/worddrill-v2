@@ -12,15 +12,22 @@ import com.worddrill.app.domain.next.NextBookId
 import com.worddrill.app.domain.next.NextCatalog
 import com.worddrill.app.domain.next.NextDayCount
 import com.worddrill.app.domain.next.NextDays
+import com.worddrill.app.domain.next.NextExample
 import com.worddrill.app.domain.next.NextFlashMastery
 import com.worddrill.app.domain.next.NextLearningSnapshot
+import com.worddrill.app.domain.next.NextPhrase
 import com.worddrill.app.domain.next.NextProgress
 import com.worddrill.app.domain.next.NextScheduler
+import com.worddrill.app.domain.next.NextSense
+import com.worddrill.app.domain.next.NextWord
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.util.concurrent.ConcurrentHashMap
+import java.util.zip.GZIPInputStream
 
 class NextRepository(
     private val context: Context,
@@ -29,25 +36,202 @@ class NextRepository(
     private val onDataMutated: () -> Unit,
 ) {
     private val catalogs = ConcurrentHashMap<NextBookId, NextCatalog>()
+    private val lexiconLock = Any()
 
     fun cachedCatalog(bookId: NextBookId): NextCatalog? = catalogs[bookId]
 
     suspend fun loadCatalog(bookId: NextBookId): Result<NextCatalog> = withContext(dispatchers.io) {
         try {
             Result.success(catalogs.computeIfAbsent(bookId) { book ->
-                try {
-                    context.assets.open(book.assetPath).use { NextCatalog.readGzip(book, it) }
-                } catch (_: java.io.FileNotFoundException) {
-                    val plainPath = book.assetPath.removeSuffix(".gzbin").removeSuffix(".gz")
-                    context.assets.open(plainPath).bufferedReader(Charsets.UTF_8).use {
-                        NextCatalog.parseJson(book, it.readText())
-                    }
-                }
+                val dbFile = ensureLexiconDbFile()
+                readCatalogFromDb(dbFile, book)
             })
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    private fun ensureLexiconDbFile(): File = synchronized(lexiconLock) {
+        val dir = context.noBackupFilesDir.apply { mkdirs() }
+        val target = File(dir, LEXICON_DB_FILENAME)
+        if (target.exists() && target.length() > 0L) return target
+        // Clean up any older extracted lexicon versions.
+        dir.listFiles()?.forEach { f ->
+            if (f.name.startsWith("next_lexicon_v") && f.name != LEXICON_DB_FILENAME) {
+                runCatching { f.delete() }
+            }
+        }
+        val tmp = File(dir, "$LEXICON_DB_FILENAME.tmp")
+        try {
+            context.assets.open(NextBookId.LEXICON_ASSET_PATH).use { raw ->
+                GZIPInputStream(raw).use { gz ->
+                    FileOutputStream(tmp).use { out ->
+                        gz.copyTo(out, bufferSize = 32 * 1024)
+                        out.fd.sync()
+                    }
+                }
+            }
+            if (target.exists()) target.delete()
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
+            check(target.exists() && target.length() > 0L) { "Next lexicon DB extraction failed" }
+            target
+        } catch (e: Exception) {
+            runCatching { tmp.delete() }
+            throw e
+        }
+    }
+
+    private fun readCatalogFromDb(dbFile: File, bookId: NextBookId): NextCatalog {
+        val db = SQLiteDatabase.openDatabase(
+            dbFile.path,
+            null,
+            SQLiteDatabase.OPEN_READONLY or SQLiteDatabase.NO_LOCALIZED_COLLATORS,
+        )
+        return try {
+            val args = arrayOf(bookId.id)
+            val wordMeta = mutableMapOf<String, String>()
+            data class WordRow(
+                val id: String,
+                val lemmaId: String,
+                val word: String,
+                val us: String,
+                val uk: String,
+                val forms: Set<String>,
+                val cefr: String,
+                val freq: Int,
+            )
+            val wordRows = ArrayList<WordRow>(4800)
+            db.rawQuery(
+                """
+                SELECT bw.orig_word_id, lw.lemma_id, lw.word, lw.phonetic_us, lw.phonetic_uk,
+                       lw.forms, lw.cefr_level, lw.frequency_band
+                FROM book_words bw
+                JOIN lexicon_words lw ON lw.id = bw.lexicon_word_id
+                WHERE bw.book_id = ?
+                ORDER BY bw.sort_order
+                """.trimIndent(),
+                args,
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val wid = c.getString(0)
+                    val head = c.getString(2)
+                    wordMeta[wid] = head
+                    val formsRaw = c.getString(5)
+                    val forms = if (formsRaw.isNullOrEmpty()) emptySet()
+                    else formsRaw.split('\u001f').filterTo(HashSet()) { it.isNotEmpty() }
+                    wordRows.add(
+                        WordRow(
+                            id = wid,
+                            lemmaId = c.getString(1),
+                            word = head,
+                            us = c.getString(3),
+                            uk = c.getString(4),
+                            forms = forms,
+                            cefr = c.getString(6),
+                            freq = c.getInt(7),
+                        ),
+                    )
+                }
+            }
+
+            val sensesByWord = HashMap<String, MutableList<NextSense>>(wordRows.size)
+            db.rawQuery(
+                """
+                SELECT bs.orig_word_id, bs.orig_sense_id, ls.pos, ls.sense_type, ls.def_en,
+                       ls.def_zh, ls.not_definable, ls.usage_note, ls.examples
+                FROM book_senses bs
+                JOIN lexicon_senses ls ON ls.id = bs.lexicon_sense_id
+                WHERE bs.book_id = ?
+                ORDER BY bs.orig_word_id, bs.sort_order
+                """.trimIndent(),
+                args,
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val wid = c.getString(0)
+                    val sid = c.getString(1)
+                    val head = wordMeta[wid].orEmpty()
+                    val defEn = if (c.isNull(4)) null else c.getString(4)
+                    val examplesRaw = c.getString(8)
+                    val examples = parsePackedExamples(sid, examplesRaw)
+                    sensesByWord.getOrPut(wid) { ArrayList(2) }.add(
+                        NextSense(
+                            id = sid,
+                            wordId = wid,
+                            word = head,
+                            partOfSpeech = c.getString(2),
+                            senseType = c.getString(3),
+                            definitionEn = defEn,
+                            definitionZh = c.getString(5),
+                            notDefinableInEn = c.getInt(6) == 1,
+                            usageNote = c.getString(7),
+                            examples = examples,
+                        ),
+                    )
+                }
+            }
+
+            val phrasesByWord = HashMap<String, MutableList<NextPhrase>>(wordRows.size)
+            db.rawQuery(
+                """
+                SELECT bp.orig_word_id, bp.orig_phrase_id, lp.phrase_en, lp.def_en, lp.def_zh,
+                       lp.ex_en, lp.ex_zh
+                FROM book_phrases bp
+                JOIN lexicon_phrases lp ON lp.id = bp.lexicon_phrase_id
+                WHERE bp.book_id = ?
+                ORDER BY bp.orig_word_id, bp.sort_order
+                """.trimIndent(),
+                args,
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val wid = c.getString(0)
+                    phrasesByWord.getOrPut(wid) { ArrayList(2) }.add(
+                        NextPhrase(
+                            id = c.getString(1),
+                            en = c.getString(2),
+                            definitionEn = c.getString(3),
+                            definitionZh = c.getString(4),
+                            exampleEn = c.getString(5),
+                            exampleZh = c.getString(6),
+                        ),
+                    )
+                }
+            }
+
+            val words = wordRows.map { row ->
+                NextWord(
+                    id = row.id,
+                    lemmaId = row.lemmaId,
+                    word = row.word,
+                    phoneticUs = row.us,
+                    phoneticUk = row.uk,
+                    senses = sensesByWord[row.id].orEmpty(),
+                    phrases = phrasesByWord[row.id].orEmpty(),
+                    forms = row.forms,
+                    cefrLevel = row.cefr,
+                    frequencyBand = row.freq,
+                )
+            }
+            NextCatalog(bookId, words)
+        } finally {
+            db.close()
+        }
+    }
+
+    private fun parsePackedExamples(senseId: String, raw: String?): List<NextExample> {
+        if (raw.isNullOrBlank()) return emptyList()
+        val arr = JSONArray(raw)
+        return List(arr.length()) { idx ->
+            val pair = arr.getJSONArray(idx)
+            NextExample(
+                id = "${senseId}_ex${idx + 1}",
+                en = pair.optString(0).trim(),
+                zh = pair.optString(1).trim(),
+            )
         }
     }
 
@@ -354,6 +538,7 @@ class NextRepository(
     }
 
     private companion object {
+        const val LEXICON_DB_FILENAME = "next_lexicon_v1.db"
         const val PROGRESS_QUERY = "SELECT sense_id, level, due_day, scheduled_day, mistake_active, " +
             "streak, last_kind, updated_at FROM next_progress"
     }

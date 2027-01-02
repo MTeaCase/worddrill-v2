@@ -84,7 +84,7 @@ jobs:
           fi
 
           echo "=== Verify Next dictionary assets inside release APK ==="
-          for NEXT_ASSET in "assets/next/words3500.min.json.gzbin" "assets/next/words_cet4.min.json.gzbin"; do
+          for NEXT_ASSET in "assets/next/next_lexicon.db.gzbin"; do
             if ! unzip -l "$APK" | awk '{print $4}' | grep -qx "$NEXT_ASSET"; then
               echo "ERROR: missing required Next asset $NEXT_ASSET in release APK!"
               exit 1
