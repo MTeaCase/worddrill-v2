@@ -460,7 +460,7 @@ fun NextPracticeScreen(
         ) {
             NextModeEntryCard(
                 title = nextText(en, "英文闪卡", "Flashcards"),
-                subtitle = nextText(en, "点击翻面 · 左滑忘右滑过", "Tap to flip · swipe left/right"),
+                subtitle = nextText(en, "点击翻面 · 查看释义与多义", "Tap to flip · view all senses"),
                 iconRes = R.drawable.ic_flashcard,
                 accentColor = p.brand,
                 accentBg = p.brandContainer,
@@ -500,6 +500,84 @@ fun NextPracticeScreen(
                 modifier = Modifier.weight(1f),
                 onClick = { onStartPractice(NextPracticeMode.SPECIAL_LISTEN_WORD) },
             )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            NextModeEntryCard(
+                title = nextText(en, "例句选词", "Cloze Choice"),
+                subtitle = nextText(en, "语境挖空 · 词形匹配四选一", "Fill blank · 4-way word quiz"),
+                iconRes = R.drawable.ic_note,
+                accentColor = p.brand,
+                accentBg = p.brandContainer,
+                modifier = Modifier.weight(1f),
+                onClick = { onStartPractice(NextPracticeMode.SPECIAL_CLOZE_CHOICE) },
+            )
+            NextModeEntryCard(
+                title = nextText(en, "例句拼写", "Cloze Spell"),
+                subtitle = nextText(en, "语境挖空 · 拼写实际词形", "Fill blank · spell exact form"),
+                iconRes = R.drawable.ic_description,
+                accentColor = p.cyan,
+                accentBg = p.cyanContainer,
+                modifier = Modifier.weight(1f),
+                onClick = { onStartPractice(NextPracticeMode.SPECIAL_CLOZE_SPELL) },
+            )
+        }
+
+        GlassCard(onClick = { onStartPractice(NextPracticeMode.SPECIAL_PHRASE) }) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f).padding(end = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(p.mintContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_sparkle),
+                            contentDescription = null,
+                            tint = p.mint,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = nextText(en, "短语专项", "Phrases Drill"),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = p.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = nextText(en, "语块搭配 · 例句与英英释义辨析", "Chunks & idioms · EN meaning quiz"),
+                            fontSize = 12.sp,
+                            color = p.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Icon(
+                    painter = painterResource(R.drawable.ic_chevron_right),
+                    contentDescription = null,
+                    tint = p.textHint,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
 
         GlassCard(onClick = onOpenReview) {

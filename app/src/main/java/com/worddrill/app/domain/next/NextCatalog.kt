@@ -52,18 +52,50 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
         return null
     }
 
+    val definablePhrases: List<Pair<NextWord, NextPhrase>> by lazy {
+        words.flatMap { w ->
+            if (w.senses.isEmpty()) emptyList()
+            else w.phrases.filter { it.definitionEn.isNotBlank() }.map { w to it }
+        }
+    }
+    private val phraseById by lazy { definablePhrases.associateBy { it.second.id } }
+    private val phraseByDef by lazy { definablePhrases.groupBy { it.second.definitionEn.trim().lowercase() } }
+
+    fun choicePhrase(question: NextQuestion, choice: String): Pair<NextWord, NextPhrase>? {
+        if (!question.id.startsWith("phrase:")) return null
+        return if (choice == question.correct) {
+            phraseById[question.id.removePrefix("phrase:")]
+        } else {
+            phraseByDef[choice.trim().lowercase()]?.singleOrNull()
+        }
+    }
+
     fun choiceSense(question: NextQuestion, choice: String): NextSense? {
+        if (question.id.startsWith("phrase:")) {
+            return choicePhrase(question, choice)?.first?.senses?.firstOrNull()
+        }
         if (question.id.startsWith("listen_word:")) {
             return if (choice == question.correct) sensesById[question.senseId]
             else byHeadword[choice.lowercase()]?.senses?.firstOrNull()
+        }
+        if (question.id.startsWith("cloze_choice:")) {
+            if (choice.equals(question.correct, ignoreCase = true)) return sensesById[question.senseId]
+            val answerPos = sensesById[question.senseId]?.partOfSpeech.orEmpty()
+            val word = findWord(choice) ?: return null
+            return word.senses.firstOrNull {
+                answerPos.isNotBlank() && it.partOfSpeech.equals(answerPos, ignoreCase = true)
+            } ?: word.senses.firstOrNull()
         }
         return if (choice == question.correct) sensesById[question.senseId]
         else byDefinition[choice.lowercase()]?.singleOrNull()?.sense
     }
 
     fun choiceTranslation(question: NextQuestion, choice: String): String? {
+        if (question.id.startsWith("phrase:")) {
+            return choicePhrase(question, choice)?.second?.definitionZh?.takeIf { it.isNotBlank() }
+        }
         val sense = choiceSense(question, choice) ?: return null
-        return if (question.id.startsWith("listen_word:")) sense.definitionZh
+        return if (question.id.startsWith("listen_word:") || question.id.startsWith("cloze_choice:")) sense.definitionZh
         else sense.definitionZh.takeIf { it.isNotBlank() }
     }
 
@@ -107,19 +139,121 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
         )
     }
 
+    private fun findExampleMatch(word: NextWord, sense: NextSense): Pair<NextExample, MatchResult>? {
+        val variants = (word.forms + word.word).sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) }
+        val pattern = Regex("(?<![\\p{L}\\p{N}_])(?:$variants)(?![\\p{L}\\p{N}_])", RegexOption.IGNORE_CASE)
+        return sense.examples.firstNotNullOfOrNull { example ->
+            pattern.find(example.en)?.let { example to it }
+        }
+    }
+
     fun generateMeaningQuestion(sense: NextSense, random: Random = Random.Default): NextQuestion? {
         val word = wordsById[sense.wordId] ?: return null
         if (!sense.hasEnglishDefinition) return null
-        val variants = (word.forms + word.word).sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) }
-        val pattern = Regex("(?<![\\p{L}\\p{N}_])(?:$variants)(?![\\p{L}\\p{N}_])", RegexOption.IGNORE_CASE)
-        val match = sense.examples.firstNotNullOfOrNull { example ->
-            pattern.find(example.en)?.let { example to it.value }
-        }
+        val match = findExampleMatch(word, sense)
         val options = definitionOptions(sense, random, allowSameHead = match != null) ?: return null
         val correct = requireNotNull(sense.definitionEn)
         return NextQuestion(
-            "meaning:" + sense.id, sense.id, match?.first?.en ?: word.word, match?.second ?: word.word,
+            "meaning:" + sense.id, sense.id, match?.first?.en ?: word.word, match?.second?.value ?: word.word,
             options, options.indexOf(correct), sense.definitionZh, match?.first?.zh ?: sense.definitionZh,
+        )
+    }
+
+    fun generateClozeChoiceQuestion(sense: NextSense, random: Random = Random.Default): NextQuestion? {
+        if (!sense.hasEnglishDefinition) return null
+        val answer = byId[sense.id] ?: return null
+        val word = wordsById[sense.wordId] ?: return null
+        val (example, match) = findExampleMatch(word, sense) ?: return null
+        val surface = match.value
+        val targetShape = formShape(word.word, surface)
+        val sentenceStart = isSentenceStart(example.en, match.range.first)
+        val wrong = distractors(answer, ChoiceStyle.CLOZE_CHOICE, random, allowSameHead = false, targetShape = targetShape)
+            .map { cand ->
+                val candWord = wordsById[cand.sense.wordId] ?: return null
+                matchCasing(clozeSurfaceForm(candWord, targetShape, sense.partOfSpeech), sentenceStart)
+            }
+        if (wrong.size != 3) return null
+        val correct = matchCasing(surface, sentenceStart)
+        val options = (wrong + correct).shuffled(random)
+        if (options.distinctBy { it.lowercase() }.size != 4) return null
+        return NextQuestion(
+            "cloze_choice:" + sense.id, sense.id, example.en, surface,
+            options, options.indexOf(correct), sense.definitionZh, example.zh,
+        )
+    }
+
+    fun generateClozeSpellQuestion(sense: NextSense, random: Random = Random.Default): NextQuestion? {
+        val word = wordsById[sense.wordId] ?: return null
+        val (example, match) = findExampleMatch(word, sense) ?: return null
+        val surface = match.value
+        return NextQuestion(
+            "cloze_spell:" + sense.id, sense.id, example.en, surface,
+            listOf(surface), 0, sense.definitionZh, example.zh,
+        )
+    }
+
+    fun generatePhraseQuestion(
+        word: NextWord,
+        phrase: NextPhrase,
+        random: Random = Random.Default,
+    ): NextQuestion? {
+        val firstSense = word.senses.firstOrNull() ?: return null
+        val correctDef = phrase.definitionEn.trim()
+        if (correctDef.isEmpty()) return null
+        val correctLower = correctDef.lowercase()
+        val correctZh = nonChinese.replace(phrase.definitionZh, "")
+        val correctTokens = english.findAll(correctLower).map { it.value }.filterNot { it in stop }.toSet()
+        val eligible = definablePhrases.filter { (otherWord, otherPhrase) ->
+            val def = otherPhrase.definitionEn.trim()
+            val otherZh = nonChinese.replace(otherPhrase.definitionZh, "")
+            otherWord.id != word.id &&
+                otherPhrase.id != phrase.id &&
+                !def.equals(correctDef, ignoreCase = true) &&
+                (correctZh.isEmpty() || otherZh.isEmpty() || (!correctZh.contains(otherZh) && !otherZh.contains(correctZh)))
+        }
+        if (eligible.size < 3) return null
+        val scored = eligible.map { (otherWord, otherPhrase) ->
+            val def = otherPhrase.definitionEn.trim()
+            val lenRatio = minOf(correctDef.length, def.length).toDouble() / maxOf(correctDef.length, def.length).coerceAtLeast(1)
+            val otherTokens = english.findAll(def.lowercase()).map { it.value }.filterNot { it in stop }.toSet()
+            val common = correctTokens.count { it in otherTokens }
+            val overlap = common.toDouble() / (correctTokens.size + otherTokens.size - common).coerceAtLeast(1)
+            val semantic = (1.0 - abs(overlap - 0.25) / 0.25).coerceAtLeast(0.0)
+            val sameHeadLen = if (otherWord.cefrLevel.isNotBlank() && otherWord.cefrLevel == word.cefrLevel) 1.0 else 0.0
+            val score = 2.5 * lenRatio + 1.5 * semantic + sameHeadLen
+            Triple(otherPhrase, def, (score + 0.5) * (score + 0.5))
+        }.sortedByDescending { it.third }
+        val pool = scored.take(12).toMutableList()
+        val chosen = mutableListOf<String>()
+        val chosenLower = mutableSetOf(correctLower)
+        while (chosen.size < 3 && pool.isNotEmpty()) {
+            var draw = random.nextDouble(pool.sumOf { it.third })
+            val pick = pool.firstOrNull {
+                draw -= it.third
+                draw < 0.0
+            } ?: pool.last()
+            pool.remove(pick)
+            if (chosenLower.add(pick.second.lowercase())) {
+                chosen.add(pick.second)
+            }
+        }
+        if (chosen.size < 3) {
+            for ((_, def, _) in scored.shuffled(random)) {
+                if (chosenLower.add(def.lowercase())) chosen.add(def)
+                if (chosen.size == 3) break
+            }
+        }
+        if (chosen.size != 3) return null
+        val options = (chosen + correctDef).shuffled(random)
+        return NextQuestion(
+            id = "phrase:" + phrase.id,
+            senseId = firstSense.id,
+            prompt = phrase.exampleEn.ifBlank { phrase.en },
+            target = phrase.en,
+            options = options,
+            answerIndex = options.indexOf(correctDef),
+            explanation = phrase.definitionZh,
+            promptTranslation = phrase.exampleZh.ifBlank { phrase.definitionZh },
         )
     }
 
@@ -142,11 +276,73 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
         }
     }
 
-    private enum class ChoiceStyle { DEFINITION_CHOICE, WORD_CHOICE }
+    private enum class ChoiceStyle { DEFINITION_CHOICE, WORD_CHOICE, CLOZE_CHOICE }
+    private enum class FormShape { BASE, ING, ED, ES_S, IER, IEST, OTHER }
     private class Candidate(val item: Meaning, val weight: Double)
 
+    private fun formShape(lemma: String, surface: String): FormShape {
+        val base = lemma.trim().lowercase()
+        val form = surface.trim().lowercase()
+        if (form == base) return FormShape.BASE
+        return when {
+            form.endsWith("ing") && !base.endsWith("ing") -> FormShape.ING
+            form.endsWith("ed") && !base.endsWith("ed") -> FormShape.ED
+            form.endsWith("est") && !base.endsWith("est") -> FormShape.IEST
+            form.endsWith("er") && !base.endsWith("er") -> FormShape.IER
+            form.endsWith("s") && !base.endsWith("s") -> FormShape.ES_S
+            else -> FormShape.OTHER
+        }
+    }
+
+    private fun clozeHasMatchingForm(word: NextWord, targetShape: FormShape, pos: String): Boolean {
+        if (targetShape == FormShape.BASE) return true
+        val singleForms = word.forms.filter { !it.contains(' ') }
+        if (targetShape == FormShape.OTHER) {
+            return when {
+                pos.startsWith("v", ignoreCase = true) ->
+                    singleForms.any { val s = formShape(word.word, it); s == FormShape.ED || s == FormShape.OTHER }
+                else -> singleForms.any { formShape(word.word, it) == FormShape.OTHER }
+            }
+        }
+        return singleForms.any { formShape(word.word, it) == targetShape }
+    }
+
+    private fun clozeSurfaceForm(word: NextWord, targetShape: FormShape, pos: String): String {
+        if (targetShape == FormShape.BASE) return word.word
+        val singleForms = word.forms.filter { !it.contains(' ') }
+        if (targetShape == FormShape.OTHER) {
+            val picked = if (pos.startsWith("v", ignoreCase = true)) {
+                singleForms.firstOrNull { formShape(word.word, it) == FormShape.OTHER }
+                    ?: singleForms.firstOrNull { formShape(word.word, it) == FormShape.ED }
+            } else {
+                singleForms.firstOrNull { formShape(word.word, it) == FormShape.OTHER }
+            }
+            return picked ?: word.word
+        }
+        return singleForms.firstOrNull { formShape(word.word, it) == targetShape } ?: word.word
+    }
+
+    private fun isSentenceStart(sentence: String, startIndex: Int): Boolean {
+        val before = sentence.substring(0, startIndex).trimEnd()
+        if (before.isEmpty()) return true
+        val stripped = before.trimEnd('"', '“', '‘', '\'', '(', '[')
+        return stripped.isEmpty() || stripped.last() in charArrayOf('.', '!', '?')
+    }
+
+    private fun matchCasing(text: String, sentenceStart: Boolean): String {
+        if (text.isEmpty()) return text
+        if (text.equals("i", ignoreCase = true)) return "I"
+        val lower = text.lowercase()
+        return if (sentenceStart) lower.replaceFirstChar { it.uppercase() } else lower
+    }
+
     private fun distractorWeight(
-        answer: Meaning, item: Meaning, style: ChoiceStyle, overlap: Double, spelling: Double,
+        answer: Meaning,
+        item: Meaning,
+        style: ChoiceStyle,
+        overlap: Double,
+        spelling: Double,
+        targetShape: FormShape = FormShape.BASE,
     ): Double {
         val pos = answer.sense.partOfSpeech
         val samePos = pos.isNotBlank() && pos.equals(item.sense.partOfSpeech, ignoreCase = true)
@@ -165,12 +361,29 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
             }
             ChoiceStyle.WORD_CHOICE ->
                 (if (samePos) 3.0 else 0.0) + 5 * spelling + proximity + 0.5 * semantic
+            ChoiceStyle.CLOZE_CHOICE -> {
+                val candWord = wordsById[item.sense.wordId]
+                val formBonus = when {
+                    targetShape == FormShape.BASE || candWord == null -> 0.0
+                    targetShape == FormShape.OTHER ->
+                        if (clozeHasMatchingForm(candWord, targetShape, pos)) 2.5 else 0.0
+                    else ->
+                        if (clozeHasMatchingForm(candWord, targetShape, pos)) 6.0 else 0.0
+                }
+                formBonus + (if (samePos) 4.0 else 0.0) + 1.5 * semantic + 1.5 * proximity + 1.5 * spelling
+            }
         }
         // Sharpen the preference while keeping every candidate selectable.
         return (score + 0.5) * (score + 0.5)
     }
 
-    private fun distractors(answer: Meaning, style: ChoiceStyle, random: Random, allowSameHead: Boolean): List<Meaning> {
+    private fun distractors(
+        answer: Meaning,
+        style: ChoiceStyle,
+        random: Random,
+        allowSameHead: Boolean,
+        targetShape: FormShape = FormShape.BASE,
+    ): List<Meaning> {
         val eligible = ArrayList<Meaning>()
         val topK = 12
         val top = PriorityQueue<Candidate>(topK, compareBy { it.weight })
@@ -188,7 +401,7 @@ class NextCatalog(val bookId: NextBookId, val words: List<NextWord>) {
                 lastHead = item.head
                 spelling = if (abs(head.length - lastHead.length) > 4) 0.0 else spellingScore(head, lastHead, rows)
             }
-            val weight = distractorWeight(answer, item, style, overlap, spelling)
+            val weight = distractorWeight(answer, item, style, overlap, spelling, targetShape)
             if (top.size < topK || weight > top.element().weight) {
                 if (top.size == topK) top.remove()
                 top.add(Candidate(item, weight))

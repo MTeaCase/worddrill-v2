@@ -335,6 +335,7 @@ class NextRepository(
             put("day", attempt.day)
             put("time_ms", attempt.timeMs)
             put("choice", attempt.choice)
+            put("elapsed_ms", attempt.elapsedMs.coerceAtLeast(0L))
         }, SQLiteDatabase.CONFLICT_REPLACE)
         previous to updated
     }
@@ -377,6 +378,7 @@ class NextRepository(
                     put("day", attempt.day)
                     put("time_ms", attempt.timeMs)
                     put("choice", attempt.choice)
+                    put("elapsed_ms", attempt.elapsedMs.coerceAtLeast(0L))
                 })
                 previous to updated
             }
@@ -514,7 +516,7 @@ class NextRepository(
             JSONObject().put("wordId", getString(0)).put("createdAt", getLong(1))
         }
         val attempts = db.exportRows(
-            "SELECT id, session_id, mode, sense_id, kind, correct, day, time_ms, choice FROM next_attempts ORDER BY id",
+            "SELECT id, session_id, mode, sense_id, kind, correct, day, time_ms, choice, elapsed_ms FROM next_attempts ORDER BY id",
         ) {
             val cursor = this
             JSONObject().apply {
@@ -527,6 +529,7 @@ class NextRepository(
                 put("day", cursor.getString(6))
                 put("timeMs", cursor.getLong(7))
                 put("choice", cursor.getString(8) ?: JSONObject.NULL)
+                put("elapsedMs", cursor.getLong(9))
             }
         }
         JSONObject().put("progress", progress).put("favorites", favorites).put("attempts", attempts)
@@ -600,6 +603,7 @@ class NextRepository(
                 put("day", row.getString("day"))
                 put("time_ms", row.getLong("timeMs"))
                 put("choice", row.opt("choice") as? String)
+                put("elapsed_ms", row.optLong("elapsedMs", 0L).coerceAtLeast(0L))
             }
             val id = insertWithOnConflict("next_attempts", null, values, SQLiteDatabase.CONFLICT_IGNORE)
             if (id != -1L) changes++
@@ -616,7 +620,7 @@ class NextRepository(
     }
 
     private companion object {
-        const val LEXICON_DB_FILENAME = "next_lexicon_v1.db"
+        const val LEXICON_DB_FILENAME = "next_lexicon_v2.db"
         const val PROGRESS_QUERY = "SELECT sense_id, level, due_day, scheduled_day, mistake_active, " +
             "streak, last_kind, updated_at FROM next_progress"
     }

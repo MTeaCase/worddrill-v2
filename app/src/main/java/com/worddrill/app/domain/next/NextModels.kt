@@ -24,9 +24,10 @@ enum class NextCefrLevel(val code: String) {
 }
 
 enum class NextFlashMastery { LEVEL_UP, MASTERED }
-enum class NextKind { FLASH, MEANING, LISTEN_MEANING, LISTEN_WORD }
+enum class NextKind { FLASH, MEANING, LISTEN_MEANING, LISTEN_WORD, CLOZE_CHOICE, CLOZE_SPELL, PHRASE }
 enum class NextPracticeMode {
-    TODAY, DUE, SPECIAL_FLASH, SPECIAL_MEANING, SPECIAL_LISTEN_MEANING, SPECIAL_LISTEN_WORD, MISTAKES
+    TODAY, DUE, SPECIAL_FLASH, SPECIAL_MEANING, SPECIAL_LISTEN_MEANING, SPECIAL_LISTEN_WORD,
+    SPECIAL_CLOZE_CHOICE, SPECIAL_CLOZE_SPELL, SPECIAL_PHRASE, MISTAKES
 }
 
 data class NextExample(val id: String, val en: String, val zh: String)
@@ -115,6 +116,7 @@ data class NextAttempt(
     val day: String,
     val timeMs: Long,
     val choice: String?,
+    val elapsedMs: Long = 0L,
 )
 
 data class NextLearningSnapshot(

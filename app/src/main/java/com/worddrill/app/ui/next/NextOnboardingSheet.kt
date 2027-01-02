@@ -287,7 +287,7 @@ fun NextOnboardingSheet(
                                         subtitle = nextText(
                                             en,
                                             "每次记得等级 +1，按 0～7 级间隔稳步复习",
-                                            "Increase by +1 per swipe along the 0–7 spaced curve",
+                                            "Increase by +1 per 'Known' along the 0–7 spaced curve",
                                         ),
                                         selected = flashMastery == NextFlashMastery.LEVEL_UP,
                                         onClick = { flashMastery = NextFlashMastery.LEVEL_UP },

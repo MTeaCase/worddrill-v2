@@ -7,9 +7,17 @@ const repoRoot = path.resolve(import.meta.dirname, '..');
 const assetsNextDir = path.join(repoRoot, 'app', 'src', 'main', 'assets', 'next');
 
 const books = [
-  ['gaokao_3500', path.join(assetsNextDir, 'words3500.min.json.gzbin')],
-  ['cet4', path.join(assetsNextDir, 'words_cet4.min.json.gzbin')],
+  ['gaokao_3500', path.join(repoRoot, 'final_fixed_words3500.min.json')],
+  ['cet4', path.join(repoRoot, 'final_fixed_words_cet4.min.json')],
 ];
+
+function readJsonList(file) {
+  const raw = fs.readFileSync(file);
+  const text = file.endsWith('.gzbin') || file.endsWith('.gz')
+    ? zlib.gunzipSync(raw).toString('utf8')
+    : raw.toString('utf8');
+  return JSON.parse(text);
+}
 
 const tmpDbPath = path.join(assetsNextDir, '_next_lexicon_tmp.db');
 const outGzPath = path.join(assetsNextDir, 'next_lexicon.db.gzbin');
@@ -113,7 +121,7 @@ function packExamples(arr) {
 const sourceByBook = new Map();
 db.exec('BEGIN');
 for (const [bookId, file] of books) {
-  const list = JSON.parse(zlib.gunzipSync(fs.readFileSync(file)));
+  const list = readJsonList(file);
   sourceByBook.set(bookId, list);
   list.forEach((w, wi) => {
     rawW++;
@@ -171,6 +179,7 @@ for (const [bookId, file] of books) {
   });
 }
 db.prepare('INSERT INTO meta VALUES (?,?)').run('schema_version', '1');
+db.prepare('INSERT INTO meta VALUES (?,?)').run('data_version', '2');
 db.exec('COMMIT');
 db.exec('VACUUM');
 

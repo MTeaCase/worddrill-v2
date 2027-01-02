@@ -239,6 +239,9 @@ class WordDb(context: Context) : SQLiteOpenHelper(
         }
         if (oldVersion < 12) createPhraseProgress(db)
         if (oldVersion < 13) createNextTables(db)
+        if (oldVersion < 14) {
+            runCatching { db.execSQL("ALTER TABLE next_attempts ADD COLUMN elapsed_ms INTEGER NOT NULL DEFAULT 0") }
+        }
     }
 
     private fun createNextTables(db: SQLiteDatabase) {
@@ -258,7 +261,8 @@ class WordDb(context: Context) : SQLiteOpenHelper(
             CREATE TABLE IF NOT EXISTS next_attempts(
                 id TEXT PRIMARY KEY, session_id TEXT NOT NULL, mode TEXT NOT NULL,
                 sense_id TEXT NOT NULL, kind TEXT NOT NULL, correct INTEGER NOT NULL,
-                day TEXT NOT NULL, time_ms INTEGER NOT NULL, choice TEXT
+                day TEXT NOT NULL, time_ms INTEGER NOT NULL, choice TEXT,
+                elapsed_ms INTEGER NOT NULL DEFAULT 0
             )
         """.trimIndent())
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_next_attempts_day ON next_attempts(day)")
@@ -385,7 +389,7 @@ class WordDb(context: Context) : SQLiteOpenHelper(
 
     companion object {
         const val NAME = "worddrill.db"
-        const val VERSION = 13
+        const val VERSION = 14
         const val BUILTIN_NAME = "高中 3500 词"
         const val CET4_NAME = "大学英语四级"
         private const val ASSET_3500 = "words3500.json"

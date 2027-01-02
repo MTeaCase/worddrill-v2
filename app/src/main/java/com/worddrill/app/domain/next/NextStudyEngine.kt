@@ -50,6 +50,7 @@ object NextScheduler {
         require(current.senseId == attempt.senseId)
         val next = (current.level + 1).coerceAtMost(masteredLevel)
         val base = current.copy(lastKind = attempt.kind.name, updatedAt = attempt.timeMs)
+        if (attempt.kind == NextKind.PHRASE) return base
         if (attempt.kind == NextKind.FLASH && attempt.correct) {
             val level = if (flashMastery == NextFlashMastery.MASTERED) masteredLevel else next
             return setLevel(base, level, attempt.day, attempt.timeMs)
@@ -118,6 +119,19 @@ class NextPlanner(
         cefrLevels: Set<NextCefrLevel> = emptySet(),
     ): List<NextCard> {
         val activeCefr = cefrLevels.ifEmpty { this.cefrLevels }
+        if (mode == NextPracticeMode.SPECIAL_PHRASE) {
+            return catalog.definablePhrases
+                .filter { (word, _) -> activeCefr.isEmpty() || NextCefrLevel.fromCode(word.cefrLevel) in activeCefr }
+                .shuffled(random)
+                .asSequence()
+                .mapNotNull { (word, phrase) ->
+                    val question = catalog.generatePhraseQuestion(word, phrase, random) ?: return@mapNotNull null
+                    val sense = word.senses.firstOrNull() ?: return@mapNotNull null
+                    NextCard(sense, word, NextKind.PHRASE, question, question.options.shuffled(random), UUID.randomUUID().toString())
+                }
+                .take(limit)
+                .toList()
+        }
         val pool = when (mode) {
             NextPracticeMode.TODAY -> eligible(states, activeCefr).let { due(states, today, it) + newSenses(states, it) }
             NextPracticeMode.DUE -> due(states, today, eligible(states, activeCefr))
@@ -125,8 +139,11 @@ class NextPlanner(
             NextPracticeMode.SPECIAL_MEANING, NextPracticeMode.SPECIAL_LISTEN_MEANING,
             NextPracticeMode.SPECIAL_LISTEN_WORD -> eligible(states, activeCefr)
                 .filter { it.hasEnglishDefinition }.shuffled(random)
+            NextPracticeMode.SPECIAL_CLOZE_CHOICE, NextPracticeMode.SPECIAL_CLOZE_SPELL -> eligible(states, activeCefr)
+                .filter { it.hasEnglishDefinition && it.examples.isNotEmpty() }.shuffled(random)
             NextPracticeMode.MISTAKES -> if (onlySenseId == null) practiceMistakes(states)
                 else mistakes(states).filter { it.id == onlySenseId }
+            NextPracticeMode.SPECIAL_PHRASE -> emptyList()
         }
         var meanings = 0
         var flashes = 0
@@ -141,6 +158,10 @@ class NextPlanner(
                     catalog.generateListenMeaningQuestion(sense, random) ?: return@mapNotNull null
                 NextPracticeMode.SPECIAL_LISTEN_WORD ->
                     catalog.generateListenWordQuestion(sense, random) ?: return@mapNotNull null
+                NextPracticeMode.SPECIAL_CLOZE_CHOICE ->
+                    catalog.generateClozeChoiceQuestion(sense, random) ?: return@mapNotNull null
+                NextPracticeMode.SPECIAL_CLOZE_SPELL ->
+                    catalog.generateClozeSpellQuestion(sense, random) ?: return@mapNotNull null
                 NextPracticeMode.SPECIAL_MEANING ->
                     catalog.generateMeaningQuestion(sense, random) ?: return@mapNotNull null
                 else -> if (preferMeaning) catalog.generateMeaningQuestion(sense, random) else null
@@ -148,6 +169,8 @@ class NextPlanner(
             val kind = when {
                 mode == NextPracticeMode.SPECIAL_LISTEN_MEANING -> NextKind.LISTEN_MEANING
                 mode == NextPracticeMode.SPECIAL_LISTEN_WORD -> NextKind.LISTEN_WORD
+                mode == NextPracticeMode.SPECIAL_CLOZE_CHOICE -> NextKind.CLOZE_CHOICE
+                mode == NextPracticeMode.SPECIAL_CLOZE_SPELL -> NextKind.CLOZE_SPELL
                 question == null -> NextKind.FLASH.also { flashes++ }
                 else -> NextKind.MEANING.also { meanings++ }
             }

@@ -472,4 +472,122 @@ class NextEngineAndCatalogTest {
             assertNull(article.question)
         }
     }
+
+    @Test
+    fun clozeChoiceMatchesInflectionShapeAndSentenceStartCasing() {
+        val clozeCatalog = NextCatalog.parseJson(
+            NextBookId.GAOKAO_3500,
+            """
+            [
+              {"word_id":"c1","word":"walk","tags":{"cefr_level":"A2"},"forms":{"past":"walked","present_participle":"walking"},
+               "senses":[{"sense_id":"s_walk","part_of_speech":"v.","definition_en":"move on foot","definition_zh":"走",
+                 "examples":[{"example_en":"Walking quickly helped him warm up.","example_zh":"快走帮他暖和起来。"}]}]},
+              {"word_id":"c2","word":"jump","tags":{"cefr_level":"A2"},"forms":{"past":"jumped","present_participle":"jumping"},
+               "senses":[{"sense_id":"s_jump","part_of_speech":"v.","definition_en":"push off ground","definition_zh":"跳"}]},
+              {"word_id":"c3","word":"cook","tags":{"cefr_level":"A2"},"forms":{"past":"cooked","present_participle":"cooking"},
+               "senses":[{"sense_id":"s_cook","part_of_speech":"v.","definition_en":"prepare food","definition_zh":"做饭"}]},
+              {"word_id":"c4","word":"read","tags":{"cefr_level":"A2"},"forms":{"present_participle":"reading"},
+               "senses":[{"sense_id":"s_read","part_of_speech":"v.","definition_en":"look at printed words","definition_zh":"阅读"}]},
+              {"word_id":"c5","word":"swim","tags":{"cefr_level":"B1"},"forms":{"present_participle":"swimming"},
+               "senses":[{"sense_id":"s_swim","part_of_speech":"v.","definition_en":"move through water","definition_zh":"游泳"}]},
+              {"word_id":"c6","word":"noex","tags":{"cefr_level":"B2"},"senses":[
+                {"sense_id":"s_noex","part_of_speech":"v.","definition_en":"missing example","definition_zh":"无例句"}]}
+            ]
+            """.trimIndent(),
+        )
+        val walk = clozeCatalog.sensesById.getValue("s_walk")
+        val q = requireNotNull(clozeCatalog.generateClozeChoiceQuestion(walk, Random(2)))
+        assertEquals("cloze_choice:s_walk", q.id)
+        assertEquals("Walking", q.target)
+        assertEquals("Walking", q.correct)
+        assertEquals(4, q.options.size)
+        assertEquals(4, q.options.distinctBy { it.lowercase() }.size)
+        assertTrue(q.options.all { it.first().isUpperCase() && it.endsWith("ing") })
+        assertEquals("走", clozeCatalog.choiceTranslation(q, "Walking"))
+        for (wrong in q.options - q.correct) {
+            assertTrue(!clozeCatalog.choiceTranslation(q, wrong).isNullOrBlank())
+        }
+        assertNull(clozeCatalog.generateClozeChoiceQuestion(clozeCatalog.sensesById.getValue("s_noex")))
+
+        val clozePlanner = NextPlanner(clozeCatalog, Random(3), skipMastered = true)
+        val choiceCards = clozePlanner.plan(NextPracticeMode.SPECIAL_CLOZE_CHOICE, emptyMap(), today)
+        assertEquals(listOf("s_walk"), choiceCards.map { it.sense.id })
+        assertEquals(NextKind.CLOZE_CHOICE, choiceCards.single().kind)
+        val spellCards = clozePlanner.plan(NextPracticeMode.SPECIAL_CLOZE_SPELL, emptyMap(), today)
+        assertEquals(listOf("s_walk"), spellCards.map { it.sense.id })
+        assertEquals(NextKind.CLOZE_SPELL, spellCards.single().kind)
+        assertEquals("Walking", spellCards.single().question?.correct)
+        assertTrue(clozePlanner.plan(NextPracticeMode.SPECIAL_CLOZE_SPELL, mapOf("s_walk" to NextProgress("s_walk", level = NextScheduler.masteredLevel)), today).isEmpty())
+    }
+
+    @Test
+    fun clozeMistakesUpdateWithoutRescheduling() {
+        val study = catalog.sensesById.getValue("study")
+        val spellQ = requireNotNull(catalog.generateClozeSpellQuestion(study, Random(1)))
+        assertEquals("cloze_spell:study", spellQ.id)
+        assertEquals("learnt", spellQ.target)
+        assertEquals("learnt", spellQ.correct)
+        assertNull(catalog.generateClozeSpellQuestion(catalog.sensesById.getValue("teach")))
+
+        for ((mode, kind) in listOf(
+            NextPracticeMode.SPECIAL_CLOZE_CHOICE to NextKind.CLOZE_CHOICE,
+            NextPracticeMode.SPECIAL_CLOZE_SPELL to NextKind.CLOZE_SPELL,
+        )) {
+            val initial = NextProgress("study", level = 2, dueDay = "2026-01-05")
+            val wrong = NextScheduler.after(initial, NextAttempt("a1", "s1", mode, "study", kind, false, today, 1L, "x"))
+            assertTrue(wrong.mistakeActive)
+            assertEquals("2026-01-05", wrong.dueDay)
+            val pass1 = NextScheduler.after(wrong, NextAttempt("a2", "s1", mode, "study", kind, true, today, 2L, "ok"))
+            assertTrue(pass1.mistakeActive)
+            val pass2 = NextScheduler.after(pass1, NextAttempt("a3", "s1", mode, "study", kind, true, today, 3L, "ok"))
+            assertFalse(pass2.mistakeActive)
+            assertEquals("2026-01-05", pass2.dueDay)
+        }
+    }
+
+    @Test
+    fun phraseDrillGeneratesOptionsAndDoesNotAlterSenseScheduleOrMistakes() {
+        val phraseCatalog = NextCatalog.parseJson(
+            NextBookId.GAOKAO_3500,
+            """
+            [
+              {"word_id":"p1","word":"heart","tags":{"cefr_level":"A2"},
+               "phrases":[{"phrase_id":"ph1","phrase_en":"by heart","definition_en":"from memory alone","definition_zh":"熟记",
+                 "example_en":"She knows the poem by heart.","example_zh":"她把这首诗背熟了。"}],
+               "senses":[{"sense_id":"s_p1","definition_en":"organ that pumps blood","definition_zh":"心脏"}]},
+              {"word_id":"p2","word":"mind","tags":{"cefr_level":"B1"},
+               "phrases":[{"phrase_id":"ph2","phrase_en":"keep in mind","definition_en":"remember to consider","definition_zh":"记住"}],
+               "senses":[{"sense_id":"s_p2","definition_en":"thinking ability","definition_zh":"头脑"}]},
+              {"word_id":"p3","word":"hand","tags":{"cefr_level":"A2"},
+               "phrases":[{"phrase_id":"ph3","phrase_en":"give a hand","definition_en":"offer practical help","definition_zh":"帮忙"}],
+               "senses":[{"sense_id":"s_p3","definition_en":"body part for holding","definition_zh":"手"}]},
+              {"word_id":"p4","word":"time","tags":{"cefr_level":"B1"},
+               "phrases":[{"phrase_id":"ph4","phrase_en":"in time","definition_en":"before the deadline","definition_zh":"及时"}],
+               "senses":[{"sense_id":"s_p4","definition_en":"measurable duration","definition_zh":"时间"}]},
+              {"word_id":"p5","word":"nod","tags":{"cefr_level":"B2"},
+               "phrases":[{"phrase_id":"ph5","phrase_en":"nod off","definition_en":"fall asleep briefly","definition_zh":"打瞌睡"}],
+               "senses":[{"sense_id":"s_p5","definition_en":"move head down","definition_zh":"点头"}]}
+            ]
+            """.trimIndent(),
+        )
+        val phrasePlanner = NextPlanner(phraseCatalog, Random(9))
+        val cards = phrasePlanner.plan(NextPracticeMode.SPECIAL_PHRASE, emptyMap(), today, cefrLevels = setOf(NextCefrLevel.A2))
+        assertEquals(2, cards.size)
+        assertTrue(cards.all { it.kind == NextKind.PHRASE && it.choices.size == 4 && it.question != null })
+        val byHeart = cards.single { it.question?.target == "by heart" }
+        val q = requireNotNull(byHeart.question)
+        assertEquals("phrase:ph1", q.id)
+        assertEquals("熟记", phraseCatalog.choiceTranslation(q, q.correct))
+        assertEquals("by heart", phraseCatalog.choicePhrase(q, q.correct)?.second?.en)
+
+        val initial = NextProgress("s_p1", level = 3, dueDay = "2026-01-10", mistakeActive = false)
+        val afterWrong = NextScheduler.after(
+            initial,
+            NextAttempt("ap1", "sp1", NextPracticeMode.SPECIAL_PHRASE, "s_p1", NextKind.PHRASE, false, today, 10L, "wrong", elapsedMs = 4500L),
+        )
+        assertFalse(afterWrong.mistakeActive)
+        assertEquals(3, afterWrong.level)
+        assertEquals("2026-01-10", afterWrong.dueDay)
+        assertEquals("PHRASE", afterWrong.lastKind)
+    }
 }

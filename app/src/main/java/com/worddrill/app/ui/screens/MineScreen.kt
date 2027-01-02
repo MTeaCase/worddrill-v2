@@ -415,6 +415,31 @@ fun MineScreen(
                     }
                 }
             }
+
+            item {
+                Column {
+                    SectionHeader(title = nextText(en, "测试性功能", "Experimental Features"))
+                    GlassCard {
+                        SettingRowItem(
+                            iconRes = R.drawable.ic_speed,
+                            iconTint = p.warn,
+                            iconBg = p.warmBg,
+                            title = nextText(en, "答题计时与反应速度", "Response Timer & Speed"),
+                            subtitle = nextText(
+                                en,
+                                "练习时记录每题作答耗时，并在结果页统计平均反应速度与慢答标记（> 4 秒，仅本机生效）",
+                                "Track per-item response time and show average speed & slow (>4s) badges on results (local only)",
+                            ),
+                            trailingContent = {
+                                Switch(
+                                    checked = settings.nextResponseTimerEnabled,
+                                    onCheckedChange = container.settingsStore::setNextResponseTimerEnabled,
+                                )
+                            },
+                        )
+                    }
+                }
+            }
         }
 
         item {

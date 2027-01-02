@@ -4,17 +4,13 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +30,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -41,6 +39,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -58,14 +57,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -87,13 +89,15 @@ import com.worddrill.app.ui.components.GlassCard
 import com.worddrill.app.ui.components.NextHeroGradientCard
 import com.worddrill.app.ui.components.PillBadge
 import com.worddrill.app.ui.components.SectionHeader
+import com.worddrill.app.ui.components.sheetTextFieldColors
 import com.worddrill.app.ui.theme.WordDrillDimens
 import com.worddrill.app.ui.theme.WordDrillThemeTokens
 import com.worddrill.app.util.TtsManager
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.Locale
 import java.util.UUID
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -104,11 +108,15 @@ private data class NextUndoRecord(
     val correct: Boolean,
 )
 
+private const val SLOW_RESPONSE_THRESHOLD_MS = 4000L
+private const val FAST_RESPONSE_THRESHOLD_MS = 2500L
+
 private data class NextSessionRecord(
     val cardIndex: Int,
     val card: NextCard,
     val correct: Boolean,
     val choice: String?,
+    val elapsedMs: Long = 0L,
 )
 
 @Composable
@@ -119,6 +127,7 @@ fun NextSessionScreen(
     lookupCatalogs: List<NextCatalog> = listOf(catalog),
     flashMastery: NextFlashMastery,
     keepMistakesPermanently: Boolean = false,
+    responseTimerEnabled: Boolean = false,
     accent: Accent,
     favorites: Set<String>,
     progressMap: Map<String, NextProgress> = emptyMap(),
@@ -145,6 +154,8 @@ fun NextSessionScreen(
     var meaningTotal by remember(cards) { mutableIntStateOf(0) }
     var selectedChoice by remember(cards, index) { mutableStateOf<String?>(null) }
     var flipped by remember(cards, index) { mutableStateOf(false) }
+    var cardStartedAt by remember(cards, index) { mutableStateOf(System.currentTimeMillis()) }
+    var liveElapsedMs by remember(cards, index) { mutableStateOf(0L) }
     var busy by remember(cards) { mutableStateOf(false) }
     var previewWord by remember { mutableStateOf<NextWord?>(null) }
     var liveProgress by remember(cards, progressMap) { mutableStateOf(progressMap) }
@@ -158,6 +169,9 @@ fun NextSessionScreen(
         NextPracticeMode.SPECIAL_MEANING -> nextText(en, "英文释义选择 · Next", "Meaning Choice")
         NextPracticeMode.SPECIAL_LISTEN_MEANING -> nextText(en, "听音选义 · Next", "Listen → Meaning")
         NextPracticeMode.SPECIAL_LISTEN_WORD -> nextText(en, "听义选词 · Next", "Listen → Word")
+        NextPracticeMode.SPECIAL_CLOZE_CHOICE -> nextText(en, "例句选词 · Next", "Cloze Choice")
+        NextPracticeMode.SPECIAL_CLOZE_SPELL -> nextText(en, "例句拼写 · Next", "Cloze Spell")
+        NextPracticeMode.SPECIAL_PHRASE -> nextText(en, "短语专项 · Next", "Phrases Drill")
         NextPracticeMode.MISTAKES -> nextText(en, "错题重练 · Next", "Mistakes Drill")
     }
 
@@ -203,6 +217,7 @@ fun NextSessionScreen(
             meaningCorrect = meaningCorrect,
             meaningTotal = meaningTotal,
             elapsedMs = elapsedMs,
+            responseTimerEnabled = responseTimerEnabled,
             records = sessionResults.toList(),
             onOpenWord = { previewWord = it },
             onRetryWrongCards = onRetryWrongCards,
@@ -230,10 +245,24 @@ fun NextSessionScreen(
     val card = cards[index]
     val isFav = card.word.id in favorites
 
+    LaunchedEffect(card.attemptId, responseTimerEnabled, selectedChoice) {
+        if (!responseTimerEnabled || selectedChoice != null) return@LaunchedEffect
+        while (true) {
+            liveElapsedMs = (System.currentTimeMillis() - cardStartedAt).coerceAtLeast(0L)
+            delay(100L)
+        }
+    }
+
     fun submitAnswer(correct: Boolean, choice: String?, advanceImmediately: Boolean) {
         if (busy) return
         val capturedIndex = index
         val capturedCard = card
+        val itemElapsedMs = if (responseTimerEnabled) {
+            (System.currentTimeMillis() - cardStartedAt).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        if (responseTimerEnabled) liveElapsedMs = itemElapsedMs
         busy = true
         scope.launch {
             try {
@@ -247,6 +276,7 @@ fun NextSessionScreen(
                     day = NextDays.todayIso(),
                     timeMs = System.currentTimeMillis(),
                     choice = choice,
+                    elapsedMs = itemElapsedMs,
                 )
                 val (prev, updated) = nextRepo.recordAttempt(attempt, flashMastery, keepMistakesPermanently)
                 liveProgress = liveProgress + (updated.senseId to updated)
@@ -265,6 +295,7 @@ fun NextSessionScreen(
                         card = capturedCard,
                         correct = correct,
                         choice = choice,
+                        elapsedMs = itemElapsedMs,
                     ),
                 )
                 if (capturedCard.kind == NextKind.FLASH) {
@@ -289,6 +320,12 @@ fun NextSessionScreen(
         if (busy) return
         val capturedIndex = index
         val capturedCard = card
+        val itemElapsedMs = if (responseTimerEnabled) {
+            (System.currentTimeMillis() - cardStartedAt).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        if (responseTimerEnabled) liveElapsedMs = itemElapsedMs
         val targetSenseIds = if (remembered) {
             val ordered = capturedCard.word.senses.map { it.id }.filter { it in selectedSenseIds }
             ordered.ifEmpty { listOf(capturedCard.sense.id) }
@@ -311,6 +348,7 @@ fun NextSessionScreen(
                         day = today,
                         timeMs = now + idx,
                         choice = null,
+                        elapsedMs = if (idx == 0) itemElapsedMs else 0L,
                     )
                 }
                 val results = nextRepo.recordAttempts(attempts, flashMastery, keepMistakesPermanently)
@@ -335,6 +373,7 @@ fun NextSessionScreen(
                         card = capturedCard,
                         correct = remembered,
                         choice = null,
+                        elapsedMs = itemElapsedMs,
                     ),
                 )
                 flashTotal++
@@ -440,6 +479,14 @@ fun NextSessionScreen(
                         )
                     }
                 }
+                if (responseTimerEnabled) {
+                    val isSlow = liveElapsedMs > SLOW_RESPONSE_THRESHOLD_MS
+                    PillBadge(
+                        text = String.format(Locale.US, "%.1fs", liveElapsedMs / 1000.0),
+                        containerColor = if (isSlow) p.warmBg else p.surfaceVariant,
+                        contentColor = if (isSlow) p.warn else p.textSecondary,
+                    )
+                }
                 PillBadge(
                     text = "${index + 1} / ${cards.size}",
                     containerColor = p.brandContainer,
@@ -523,6 +570,63 @@ fun NextSessionScreen(
                         onNext = { if (!busy) index++ },
                     )
                 }
+                card.kind == NextKind.CLOZE_CHOICE -> {
+                    NextClozeChoiceBody(
+                        card = card,
+                        catalog = catalog,
+                        lookupCatalogs = lookupCatalogs,
+                        selectedChoice = selectedChoice,
+                        nextEnabled = !busy,
+                        onSpeak = { tts.speakIgnoringToggle(it) },
+                        onOpenWord = { previewWord = it },
+                        onSelectChoice = { choice ->
+                            if (selectedChoice != null || busy) return@NextClozeChoiceBody
+                            selectedChoice = choice
+                            val isCorrect = choice.equals(card.question.correct, ignoreCase = true)
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            submitAnswer(correct = isCorrect, choice = choice, advanceImmediately = false)
+                        },
+                        onNext = { if (!busy) index++ },
+                    )
+                }
+                card.kind == NextKind.CLOZE_SPELL -> {
+                    NextClozeSpellBody(
+                        card = card,
+                        catalog = catalog,
+                        lookupCatalogs = lookupCatalogs,
+                        selectedChoice = selectedChoice,
+                        nextEnabled = !busy,
+                        onSpeak = { tts.speakIgnoringToggle(it) },
+                        onOpenWord = { previewWord = it },
+                        onSubmit = { raw ->
+                            if (selectedChoice != null || busy) return@NextClozeSpellBody
+                            val trimmed = raw.trim()
+                            val recorded = trimmed.ifEmpty { CLOZE_SKIPPED_TOKEN }
+                            selectedChoice = recorded
+                            val isCorrect = trimmed.equals(card.question.correct, ignoreCase = true)
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            submitAnswer(correct = isCorrect, choice = recorded, advanceImmediately = false)
+                        },
+                        onNext = { if (!busy) index++ },
+                    )
+                }
+                card.kind == NextKind.PHRASE -> {
+                    NextPhraseChoiceBody(
+                        card = card,
+                        catalog = catalog,
+                        selectedChoice = selectedChoice,
+                        nextEnabled = !busy,
+                        onSpeak = { tts.speakIgnoringToggle(it) },
+                        onSelectChoice = { choice ->
+                            if (selectedChoice != null || busy) return@NextPhraseChoiceBody
+                            selectedChoice = choice
+                            val isCorrect = choice == card.question.correct
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            submitAnswer(correct = isCorrect, choice = choice, advanceImmediately = false)
+                        },
+                        onNext = { if (!busy) index++ },
+                    )
+                }
                 else -> {
                     NextMeaningChoiceBody(
                         card = card,
@@ -576,9 +680,8 @@ private fun NextFlashcardBody(
 ) {
     val p = WordDrillThemeTokens.palette
     val en = LocalNextEnglishUi.current
-    val scope = rememberCoroutineScope()
-    val offsetX = remember(card.attemptId) { Animatable(0f) }
     var selectedSenseIds by remember(card.attemptId) { mutableStateOf(setOf(card.sense.id)) }
+    var hasExpandedSenses by remember(card.attemptId) { mutableStateOf(flipped) }
     val phonetic = if (accent == Accent.UK) {
         card.word.phoneticUk.ifBlank { card.word.phoneticUs }
     } else {
@@ -602,10 +705,10 @@ private fun NextFlashcardBody(
         val regex = Regex("(?<![\\p{L}\\p{N}_])(?:$variants)(?![\\p{L}\\p{N}_])", RegexOption.IGNORE_CASE)
         if (regex.containsMatchIn(raw)) regex.replace(raw, "____") else null
     }
-    val canConfirmRemember = allSenses.size <= 1 || selectedSenseIds.isNotEmpty()
+    val canConfirmRemember = allSenses.size <= 1 || (hasExpandedSenses && selectedSenseIds.isNotEmpty())
 
-    LaunchedEffect(card.attemptId) {
-        offsetX.snapTo(0f)
+    LaunchedEffect(flipped) {
+        if (flipped) hasExpandedSenses = true
     }
 
     Column(
@@ -615,59 +718,15 @@ private fun NextFlashcardBody(
         Box(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth()
-                .pointerInput(card.attemptId, canConfirmRemember, selectedSenseIds) {
-                    detectHorizontalDragGestures(
-                        onDragEnd = {
-                            val current = offsetX.value
-                            if (abs(current) > 170f) {
-                                val remembered = current > 0f
-                                if (remembered && !canConfirmRemember) {
-                                    scope.launch {
-                                        offsetX.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow))
-                                    }
-                                } else {
-                                    scope.launch {
-                                        offsetX.animateTo(if (remembered) 900f else -900f, spring(stiffness = Spring.StiffnessMedium))
-                                        onJudge(remembered, selectedSenseIds)
-                                    }
-                                }
-                            } else {
-                                scope.launch {
-                                    offsetX.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow))
-                                }
-                            }
-                        },
-                        onDragCancel = {
-                            scope.launch { offsetX.animateTo(0f, spring()) }
-                        },
-                        onHorizontalDrag = { change, dragAmount ->
-                            change.consume()
-                            scope.launch { offsetX.snapTo(offsetX.value + dragAmount) }
-                        },
-                    )
-                },
+                .fillMaxWidth(),
         ) {
-            val drag = offsetX.value
-            val swipeHintColor = when {
-                drag > 45f -> p.correct.copy(alpha = (drag / 220f).coerceIn(0f, 0.20f))
-                drag < -45f -> p.wrong.copy(alpha = (-drag / 220f).coerceIn(0f, 0.20f))
-                else -> Color.Transparent
-            }
-
             GlassCard(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        translationX = drag
-                        rotationZ = (drag / 36f).coerceIn(-12f, 12f)
-                    },
+                modifier = Modifier.fillMaxSize(),
                 onClick = onToggleFlip,
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(swipeHintColor)
                         .padding(20.dp),
                 ) {
                     Column(
@@ -698,13 +757,6 @@ private fun NextFlashcardBody(
                                 if (card.sense.isRare) {
                                     PillBadge(nextText(en, "僻义", "Rare"), p.warmBg, p.warn)
                                 }
-                            }
-                            if (abs(drag) > 55f) {
-                                PillBadge(
-                                    text = if (drag > 0f) nextText(en, "记得", "Known") else nextText(en, "忘了", "Forgot"),
-                                    containerColor = if (drag > 0f) p.correctBg else p.wrongBg,
-                                    contentColor = if (drag > 0f) p.correct else p.wrong,
-                                )
                             }
                         }
 
@@ -999,12 +1051,14 @@ private fun NextFlashcardBody(
 
                         Text(
                             text = when {
+                                !flipped && allSenses.size > 1 && !hasExpandedSenses ->
+                                    nextText(en, "轻点卡片翻面查看全部义项后，再点击「记得」", "Tap card to view all senses before marking Known")
                                 flipped && allSenses.size > 1 && selectedSenseIds.isEmpty() ->
                                     nextText(en, "请至少勾选 1 个义项，或点击「忘了」", "Select at least 1 sense, or tap Forgot")
                                 flipped && allSenses.size > 1 ->
-                                    nextText(en, "已选 ${selectedSenseIds.size} 个义项 · 左滑忘 / 右滑仅提升已选义项", "${selectedSenseIds.size} sense(s) selected · swipe right to level up selected")
-                                flipped -> nextText(en, "左滑忘了 · 右滑记得", "Swipe left Forgot · right Known")
-                                else -> nextText(en, "轻点卡片翻面查看全部义项 · 左滑忘 / 右滑过", "Tap to flip & view senses · swipe left/right")
+                                    nextText(en, "已选 ${selectedSenseIds.size} 个义项 · 点击「记得」仅提升已选义项", "${selectedSenseIds.size} sense(s) selected · Known levels up selected only")
+                                flipped -> nextText(en, "轻点卡片返回正面", "Tap card to flip back")
+                                else -> nextText(en, "轻点卡片翻面查看释义", "Tap card to flip & view meaning")
                             },
                             fontSize = 12.sp,
                             color = p.textHint,
@@ -1032,7 +1086,7 @@ private fun NextFlashcardBody(
             ) {
                 Box(modifier = Modifier.padding(vertical = 13.dp), contentAlignment = Alignment.Center) {
                     Text(
-                        text = nextText(en, "忘了 (左滑)", "Forgot"),
+                        text = nextText(en, "忘了", "Forgot"),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = p.wrong,
@@ -1066,10 +1120,10 @@ private fun NextFlashcardBody(
                 onClick = { onJudge(true, selectedSenseIds) },
             ) {
                 Box(modifier = Modifier.padding(vertical = 13.dp), contentAlignment = Alignment.Center) {
-                    val label = if (flipped && allSenses.size > 1) {
+                    val label = if (hasExpandedSenses && allSenses.size > 1) {
                         nextText(en, "记得 (${selectedSenseIds.size} 义项)", "Known (${selectedSenseIds.size})")
                     } else {
-                        nextText(en, "记得 (右滑)", "Known")
+                        nextText(en, "记得", "Known")
                     }
                     Text(
                         text = label,
@@ -1085,6 +1139,919 @@ private fun NextFlashcardBody(
     }
 }
 
+private const val CLOZE_SKIPPED_TOKEN = "(skipped)"
+
+private fun buildClozeSentence(
+    sentence: String,
+    target: String,
+    fillText: String,
+    blankBg: Color,
+    blankFg: Color,
+): AnnotatedString {
+    val pattern = if (target.isNotBlank()) {
+        Regex("(?<![\\p{L}\\p{N}_])${Regex.escape(target)}(?![\\p{L}\\p{N}_])", RegexOption.IGNORE_CASE)
+    } else {
+        null
+    }
+    val match = pattern?.find(sentence)
+    return buildAnnotatedString {
+        if (match != null) {
+            append(sentence.substring(0, match.range.first))
+            withStyle(
+                SpanStyle(
+                    color = blankFg,
+                    fontWeight = FontWeight.Bold,
+                    background = blankBg,
+                ),
+            ) {
+                append(fillText)
+            }
+            append(sentence.substring(match.range.last + 1))
+        } else {
+            append(sentence)
+        }
+    }
+}
+
+private fun buildSpellHint(target: String): String {
+    var revealedFirst = false
+    return buildString {
+        for (ch in target) {
+            when {
+                ch.isLetter() -> {
+                    if (!revealedFirst) {
+                        append(ch.lowercaseChar())
+                        revealedFirst = true
+                    } else {
+                        append(" _")
+                    }
+                }
+                else -> {
+                    if (ch == ' ') append("   ") else append(ch)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClozeQuestionCard(
+    card: NextCard,
+    catalog: NextCatalog,
+    lookupCatalogs: List<NextCatalog>,
+    blankFill: String,
+    blankBg: Color,
+    blankFg: Color,
+    answered: Boolean,
+    hintExpanded: Boolean,
+    hintShowZh: Boolean,
+    spellHintText: String?,
+    nextEnabled: Boolean,
+    onToggleHint: () -> Unit,
+    onToggleHintZh: () -> Unit,
+    onSpeak: (String) -> Unit,
+    onOpenWord: (NextWord) -> Unit,
+    onNext: () -> Unit,
+) {
+    val p = WordDrillThemeTokens.palette
+    val en = LocalNextEnglishUi.current
+    val question = requireNotNull(card.question)
+    val sentenceText = remember(question.prompt, question.target, blankFill, blankBg, blankFg) {
+        buildClozeSentence(question.prompt, question.target, blankFill, blankBg, blankFg)
+    }
+    val letterCount = remember(question.target) { question.target.count { it.isLetter() } }
+
+    GlassCard {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (card.sense.partOfSpeech.isNotBlank()) {
+                        PillBadge(card.sense.partOfSpeech, p.brandContainer, p.brand)
+                    }
+                    if (card.sense.isRare) {
+                        PillBadge(nextText(en, "僻义", "Rare"), p.warmBg, p.warn)
+                    }
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (answered) {
+                        IconButton(onClick = { onSpeak(question.prompt) }) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_volume_up),
+                                contentDescription = nextText(en, "朗读例句", "Read sentence"),
+                                tint = p.brand,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    } else {
+                        Surface(
+                            shape = CircleShape,
+                            color = if (hintExpanded) p.warmBg else Color.Transparent,
+                        ) {
+                            IconButton(
+                                onClick = onToggleHint,
+                                modifier = Modifier.size(40.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_lightbulb),
+                                    contentDescription = nextText(en, "提示", "Hint"),
+                                    tint = if (hintExpanded) p.warn else p.textSecondary,
+                                    modifier = Modifier.size(21.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Text(
+                text = sentenceText,
+                fontSize = 18.sp,
+                lineHeight = 28.sp,
+                fontWeight = FontWeight.Medium,
+                color = p.textPrimary,
+            )
+
+            AnimatedVisibility(visible = !answered && hintExpanded) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = p.warmBg.copy(alpha = 0.65f),
+                    border = BorderStroke(1.dp, p.warn.copy(alpha = 0.28f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = nextText(en, "英文提示", "Hint"),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = p.warn,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                            if (card.sense.hasEnglishDefinition && card.sense.definitionZh.isNotBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (hintShowZh) p.brandContainer else p.surfaceVariant,
+                                    onClick = onToggleHintZh,
+                                ) {
+                                    Text(
+                                        text = if (hintShowZh) {
+                                            nextText(en, "隐藏中文", "Hide CN")
+                                        } else {
+                                            nextText(en, "显示中文", "Show CN")
+                                        },
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (hintShowZh) p.brand else p.textSecondary,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        if (card.sense.hasEnglishDefinition) {
+                            NextLinkedDefinition(
+                                definition = card.sense.definitionEn.orEmpty(),
+                                ownerWordId = card.word.id,
+                                catalog = catalog,
+                                lookupCatalogs = lookupCatalogs,
+                                onOpenWord = onOpenWord,
+                                style = TextStyle(
+                                    fontSize = 13.5.sp,
+                                    lineHeight = 19.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = p.textPrimary,
+                                ),
+                            )
+                        } else if (card.sense.definitionZh.isNotBlank()) {
+                            Text(
+                                text = card.sense.definitionZh,
+                                fontSize = 13.5.sp,
+                                lineHeight = 19.sp,
+                                color = p.textPrimary,
+                            )
+                        }
+
+                        if (spellHintText != null) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = p.glassCard.copy(alpha = 0.85f),
+                            ) {
+                                Text(
+                                    text = nextText(
+                                        en,
+                                        "$spellHintText  ·  $letterCount 个字母",
+                                        "$spellHintText  ·  $letterCount letters",
+                                    ),
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = p.textSecondary,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                )
+                            }
+                        }
+
+                        AnimatedVisibility(visible = hintShowZh && card.sense.hasEnglishDefinition && card.sense.definitionZh.isNotBlank()) {
+                            Text(
+                                text = card.sense.definitionZh,
+                                fontSize = 12.5.sp,
+                                color = p.textSecondary,
+                            )
+                        }
+                    }
+                }
+            }
+
+            AnimatedVisibility(visible = answered) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (card.sense.hasEnglishDefinition) {
+                        NextLinkedDefinition(
+                            definition = card.sense.definitionEn.orEmpty(),
+                            ownerWordId = card.word.id,
+                            catalog = catalog,
+                            lookupCatalogs = lookupCatalogs,
+                            onOpenWord = onOpenWord,
+                            style = TextStyle(
+                                fontSize = 13.5.sp,
+                                lineHeight = 19.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = p.textPrimary,
+                            ),
+                        )
+                    }
+                    if (question.promptTranslation.isNotBlank()) {
+                        Text(
+                            text = question.promptTranslation,
+                            fontSize = 13.5.sp,
+                            color = p.textSecondary,
+                        )
+                    }
+                    if (card.sense.usageNote.isNotBlank()) {
+                        Surface(shape = RoundedCornerShape(10.dp), color = p.surfaceVariant) {
+                            Text(
+                                text = card.sense.usageNote,
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp,
+                                color = p.textSecondary,
+                                modifier = Modifier.padding(10.dp),
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        Button(
+                            onClick = onNext,
+                            enabled = nextEnabled,
+                            shape = RoundedCornerShape(999.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = p.brand),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            modifier = Modifier.height(36.dp),
+                        ) {
+                            Text(
+                                text = nextText(en, "下一题", "Next"),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NextClozeChoiceBody(
+    card: NextCard,
+    catalog: NextCatalog,
+    lookupCatalogs: List<NextCatalog>,
+    selectedChoice: String?,
+    nextEnabled: Boolean,
+    onSpeak: (String) -> Unit,
+    onOpenWord: (NextWord) -> Unit,
+    onSelectChoice: (String) -> Unit,
+    onNext: () -> Unit,
+) {
+    val p = WordDrillThemeTokens.palette
+    val en = LocalNextEnglishUi.current
+    val question = requireNotNull(card.question)
+    val answered = selectedChoice != null
+    val isAnswerCorrect = selectedChoice?.equals(question.correct, ignoreCase = true) == true
+    var hintExpanded by remember(card.attemptId) { mutableStateOf(false) }
+    var hintShowZh by remember(card.attemptId) { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        ClozeQuestionCard(
+            card = card,
+            catalog = catalog,
+            lookupCatalogs = lookupCatalogs,
+            blankFill = if (answered) question.target else "  ______  ",
+            blankBg = when {
+                !answered -> p.brandContainer
+                isAnswerCorrect -> p.correctBg
+                else -> p.brandContainer
+            },
+            blankFg = when {
+                !answered -> p.brand
+                isAnswerCorrect -> p.correct
+                else -> p.brand
+            },
+            answered = answered,
+            hintExpanded = hintExpanded,
+            hintShowZh = hintShowZh,
+            spellHintText = null,
+            nextEnabled = nextEnabled,
+            onToggleHint = { hintExpanded = !hintExpanded },
+            onToggleHintZh = { hintShowZh = !hintShowZh },
+            onSpeak = onSpeak,
+            onOpenWord = onOpenWord,
+            onNext = onNext,
+        )
+
+        card.choices.forEachIndexed { idx, choice ->
+            val isCorrect = choice.equals(question.correct, ignoreCase = true)
+            val isSelected = choice == selectedChoice
+            val bg = when {
+                !answered -> p.glassCard
+                isCorrect -> p.correctBg
+                isSelected -> p.wrongBg
+                else -> p.glassCard.copy(alpha = 0.7f)
+            }
+            val border = when {
+                !answered -> p.glassStroke
+                isCorrect -> p.correct
+                isSelected -> p.wrong
+                else -> p.divider
+            }
+            val label = ('A' + idx).toString()
+            val choiceAid = remember(answered, choice, question.id, catalog) {
+                if (!answered) return@remember null
+                val sense = catalog.choiceSense(question, choice) ?: return@remember null
+                val word = sense.word.trim()
+                val zh = sense.definitionZh.trim()
+                if (word.isEmpty() && zh.isEmpty()) return@remember null
+                buildAnnotatedString {
+                    if (word.isNotEmpty()) {
+                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
+                            append(word)
+                        }
+                    }
+                    if (word.isNotEmpty() && zh.isNotEmpty()) {
+                        append(" · ")
+                    }
+                    if (zh.isNotEmpty()) {
+                        append(zh)
+                    }
+                }
+            }
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = bg,
+                border = BorderStroke(if (answered && (isCorrect || isSelected)) 1.5.dp else 1.dp, border),
+                onClick = { onSelectChoice(choice) },
+                enabled = !answered,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = when {
+                            answered && isCorrect -> p.correct
+                            answered && isSelected -> p.wrong
+                            else -> p.surfaceVariant
+                        },
+                    ) {
+                        Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = label,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (answered && (isCorrect || isSelected)) Color.White else p.textSecondary,
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = choice,
+                            fontSize = 15.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = p.textPrimary,
+                        )
+                        if (choiceAid != null) {
+                            Text(
+                                text = choiceAid,
+                                fontSize = 12.5.sp,
+                                color = if (isCorrect) p.correct else p.textSecondary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (answered) {
+            Spacer(Modifier.height(4.dp))
+            Button(
+                onClick = onNext,
+                enabled = nextEnabled,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = p.brand),
+            ) {
+                Text(nextText(en, "下一题", "Next"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun NextClozeSpellBody(
+    card: NextCard,
+    catalog: NextCatalog,
+    lookupCatalogs: List<NextCatalog>,
+    selectedChoice: String?,
+    nextEnabled: Boolean,
+    onSpeak: (String) -> Unit,
+    onOpenWord: (NextWord) -> Unit,
+    onSubmit: (String) -> Unit,
+    onNext: () -> Unit,
+) {
+    val p = WordDrillThemeTokens.palette
+    val en = LocalNextEnglishUi.current
+    val question = requireNotNull(card.question)
+    val answered = selectedChoice != null
+    var input by remember(card.attemptId) { mutableStateOf("") }
+    var hintExpanded by remember(card.attemptId) { mutableStateOf(false) }
+    var hintShowZh by remember(card.attemptId) { mutableStateOf(false) }
+    val spellHint = remember(question.target) { buildSpellHint(question.target) }
+    val submittedTrimmed = selectedChoice?.takeUnless { it == CLOZE_SKIPPED_TOKEN }?.trim().orEmpty()
+    val isAnswerCorrect = answered && submittedTrimmed.equals(question.correct, ignoreCase = true)
+    val typedBaseForm = answered && !isAnswerCorrect &&
+        submittedTrimmed.isNotEmpty() &&
+        submittedTrimmed.equals(card.word.word, ignoreCase = true) &&
+        !card.word.word.equals(question.target, ignoreCase = true)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        ClozeQuestionCard(
+            card = card,
+            catalog = catalog,
+            lookupCatalogs = lookupCatalogs,
+            blankFill = when {
+                answered -> question.target
+                input.isNotBlank() -> " ${input.trim()} "
+                else -> "  ______  "
+            },
+            blankBg = when {
+                !answered -> p.brandContainer
+                isAnswerCorrect -> p.correctBg
+                else -> p.brandContainer
+            },
+            blankFg = when {
+                !answered -> p.brand
+                isAnswerCorrect -> p.correct
+                else -> p.brand
+            },
+            answered = answered,
+            hintExpanded = hintExpanded,
+            hintShowZh = hintShowZh,
+            spellHintText = spellHint,
+            nextEnabled = nextEnabled,
+            onToggleHint = { hintExpanded = !hintExpanded },
+            onToggleHintZh = { hintShowZh = !hintShowZh },
+            onSpeak = onSpeak,
+            onOpenWord = onOpenWord,
+            onNext = onNext,
+        )
+
+        if (!answered) {
+            OutlinedTextField(
+                value = input,
+                onValueChange = { input = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                placeholder = {
+                    Text(
+                        text = nextText(en, "输入句中实际词形…", "Type the exact word form…"),
+                        color = p.textHint,
+                    )
+                },
+                shape = RoundedCornerShape(16.dp),
+                colors = sheetTextFieldColors(),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Ascii,
+                    autoCorrectEnabled = false,
+                    capitalization = KeyboardCapitalization.None,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = { if (input.isNotBlank()) onSubmit(input) },
+                ),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(
+                    onClick = { onSubmit("") },
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, p.glassStroke),
+                    modifier = Modifier.height(48.dp),
+                ) {
+                    Text(
+                        text = nextText(en, "看答案", "Reveal"),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = p.textSecondary,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+                Button(
+                    onClick = { onSubmit(input) },
+                    enabled = input.isNotBlank(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = p.brand),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp),
+                ) {
+                    Text(
+                        text = nextText(en, "提交", "Check"),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+        } else {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = if (isAnswerCorrect) p.correctBg else p.wrongBg,
+                border = BorderStroke(1.5.dp, if (isAnswerCorrect) p.correct else p.wrong),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(
+                                if (isAnswerCorrect) R.drawable.ic_check_circle else R.drawable.ic_error_outline,
+                            ),
+                            contentDescription = null,
+                            tint = if (isAnswerCorrect) p.correct else p.wrong,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = when {
+                                isAnswerCorrect -> nextText(en, "拼写正确", "Exact match")
+                                typedBaseForm -> nextText(en, "词形需要注意", "Check word form")
+                                else -> nextText(en, "再核对一下", "Not quite")
+                            },
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isAnswerCorrect) p.correct else p.wrong,
+                        )
+                    }
+                    if (!isAnswerCorrect) {
+                        Text(
+                            text = nextText(
+                                en,
+                                "你的输入：${submittedTrimmed.ifEmpty { "跳过" }}",
+                                "Yours: ${submittedTrimmed.ifEmpty { "Skipped" }}",
+                            ),
+                            fontSize = 13.5.sp,
+                            color = p.textSecondary,
+                        )
+                    }
+                    Text(
+                        text = nextText(
+                            en,
+                            "正确答案：${question.target}" + if (!question.target.equals(card.word.word, true)) "（原形 ${card.word.word}）" else "",
+                            "Correct: ${question.target}" + if (!question.target.equals(card.word.word, true)) " (base: ${card.word.word})" else "",
+                        ),
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = p.textPrimary,
+                    )
+                    if (typedBaseForm) {
+                        Text(
+                            text = nextText(
+                                en,
+                                "你输入了原形 ${card.word.word}，但这个例句里需要变化为 ${question.target}。",
+                                "You entered the base form ${card.word.word}; this sentence needs ${question.target}.",
+                            ),
+                            fontSize = 12.5.sp,
+                            color = p.textSecondary,
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(4.dp))
+            Button(
+                onClick = onNext,
+                enabled = nextEnabled,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = p.brand),
+            ) {
+                Text(nextText(en, "下一题", "Next"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NextPhraseChoiceBody(
+    card: NextCard,
+    catalog: NextCatalog,
+    selectedChoice: String?,
+    nextEnabled: Boolean,
+    onSpeak: (String) -> Unit,
+    onSelectChoice: (String) -> Unit,
+    onNext: () -> Unit,
+) {
+    val p = WordDrillThemeTokens.palette
+    val en = LocalNextEnglishUi.current
+    val question = requireNotNull(card.question)
+    val answered = selectedChoice != null
+    val phrasePair = remember(question.id, catalog) { catalog.choicePhrase(question, question.correct) }
+    val phraseText = question.target
+    val showSeparateExample = question.prompt.isNotBlank() && !question.prompt.equals(phraseText, ignoreCase = true)
+
+    val exampleText = remember(question.prompt, phraseText, p.brand, p.brandContainer) {
+        if (!showSeparateExample) return@remember AnnotatedString(phraseText)
+        val idx = question.prompt.indexOf(phraseText, ignoreCase = true)
+        buildAnnotatedString {
+            if (idx >= 0 && phraseText.isNotBlank()) {
+                append(question.prompt.substring(0, idx))
+                withStyle(
+                    SpanStyle(
+                        color = p.brand,
+                        fontWeight = FontWeight.Bold,
+                        background = p.brandContainer,
+                    ),
+                ) {
+                    append(question.prompt.substring(idx, idx + phraseText.length))
+                }
+                append(question.prompt.substring(idx + phraseText.length))
+            } else {
+                append(question.prompt)
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        GlassCard {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FlowRow(
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        PillBadge(nextText(en, "短语", "Phrase"), p.mintContainer, p.mint)
+                        if (card.word.word.isNotBlank()) {
+                            PillBadge(card.word.word, p.surfaceVariant, p.textSecondary)
+                        }
+                    }
+                    IconButton(onClick = { onSpeak(if (showSeparateExample) question.prompt else phraseText) }) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_volume_up),
+                            contentDescription = nextText(en, "朗读短语", "Read phrase"),
+                            tint = p.brand,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                Text(
+                    text = phraseText,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = p.textPrimary,
+                )
+                if (showSeparateExample) {
+                    Text(
+                        text = exampleText,
+                        fontSize = 15.sp,
+                        lineHeight = 23.sp,
+                        color = p.textSecondary,
+                    )
+                }
+                AnimatedVisibility(visible = answered && question.promptTranslation.isNotBlank()) {
+                    Text(
+                        text = question.promptTranslation,
+                        fontSize = 13.5.sp,
+                        color = p.textSecondary,
+                    )
+                }
+                AnimatedVisibility(visible = answered && (phrasePair?.second?.definitionZh?.isNotBlank() == true) && question.promptTranslation != phrasePair?.second?.definitionZh) {
+                    Text(
+                        text = phrasePair?.second?.definitionZh.orEmpty(),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = p.correct,
+                    )
+                }
+                AnimatedVisibility(visible = answered) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        Button(
+                            onClick = onNext,
+                            enabled = nextEnabled,
+                            shape = RoundedCornerShape(999.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = p.brand),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            modifier = Modifier.height(36.dp),
+                        ) {
+                            Text(
+                                text = nextText(en, "下一题", "Next"),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        card.choices.forEachIndexed { idx, choice ->
+            val isCorrect = choice == question.correct
+            val isSelected = choice == selectedChoice
+            val bg = when {
+                !answered -> p.glassCard
+                isCorrect -> p.correctBg
+                isSelected -> p.wrongBg
+                else -> p.glassCard.copy(alpha = 0.7f)
+            }
+            val border = when {
+                !answered -> p.glassStroke
+                isCorrect -> p.correct
+                isSelected -> p.wrong
+                else -> p.divider
+            }
+            val label = ('A' + idx).toString()
+            val choiceAid = remember(answered, choice, question.id, catalog) {
+                if (!answered) return@remember null
+                val pair = catalog.choicePhrase(question, choice) ?: return@remember null
+                val enPhrase = pair.second.en.trim()
+                val zh = pair.second.definitionZh.trim()
+                if (enPhrase.isEmpty() && zh.isEmpty()) return@remember null
+                buildAnnotatedString {
+                    if (enPhrase.isNotEmpty()) {
+                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
+                            append(enPhrase)
+                        }
+                    }
+                    if (enPhrase.isNotEmpty() && zh.isNotEmpty()) append(" · ")
+                    if (zh.isNotEmpty()) append(zh)
+                }
+            }
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = bg,
+                border = BorderStroke(if (answered && (isCorrect || isSelected)) 1.5.dp else 1.dp, border),
+                onClick = { onSelectChoice(choice) },
+                enabled = !answered,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = when {
+                            answered && isCorrect -> p.correct
+                            answered && isSelected -> p.wrong
+                            else -> p.surfaceVariant
+                        },
+                    ) {
+                        Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = label,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (answered && (isCorrect || isSelected)) Color.White else p.textSecondary,
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            text = choice,
+                            fontSize = 14.5.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = p.textPrimary,
+                        )
+                        if (choiceAid != null) {
+                            Text(
+                                text = choiceAid,
+                                fontSize = 12.5.sp,
+                                color = if (isCorrect) p.correct else p.textSecondary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (answered) {
+            Spacer(Modifier.height(4.dp))
+            Button(
+                onClick = onNext,
+                enabled = nextEnabled,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = p.brand),
+            ) {
+                Text(nextText(en, "下一题", "Next"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NextMeaningChoiceBody(
     card: NextCard,
@@ -1098,6 +2065,15 @@ private fun NextMeaningChoiceBody(
     val p = WordDrillThemeTokens.palette
     val question = requireNotNull(card.question)
     val answered = selectedChoice != null
+    val sameHeadDefs = remember(card.word.id, card.sense.id) {
+        card.word.senses
+            .filter { it.id != card.sense.id && it.hasEnglishDefinition }
+            .map { it.definitionEn!!.lowercase() }
+            .toSet()
+    }
+    val isMultiSenseQuiz = remember(card.choices, sameHeadDefs) {
+        sameHeadDefs.isNotEmpty() && card.choices.any { it.lowercase() in sameHeadDefs }
+    }
 
     val promptText = remember(question.prompt, question.target, p.brand, p.brandContainer) {
         buildAnnotatedString {
@@ -1136,9 +2112,16 @@ private fun NextMeaningChoiceBody(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         val en = LocalNextEnglishUi.current
                         PillBadge(card.sense.partOfSpeech, p.brandContainer, p.brand)
+                        if (isMultiSenseQuiz) {
+                            PillBadge(nextText(en, "多义辨析", "Multi-sense"), p.cyanContainer, p.cyan)
+                        }
                         if (card.sense.isRare) {
                             PillBadge(nextText(en, "僻义", "Rare"), p.warmBg, p.warn)
                         }
@@ -1635,6 +2618,7 @@ private fun NextSessionResultView(
     meaningCorrect: Int,
     meaningTotal: Int,
     elapsedMs: Long,
+    responseTimerEnabled: Boolean = false,
     records: List<NextSessionRecord>,
     onOpenWord: (NextWord) -> Unit,
     onRetryWrongCards: ((List<NextCard>) -> Unit)?,
@@ -1655,18 +2639,45 @@ private fun NextSessionResultView(
         if (m > 0L) "%d:%02d".format(m, s) else "${s}s"
     }
     val wrongRecords = remember(records) {
-        records.filter { !it.correct }.distinctBy { it.card.sense.id to it.card.kind }
+        records.filter { !it.correct }.distinctBy { (it.card.question?.id ?: it.card.sense.id) to it.card.kind }
     }
     val wrongCards = remember(wrongRecords) {
         wrongRecords.map { it.card }
     }
     val wrongCount = (answeredTotal - totalCorrect).coerceAtLeast(0)
+    val timedRecords = remember(records, responseTimerEnabled) {
+        if (!responseTimerEnabled) emptyList() else records.filter { it.elapsedMs > 0L }
+    }
+    val avgResponseMs = remember(timedRecords) {
+        if (timedRecords.isEmpty()) 0L else timedRecords.sumOf { it.elapsedMs } / timedRecords.size
+    }
+    val fastCount = remember(timedRecords) {
+        timedRecords.count { it.elapsedMs <= FAST_RESPONSE_THRESHOLD_MS }
+    }
+    val slowCount = remember(timedRecords) {
+        timedRecords.count { it.elapsedMs > SLOW_RESPONSE_THRESHOLD_MS }
+    }
 
     fun formatChoice(rec: NextSessionRecord, raw: String?): String {
         val text = raw?.trim().orEmpty()
         if (text.isEmpty()) return nextText(en, "未作答", "No answer")
         val q = rec.card.question ?: return text
+        if (rec.card.kind == NextKind.PHRASE) {
+            val pair = catalog.choicePhrase(q, text)
+            if (pair != null) {
+                val zh = pair.second.definitionZh.trim()
+                return if (zh.isNotEmpty()) "${pair.second.en} · $zh" else pair.second.en
+            }
+        }
         if (rec.card.kind == NextKind.LISTEN_WORD) return text
+        if (rec.card.kind == NextKind.CLOZE_SPELL) {
+            return if (text == CLOZE_SKIPPED_TOKEN) nextText(en, "跳过", "Skipped") else text
+        }
+        if (rec.card.kind == NextKind.CLOZE_CHOICE) {
+            val sense = catalog.choiceSense(q, text)
+            val zh = sense?.definitionZh?.trim().orEmpty()
+            return if (zh.isNotEmpty()) "$text · $zh" else text
+        }
         val sense = catalog.choiceSense(q, text)
         if (sense != null) {
             val w = sense.word.trim()
@@ -1853,6 +2864,39 @@ private fun NextSessionResultView(
             }
         }
 
+        if (timedRecords.isNotEmpty()) {
+            item {
+                GlassCard(cornerRadius = 18.dp) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 14.dp, horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        NextResultStatCell(
+                            value = String.format(Locale.US, "%.1fs", avgResponseMs / 1000.0),
+                            label = nextText(en, "平均反应", "Avg Speed"),
+                            color = if (avgResponseMs > SLOW_RESPONSE_THRESHOLD_MS) p.warn else p.cyan,
+                            modifier = Modifier.weight(1f),
+                        )
+                        NextResultStatCell(
+                            value = "$fastCount",
+                            label = nextText(en, "直觉快答", "Fast ≤2.5s"),
+                            color = p.mint,
+                            modifier = Modifier.weight(1f),
+                        )
+                        NextResultStatCell(
+                            value = "$slowCount",
+                            label = nextText(en, "慢答 >4s", "Slow >4s"),
+                            color = if (slowCount > 0) p.warn else p.textPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+
         if (wrongRecords.isEmpty()) {
             item {
                 GlassCard(cornerRadius = 18.dp) {
@@ -1902,7 +2946,7 @@ private fun NextSessionResultView(
             }
             items(
                 wrongRecords,
-                key = { "nr_${it.card.sense.id}_${it.card.kind.name}" },
+                key = { "nr_${it.card.question?.id ?: it.card.sense.id}_${it.card.kind.name}" },
             ) { rec ->
                 val sense = rec.card.sense
                 val kindLabel = when (rec.card.kind) {
@@ -1910,6 +2954,14 @@ private fun NextSessionResultView(
                     NextKind.MEANING -> nextText(en, "释义", "Meaning")
                     NextKind.LISTEN_MEANING -> nextText(en, "听义", "Listen")
                     NextKind.LISTEN_WORD -> nextText(en, "听词", "Word")
+                    NextKind.CLOZE_CHOICE -> nextText(en, "选词", "Cloze")
+                    NextKind.CLOZE_SPELL -> nextText(en, "拼写", "Spell")
+                    NextKind.PHRASE -> nextText(en, "短语", "Phrase")
+                }
+                val itemTitle = if (rec.card.kind == NextKind.PHRASE) {
+                    rec.card.question?.target ?: sense.word
+                } else {
+                    sense.word
                 }
                 GlassCard(
                     cornerRadius = 18.dp,
@@ -1925,28 +2977,41 @@ private fun NextSessionResultView(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Row(
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).padding(end = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Text(
-                                    text = sense.word,
+                                    text = itemTitle,
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = p.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
                                 )
-                                if (sense.partOfSpeech.isNotBlank()) {
+                                if (rec.card.kind != NextKind.PHRASE && sense.partOfSpeech.isNotBlank()) {
                                     Text(
                                         text = sense.partOfSpeech,
                                         fontSize = 11.5.sp,
                                         color = p.textHint,
                                     )
                                 }
-                                if (sense.isRare) {
+                                if (rec.card.kind != NextKind.PHRASE && sense.isRare) {
                                     PillBadge(nextText(en, "僻义", "Rare"), p.warmBg, p.warn)
                                 }
                             }
-                            PillBadge(kindLabel, p.surfaceVariant, p.textSecondary)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (responseTimerEnabled && rec.elapsedMs > 0L) {
+                                    val isSlow = rec.elapsedMs > SLOW_RESPONSE_THRESHOLD_MS
+                                    PillBadge(
+                                        text = String.format(Locale.US, "%.1fs", rec.elapsedMs / 1000.0),
+                                        containerColor = if (isSlow) p.warmBg else p.surfaceVariant,
+                                        contentColor = if (isSlow) p.warn else p.textSecondary,
+                                    )
+                                }
+                                PillBadge(kindLabel, p.surfaceVariant, p.textSecondary)
+                            }
                         }
                         if (sense.hasEnglishDefinition) {
                             Text(
